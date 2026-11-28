@@ -81,6 +81,8 @@ struct AetherPlayerView: View {
     @State private var upNextDismissed = false
     @State private var upNextCountdown: Int = 10
     @State private var stoppedByAdmin = false
+    @State private var skipTracker = SkipSegmentTracker()
+    @State private var skipState: SkipState = .none
 
     private enum HUDFocusTarget: Hashable {
         case surface
@@ -131,14 +133,39 @@ struct AetherPlayerView: View {
         return itemDetail?.chapters ?? []
     }
 
-    private var activeChapter: LuneKit.ChapterInfo? {
-        let currentMS = Int64(max(0, currentTime) * 1000.0)
-        return resolvedChapters.first { currentMS >= $0.startMS && currentMS < $0.endMS && $0.isSkippable }
+    /// Skip segments from the plan (chapters + IntroDB), else the item's skippable chapters.
+    private var resolvedSegments: [SkipSegment] {
+        if let segments = plan?.segments, !segments.isEmpty { return segments }
+        return SkipSegment.fromChapters(resolvedChapters)
+    }
+
+    private var skipTrackerKey: String {
+        "\(activeItemID)|" + resolvedSegments.map(\.id).joined(separator: ",")
+    }
+
+    private var autoSkipPolicy: AutoSkipPolicy {
+        AutoSkipPolicy(
+            preferences: session.currentUser?.preferences,
+            isEpisode: itemDetail?.kind == "episode" || nextEpisode != nil,
+            canAdvanceToNext: nextEpisode != nil && autoplayNextEnabled && !upNextDismissed
+        )
+    }
+
+    /// The segment the Skip pill offers. Credits that run to the end are left to the Up Next
+    /// card while it is showing.
+    private var activeSkipSegment: SkipSegment? {
+        if skipState.endsPlayback && shouldShowUpNext && !upNextDismissed { return nil }
+        return skipState.segment
+    }
+
+    private var skipPillLabel: String {
+        guard let segment = skipState.segment else { return "Skip" }
+        return skipState.countdownRemaining.map { segment.countdownLabel($0) } ?? segment.skipLabel
     }
 
     private var shouldShowUpNext: Bool {
         guard nextEpisode != nil else { return false }
-        let inOutro = activeChapter?.kind == "outro"
+        let inOutro = skipState.endsPlayback
         let inFinal30s = effectiveDuration > 60 && (effectiveDuration - currentTime) <= 30
         return inOutro || inFinal30s
     }
@@ -247,16 +274,28 @@ struct AetherPlayerView: View {
                     videoSize: videoSize
                 )
 
-                // Floating Skip Intro / Outro / Recap Liquid Glass pill
-                if let chapter = activeChapter, !isHUDVisible {
+                // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
+                // countdown it reads "Skipping Intro in 3"; select skips now, Menu keeps watching.
+                if let segment = activeSkipSegment, !isHUDVisible {
                     VStack {
                         Spacer()
                         HStack {
                             Spacer()
-                            LunePrimaryButton(chapter.skipLabel, systemImage: "forward.end.fill") {
-                                Task { await seek(to: Double(chapter.endMS) / 1000.0) }
+                            VStack(alignment: .trailing, spacing: 14) {
+                                LunePrimaryButton(skipPillLabel, systemImage: "forward.end.fill") {
+                                    performSkip(segment)
+                                }
+                                .focused($hudFocus, equals: .skipChapter)
+                                .luneTabular()
+
+                                if skipState.countdownRemaining != nil {
+                                    Text("Press Menu to keep watching")
+                                        .font(.system(size: 22, weight: .medium))
+                                        .foregroundStyle(LuneColor.accent.opacity(0.75))
+                                        .shadow(color: .black.opacity(0.6), radius: 6)
+                                        .transition(.opacity)
+                                }
                             }
-                            .focused($hudFocus, equals: .skipChapter)
                             .padding(.trailing, 80)
                             .padding(.bottom, 80)
                         }
@@ -274,12 +313,16 @@ struct AetherPlayerView: View {
                 if shouldShowUpNext, !upNextDismissed, let nextEpisode {
                     UpNextOverlayView(
                         nextEpisode: nextEpisode,
-                        countdownSeconds: autoplayNextEnabled ? upNextCountdown : nil,
+                        // A credits auto-skip countdown (5 s) replaces the slower Up Next one.
+                        countdownSeconds: skipState.endsPlayback
+                            ? (skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
+                            : (autoplayNextEnabled ? upNextCountdown : nil),
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode) }
                         },
                         onCancel: {
                             upNextDismissed = true
+                            cancelAutoSkip()
                         }
                     )
                     .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {
@@ -330,8 +373,15 @@ struct AetherPlayerView: View {
                 hudFocus = .infoTab(entryTab)
             }
         }
-        .onChange(of: activeChapter?.id) { _, _ in
+        .onChange(of: activeSkipSegment?.id) { _, _ in
             if !isHUDVisible { restoreFocus() }
+        }
+        .onChange(of: skipTrackerKey, initial: true) { _, _ in
+            skipTracker.reset(segments: resolvedSegments)
+            updateSkipState()
+        }
+        .onChange(of: currentTime) { _, _ in
+            updateSkipState()
         }
         .onChange(of: hudFocus) { _, newFocus in
             switch newFocus {
@@ -479,10 +529,11 @@ struct AetherPlayerView: View {
 
                     Spacer(minLength: 24)
 
-                    if let chapter = activeChapter {
-                        LuneSecondaryGlassButton(chapter.skipLabel, systemImage: "forward.end.fill", minHeight: 60) {
-                            Task { await seek(to: Double(chapter.endMS) / 1000.0) }
+                    if let segment = activeSkipSegment {
+                        LuneSecondaryGlassButton(skipPillLabel, systemImage: "forward.end.fill", minHeight: 60) {
+                            performSkip(segment)
                         }
+                        .luneTabular()
                     }
 
                     if !audioTracks.isEmpty {
@@ -1089,6 +1140,10 @@ struct AetherPlayerView: View {
             scrubTarget = nil
             return
         }
+        if skipState.countdownRemaining != nil {
+            cancelAutoSkip()
+            return
+        }
         if showInfoPanel {
             withAnimation(.easeOut(duration: 0.25)) { showInfoPanel = false }
             scheduleHUDAutoHide()
@@ -1123,7 +1178,7 @@ struct AetherPlayerView: View {
                 hudFocus = .timeline
             }
         } else {
-            hudFocus = activeChapter != nil ? .skipChapter : .surface
+            hudFocus = activeSkipSegment != nil ? .skipChapter : .surface
         }
     }
 
@@ -1273,6 +1328,42 @@ struct AetherPlayerView: View {
                 activeTitle = loaded.title
             }
         }
+    }
+
+    // MARK: - Skip Segments
+
+    private func updateSkipState() {
+        let state = skipTracker.update(
+            positionMS: Int64(max(0, currentTime) * 1000.0),
+            durationMS: Int64(effectiveDuration * 1000.0),
+            policy: autoSkipPolicy
+        )
+        if state != skipState { skipState = state }
+        if state.shouldSkipNow, let segment = state.segment {
+            performSkip(segment)
+        }
+    }
+
+    /// Skips `segment`: seeks past it, or for credits that run to the end, plays the next
+    /// episode (or seeks to the end so the `.ended` handler finishes playback).
+    private func performSkip(_ segment: SkipSegment) {
+        skipTracker.markHandled(segment)
+        let endsPlayback = segment.isCredits && segment.reachesEnd(durationMS: Int64(effectiveDuration * 1000.0))
+        updateSkipState()
+        if endsPlayback, let next = nextEpisode, !upNextDismissed {
+            Task { await playNextEpisode(next) }
+            return
+        }
+        var target = Double(segment.endMS) / 1000.0
+        if effectiveDuration > 1 { target = min(target, effectiveDuration - 0.5) }
+        Task { await seek(to: target) }
+    }
+
+    /// Cancels a running auto-skip countdown, leaving the Skip button.
+    private func cancelAutoSkip() {
+        guard let segment = skipState.segment else { return }
+        skipTracker.markHandled(segment)
+        updateSkipState()
     }
 
     private func seek(to seconds: Double) async {

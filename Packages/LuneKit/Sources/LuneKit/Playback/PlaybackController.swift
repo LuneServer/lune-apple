@@ -24,6 +24,10 @@ public final class PlaybackController {
     public private(set) var currentTimeSec: TimeInterval = 0
     public private(set) var durationSec: TimeInterval = 0
     public private(set) var activeChapter: ChapterInfo?
+    /// Skip button / auto-skip countdown state for the playhead (see `SkipSegmentTracker`).
+    public private(set) var skipState: SkipState = .none
+    /// Set by the view from the user's preferences, the item kind and Up Next availability.
+    public var autoSkipPolicy = AutoSkipPolicy()
     public private(set) var activeSubtitleCues: [WebVTTCue] = []
     public private(set) var selectedAudioIndex: Int?
     public private(set) var selectedSubtitleIndex: Int?
@@ -49,6 +53,7 @@ public final class PlaybackController {
     private var subtitleLoadTask: Task<Void, Never>?
     private var nextEpisodeTask: Task<Void, Never>?
     private var lastSyncedPositionMS: Int64 = -1
+    private var skipTracker = SkipSegmentTracker()
 
     public init(client: LuneClient, player: AVPlayer = AVPlayer()) {
         self.client = client
@@ -171,11 +176,40 @@ public final class PlaybackController {
         Task { await syncProgressNow() }
     }
 
-    /// Skips the currently active skippable chapter (`intro`/`outro`/`recap`/`preview`).
-    public func skipActiveChapter() async {
-        guard let chapter = activeChapter, chapter.isSkippable else { return }
-        let targetSec = Double(chapter.endMS) / 1000.0
+    /// Skips `segment` by seeking to its end. Segments that run to the end of the media
+    /// (`SkipState.endsPlayback`) are the view's to handle: it plays the next episode or finishes.
+    public func skip(_ segment: SkipSegment) async {
+        skipTracker.markHandled(segment)
+        refreshSkipState()
+        var targetSec = Double(segment.endMS) / 1000.0
+        if durationSec > 1 { targetSec = min(targetSec, durationSec - 0.5) }
         await seek(toAbsoluteSeconds: targetSec)
+    }
+
+    /// Cancels a running auto-skip countdown ("Watch Intro"), leaving only the Skip button.
+    public func cancelAutoSkip() {
+        guard let segment = skipState.segment else { return }
+        skipTracker.markHandled(segment)
+        refreshSkipState()
+    }
+
+    /// Marks a segment handled without seeking (the view advanced to the next episode instead).
+    public func markSkipHandled(_ segment: SkipSegment) {
+        skipTracker.markHandled(segment)
+        refreshSkipState()
+    }
+
+    private func refreshSkipState() {
+        let state = skipTracker.update(
+            positionMS: Int64(currentTimeSec * 1000.0),
+            durationMS: Int64(durationSec * 1000.0),
+            policy: autoSkipPolicy
+        )
+        if state != skipState { skipState = state }
+        if state.shouldSkipNow, let segment = state.segment, !state.endsPlayback {
+            skipTracker.markHandled(segment)
+            Task { await skip(segment) }
+        }
     }
 
     /// Switches audio track by renegotiating from the current absolute position.
@@ -269,6 +303,7 @@ public final class PlaybackController {
         itemID = nil
         clearSubtitleState()
         activeChapter = nil
+        skipState = .none
 
         if sessionIDToStop != nil || itemIDToSync != nil {
             Task.detached { [client] in
@@ -298,6 +333,7 @@ public final class PlaybackController {
         plan = nil
         clearSubtitleState()
         activeChapter = nil
+        skipState = .none
 
         if syncFinalProgress, let itemIDToSync, finalPositionMS > 0 {
             _ = try? await client.updateProgress(
@@ -350,6 +386,8 @@ public final class PlaybackController {
         let seeksWithinFullTimeline = plan.mode == "direct" || (plan.mode == "transcode" && plan.resumePositionMS == 0)
 
         self.plan = plan
+        skipTracker.reset(segments: plan.segments)
+        skipState = .none
         self.durationSec = Double(plan.durationMS) / 1000.0
         self.streamOffsetSec = seeksWithinFullTimeline ? 0 : Double(plan.resumePositionMS) / 1000.0
         self.currentTimeSec = Double(effectiveResumeMS) / 1000.0
@@ -489,8 +527,10 @@ public final class PlaybackController {
             activeSubtitleCues = []
         }
 
+        refreshSkipState()
+
         if nextEpisode != nil {
-            let inOutro = activeChapter?.kind == "outro"
+            let inOutro = skipState.endsPlayback
             let inFinal30s = durationSec > 60 && (durationSec - absoluteSeconds) <= 30
             shouldShowUpNext = inOutro || inFinal30s
         } else {

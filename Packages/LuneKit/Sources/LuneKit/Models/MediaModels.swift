@@ -315,7 +315,7 @@ public struct ChapterInfo: Codable, Sendable, Hashable, Identifiable {
     public var skipLabel: String {
         switch kind {
         case "intro": return "Skip Intro"
-        case "outro": return "Skip Outro"
+        case "outro": return "Skip Credits"
         case "recap": return "Skip Recap"
         case "preview": return "Skip Preview"
         default: return "Skip"

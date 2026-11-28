@@ -168,6 +168,9 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
     public let chapters: [ChapterInfo]
     /// Scrubbing-preview sprite sheets, present once the server's maintenance job built them.
     public let trickplay: TrickplayInfo?
+    /// Skippable spans (chapter markers + IntroDB). Older servers omit it, so it falls back to
+    /// the skippable chapters.
+    public let segments: [SkipSegment]
     public let transcodeEnabled: Bool
     public let resumePositionMS: Int64
     public let durationMS: Int64
@@ -191,6 +194,11 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
         burnSubtitleStreamIndex = try c.decodeIfPresent(Int.self, forKey: .burnSubtitleStreamIndex)
         chapters = try c.decodeIfPresent([ChapterInfo].self, forKey: .chapters) ?? []
         trickplay = try c.decodeIfPresent(TrickplayInfo.self, forKey: .trickplay)
+        if let decoded = try c.decodeIfPresent([SkipSegment].self, forKey: .segments) {
+            segments = decoded.filter(\.isSkippable)
+        } else {
+            segments = SkipSegment.fromChapters(chapters)
+        }
         transcodeEnabled = try c.decodeIfPresent(Bool.self, forKey: .transcodeEnabled) ?? false
         resumePositionMS = try c.decodeIfPresent(Int64.self, forKey: .resumePositionMS) ?? 0
         durationMS = try c.decodeIfPresent(Int64.self, forKey: .durationMS) ?? 0
@@ -209,7 +217,7 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case mode, reason, subtitles, chapters, trickplay
+        case mode, reason, subtitles, chapters, trickplay, segments
         case sessionID = "session_id"
         case itemID = "item_id"
         case videoCopy = "video_copy"

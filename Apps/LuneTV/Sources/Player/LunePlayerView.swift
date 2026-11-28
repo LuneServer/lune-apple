@@ -31,6 +31,25 @@ public struct LunePlayerView: View {
         session.currentUser?.preferences.autoplayNext ?? true
     }
 
+    private func autoSkipPolicy(for controller: PlaybackController) -> AutoSkipPolicy {
+        AutoSkipPolicy(
+            preferences: session.currentUser?.preferences,
+            isEpisode: itemDetail?.kind == "episode" || controller.nextEpisode != nil,
+            canAdvanceToNext: controller.nextEpisode != nil && autoplayNextEnabled && !upNextDismissed
+        )
+    }
+
+    /// Credits that run to the end were skipped (by the viewer or by auto-skip).
+    private func skipToEnd(_ segment: SkipSegment, with controller: PlaybackController) async {
+        controller.markSkipHandled(segment)
+        if let next = controller.nextEpisode, !upNextDismissed {
+            await playNextEpisode(next, with: controller)
+        } else {
+            // Seeking to the end lets the `.ended` handler finish (or autoplay) as usual.
+            await controller.skip(segment)
+        }
+    }
+
     public var body: some View {
         if PlayerEnginePreference.current == .aether {
             AetherPlayerView(request: request)
@@ -63,21 +82,38 @@ public struct LunePlayerView: View {
                                 maxBitrate: bitrate
                             )
                         }
+                    },
+                    onSkipToEnd: { segment in
+                        Task { await skipToEnd(segment, with: controller) }
                     }
                 )
                 .ignoresSafeArea()
+                .onChange(of: autoSkipPolicy(for: controller), initial: true) { _, policy in
+                    controller.autoSkipPolicy = policy
+                }
+                .onChange(of: controller.skipState) { _, state in
+                    // The controller auto-skips in-media segments itself; credits that end the
+                    // media need the host (next episode / finish).
+                    if state.shouldSkipNow, state.endsPlayback, let segment = state.segment {
+                        Task { await skipToEnd(segment, with: controller) }
+                    }
+                }
 
                 if controller.shouldShowUpNext,
                    !upNextDismissed,
                    let nextEpisode = controller.nextEpisode {
                     UpNextOverlayView(
                         nextEpisode: nextEpisode,
-                        countdownSeconds: autoplayNextEnabled ? upNextCountdown : nil,
+                        // A credits auto-skip countdown (5 s) replaces the slower Up Next one.
+                        countdownSeconds: controller.skipState.endsPlayback
+                            ? (controller.skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
+                            : (autoplayNextEnabled ? upNextCountdown : nil),
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode, with: controller) }
                         },
                         onCancel: {
                             upNextDismissed = true
+                            controller.cancelAutoSkip()
                         }
                     )
                     .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {

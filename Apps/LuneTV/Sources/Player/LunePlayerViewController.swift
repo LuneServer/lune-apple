@@ -18,6 +18,8 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
     /// so without passing it on the info tabs re-decode (and fade in) on every open.
     public let artworkProvider: (any LuneArtworkProviding)?
     public let onSelectMaxBitrate: @MainActor (Int64?) -> Void
+    /// Skipping credits that run to the end of the media: the host plays the next episode or finishes.
+    public let onSkipToEnd: @MainActor (SkipSegment) -> Void
 
     public init(
         controller: PlaybackController,
@@ -25,7 +27,8 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         selectedMaxBitrate: Int64?,
         artworkFetcher: @escaping ArtworkFetcher,
         artworkProvider: (any LuneArtworkProviding)?,
-        onSelectMaxBitrate: @escaping @MainActor (Int64?) -> Void
+        onSelectMaxBitrate: @escaping @MainActor (Int64?) -> Void,
+        onSkipToEnd: @escaping @MainActor (SkipSegment) -> Void
     ) {
         self.controller = controller
         self.itemDetail = itemDetail
@@ -33,6 +36,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         self.artworkFetcher = artworkFetcher
         self.artworkProvider = artworkProvider
         self.onSelectMaxBitrate = onSelectMaxBitrate
+        self.onSkipToEnd = onSkipToEnd
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -168,25 +172,44 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
 
     // MARK: - 1. Contextual Skip Actions (tvOS 15+ Liquid Glass floating pill)
 
+    /// Skip Intro / Recap / Credits pill. While an auto-skip countdown runs it reads
+    /// "Skipping Intro in 3" (select skips now) next to a "Watch" action that cancels it.
+    /// Credits that run to the end are left to the Up Next card while it is showing.
     @MainActor
     private func updateContextualActions(on playerVC: AVPlayerViewController, coordinator: Coordinator) {
-        let activeChapter = controller.activeChapter
-        let chapterKey = activeChapter.map { "\($0.index)-\($0.kind)" }
-        guard coordinator.lastSkipChapterKey != chapterKey else { return }
-        coordinator.lastSkipChapterKey = chapterKey
+        let state = controller.skipState
+        let hiddenForUpNext = state.endsPlayback && controller.shouldShowUpNext
+        let segment = hiddenForUpNext ? nil : state.segment
+        let key = segment.map { "\($0.id)-\(state.countdownRemaining.map(String.init) ?? "button")" }
+        guard coordinator.lastSkipChapterKey != key else { return }
+        coordinator.lastSkipChapterKey = key
 
-        if let chapter = activeChapter, chapter.isSkippable {
-            let skipAction = UIAction(
-                title: chapter.skipLabel,
-                image: UIImage(systemName: "forward.end.fill")
-            ) { [controller] _ in
-                Task { @MainActor in
-                    await controller.skipActiveChapter()
+        guard let segment else {
+            playerVC.contextualActions = []
+            return
+        }
+        let endsPlayback = state.endsPlayback
+        let title = state.countdownRemaining.map { segment.countdownLabel($0) } ?? segment.skipLabel
+        let skipAction = UIAction(
+            title: title,
+            image: UIImage(systemName: "forward.end.fill")
+        ) { [controller, onSkipToEnd] _ in
+            Task { @MainActor in
+                if endsPlayback {
+                    controller.markSkipHandled(segment)
+                    onSkipToEnd(segment)
+                } else {
+                    await controller.skip(segment)
                 }
             }
-            playerVC.contextualActions = [skipAction]
+        }
+        if state.countdownRemaining != nil {
+            let watchAction = UIAction(title: "Watch", image: UIImage(systemName: "play.fill")) { [controller] _ in
+                Task { @MainActor in controller.cancelAutoSkip() }
+            }
+            playerVC.contextualActions = [skipAction, watchAction]
         } else {
-            playerVC.contextualActions = []
+            playerVC.contextualActions = [skipAction]
         }
     }
 

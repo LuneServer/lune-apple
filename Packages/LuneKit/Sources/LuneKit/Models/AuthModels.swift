@@ -16,6 +16,13 @@ public struct UserPreferences: Codable, Sendable, Hashable {
     public var combineNextUp: Bool
     public var posterBadges: [PosterBadge]?
     public var maxBitrate: Int64?
+    /// Chapter tick marks on the scrub bar. Not used on Apple TV yet, but a preferences PATCH
+    /// replaces the whole object, so it must round-trip or saving here would turn it off.
+    public var showChapterMarkers: Bool
+    /// Auto-skip behaviour for `PlaybackPlan.segments` (`auto_skip_intro` / `_recap` / `_credits`).
+    public var autoSkipIntro: AutoSkipMode
+    public var autoSkipRecap: AutoSkipMode
+    public var autoSkipCredits: AutoSkipMode
 
     public init(
         audioLanguage: String? = nil,
@@ -24,7 +31,11 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         autoplayNext: Bool = true,
         combineNextUp: Bool = true,
         posterBadges: [PosterBadge]? = nil,
-        maxBitrate: Int64? = nil
+        maxBitrate: Int64? = nil,
+        showChapterMarkers: Bool = true,
+        autoSkipIntro: AutoSkipMode = AutoSkipMode.defaultIntro,
+        autoSkipRecap: AutoSkipMode = AutoSkipMode.defaultRecap,
+        autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits
     ) {
         self.audioLanguage = audioLanguage
         self.subtitleLanguage = subtitleLanguage
@@ -33,6 +44,10 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.combineNextUp = combineNextUp
         self.posterBadges = posterBadges
         self.maxBitrate = maxBitrate
+        self.showChapterMarkers = showChapterMarkers
+        self.autoSkipIntro = autoSkipIntro
+        self.autoSkipRecap = autoSkipRecap
+        self.autoSkipCredits = autoSkipCredits
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,6 +59,10 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.combineNextUp = try container.decodeIfPresent(Bool.self, forKey: .combineNextUp) ?? true
         self.posterBadges = try container.decodeIfPresent([PosterBadge].self, forKey: .posterBadges)
         self.maxBitrate = try container.decodeIfPresent(Int64.self, forKey: .maxBitrate)
+        self.showChapterMarkers = try container.decodeIfPresent(Bool.self, forKey: .showChapterMarkers) ?? true
+        self.autoSkipIntro = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipIntro)) ?? .defaultIntro
+        self.autoSkipRecap = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipRecap)) ?? .defaultRecap
+        self.autoSkipCredits = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipCredits)) ?? .defaultCredits
     }
 
     enum CodingKeys: String, CodingKey {
@@ -54,6 +73,10 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         case combineNextUp = "combine_next_up"
         case posterBadges = "poster_badges"
         case maxBitrate = "max_bitrate"
+        case showChapterMarkers = "show_chapter_markers"
+        case autoSkipIntro = "auto_skip_intro"
+        case autoSkipRecap = "auto_skip_recap"
+        case autoSkipCredits = "auto_skip_credits"
     }
 
     public static var animeSubbedPreset: UserPreferences {

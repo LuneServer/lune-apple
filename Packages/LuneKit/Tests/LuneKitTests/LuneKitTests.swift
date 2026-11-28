@@ -122,6 +122,8 @@ struct DTODecodingTests {
         #expect(plan.chapters[0].isSkippable == true)
         #expect(plan.chapters[0].skipLabel == "Skip Intro")
         #expect(plan.chapters[0].thumbnailURL == nil)
+        // No `segments` key (older server): falls back to the skippable chapters.
+        #expect(plan.segments == [SkipSegment(kind: "intro", startMS: 90000, endMS: 180000, source: "chapter")])
     }
 
     @Test("Decodes ChapterInfo with and without thumbnail_url")

@@ -18,6 +18,32 @@ private enum AnimeLanguagePreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// The three synced auto-skip preferences (`auto_skip_intro` / `_recap` / `_credits`).
+private enum AutoSkipSetting: String, CaseIterable, Identifiable {
+    case intro
+    case recap
+    case credits
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .intro: return "Skip Intro"
+        case .recap: return "Skip Recap"
+        case .credits: return "Skip Credits"
+        }
+    }
+
+    var dialogMessage: String {
+        switch self {
+        case .intro, .recap:
+            return "After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; press Menu to keep watching. Applies on every device you use."
+        case .credits:
+            return "Episodes only: skips end credits and next-episode previews, and goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically."
+        }
+    }
+}
+
 /// Native Apple TV 2-column Settings screen: calm brand & account summary on the left,
 /// standard tvOS grouped `Form` with native sections, pickers, toggles, and buttons on the right.
 struct SettingsView: View {
@@ -34,6 +60,7 @@ struct SettingsView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
+    @State private var autoSkipDialog: AutoSkipSetting?
     @FocusState private var isSignOutFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -294,6 +321,42 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsSectionHeader("Skip Intros & Credits")
+                ForEach(AutoSkipSetting.allCases) { setting in
+                    Button {
+                        autoSkipDialog = setting
+                    } label: {
+                        HStack {
+                            Text(setting.title)
+                            Spacer()
+                            Text(autoSkipMode(setting).displayName)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .confirmationDialog(
+                    autoSkipDialog?.title ?? "",
+                    isPresented: Binding(
+                        get: { autoSkipDialog != nil },
+                        set: { if !$0 { autoSkipDialog = nil } }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: autoSkipDialog
+                ) { setting in
+                    ForEach(AutoSkipMode.allCases) { mode in
+                        Button(mode.displayName) {
+                            setAutoSkipMode(mode, for: setting)
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { setting in
+                    Text(setting.dialogMessage)
+                }
+
+                SettingsSectionFooter("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from IntroDB's community timestamps.")
+            }
+
+            Section {
                 SettingsSectionHeader("Poster Badges")
                 ForEach(PosterBadge.allCases, id: \.self) { badge in
                     Toggle(
@@ -341,6 +404,23 @@ struct SettingsView: View {
     }
 
     // MARK: - Preference Mutations
+
+    private func autoSkipMode(_ setting: AutoSkipSetting) -> AutoSkipMode {
+        switch setting {
+        case .intro: return prefs.autoSkipIntro
+        case .recap: return prefs.autoSkipRecap
+        case .credits: return prefs.autoSkipCredits
+        }
+    }
+
+    private func setAutoSkipMode(_ mode: AutoSkipMode, for setting: AutoSkipSetting) {
+        switch setting {
+        case .intro: prefs.autoSkipIntro = mode
+        case .recap: prefs.autoSkipRecap = mode
+        case .credits: prefs.autoSkipCredits = mode
+        }
+        savePreferences()
+    }
 
     private func toggleBadge(_ badge: PosterBadge, enabled: Bool) {
         var current = prefs.posterBadges ?? []
