@@ -4,9 +4,19 @@ import LuneUI
 
 /// Bottom-right Liquid Glass "Up Next" auto-advance card presented during the final
 /// seconds or outro chapter of an episode.
+///
+/// The host owns `focus` and moves it to `.playNow` when the card appears, so the remote lands
+/// on the card. Menu while the card is focused cancels it (keeps watching) instead of leaving
+/// the player.
 public struct UpNextOverlayView: View {
+    public enum Focus: Hashable {
+        case playNow
+        case cancel
+    }
+
     public let nextEpisode: MediaItemSummaryDTO
     public let countdownSeconds: Int?
+    public let focus: FocusState<Focus?>.Binding
     public let onPlayNow: () -> Void
     public let onCancel: () -> Void
 
@@ -15,11 +25,13 @@ public struct UpNextOverlayView: View {
     public init(
         nextEpisode: MediaItemSummaryDTO,
         countdownSeconds: Int?,
+        focus: FocusState<Focus?>.Binding,
         onPlayNow: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.nextEpisode = nextEpisode
         self.countdownSeconds = countdownSeconds
+        self.focus = focus
         self.onPlayNow = onPlayNow
         self.onCancel = onCancel
     }
@@ -100,12 +112,15 @@ public struct UpNextOverlayView: View {
                         GlassEffectContainer(spacing: 14) {
                             HStack(spacing: 14) {
                                 LunePrimaryButton("Play Now", systemImage: "play.fill", action: onPlayNow)
+                                    .focused(focus, equals: .playNow)
                                     .glassEffectID("upnext-play", in: upNextNamespace)
 
                                 LuneSecondaryGlassButton("Cancel", action: onCancel)
+                                    .focused(focus, equals: .cancel)
                                     .glassEffectID("upnext-cancel", in: upNextNamespace)
                             }
                         }
+                        .onExitCommand(perform: onCancel)
                     }
                 }
                 .padding(.trailing, 72)

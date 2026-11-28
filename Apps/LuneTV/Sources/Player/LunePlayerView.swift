@@ -22,6 +22,8 @@ public struct LunePlayerView: View {
     @State private var pickedSubtitleStyle: SubtitleStyle?
     @State private var upNextDismissed = false
     @State private var upNextCountdown: Int = 10
+    /// Pulled onto the Up Next card's Play Now when it appears, out of the transport bar.
+    @FocusState private var upNextFocus: UpNextOverlayView.Focus?
 
     public init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -119,6 +121,7 @@ public struct LunePlayerView: View {
                         countdownSeconds: controller.skipState.endsPlayback
                             ? (controller.skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
                             : (autoplayNextEnabled ? upNextCountdown : nil),
+                        focus: $upNextFocus,
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode, with: controller) }
                         },
@@ -127,6 +130,10 @@ public struct LunePlayerView: View {
                             controller.cancelAutoSkip()
                         }
                     )
+                    .onAppear {
+                        // Focus is in AVPlayerViewController; move it once the card is in place.
+                        Task { @MainActor in upNextFocus = .playNow }
+                    }
                     .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {
                         guard autoplayNextEnabled else { return }
                         upNextCountdown = 10
@@ -136,7 +143,10 @@ public struct LunePlayerView: View {
                             upNextCountdown -= 1
                         }
                         if !Task.isCancelled && !upNextDismissed {
-                            await playNextEpisode(nextEpisode, with: controller)
+                            // Not awaited here: loading the next episode clears
+                            // `controller.nextEpisode`, which removes this card and cancels its
+                            // task, and a cancelled task aborts the playback request ("cancelled").
+                            Task { await playNextEpisode(nextEpisode, with: controller) }
                         }
                     }
                 }

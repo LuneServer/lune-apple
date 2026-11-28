@@ -115,6 +115,9 @@ struct AetherPlayerView: View {
     }
 
     @FocusState private var hudFocus: HUDFocusTarget?
+    /// Focus on the Up Next card's buttons, kept apart from `hudFocus` because the card is a
+    /// shared view. `restoreFocus()` hands it `.playNow` whenever the card shows with the HUD hidden.
+    @FocusState private var upNextFocus: UpNextOverlayView.Focus?
 
     init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -184,6 +187,11 @@ struct AetherPlayerView: View {
         let inOutro = skipState.endsPlayback
         let inFinal30s = effectiveDuration > 60 && (effectiveDuration - currentTime) <= 30
         return inOutro || inFinal30s
+    }
+
+    /// The Up Next card is on screen.
+    private var isUpNextVisible: Bool {
+        shouldShowUpNext && !upNextDismissed
     }
 
     /// Natural content height of each swipe-down panel tab.
@@ -269,7 +277,9 @@ struct AetherPlayerView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
-                    .focusable(!isHUDVisible, interactions: .activate)
+                    // While the Up Next card holds focus the catcher stays out of the way, so
+                    // up/down can't drop focus onto an invisible full-screen target.
+                    .focusable(!isHUDVisible && !isUpNextVisible, interactions: .activate)
                     .focused($hudFocus, equals: .surface)
                     .focusEffectDisabled()
                     .onTapGesture {
@@ -327,13 +337,14 @@ struct AetherPlayerView: View {
                 }
 
                 // Up Next countdown card
-                if shouldShowUpNext, !upNextDismissed, let nextEpisode {
+                if isUpNextVisible, let nextEpisode {
                     UpNextOverlayView(
                         nextEpisode: nextEpisode,
                         // A credits auto-skip countdown (5 s) replaces the slower Up Next one.
                         countdownSeconds: skipState.endsPlayback
                             ? (skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
                             : (autoplayNextEnabled ? upNextCountdown : nil),
+                        focus: $upNextFocus,
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode) }
                         },
@@ -351,7 +362,10 @@ struct AetherPlayerView: View {
                             upNextCountdown -= 1
                         }
                         if !Task.isCancelled && !upNextDismissed {
-                            await playNextEpisode(nextEpisode)
+                            // Not awaited here: `playNextEpisode` clears `nextEpisode`, which
+                            // removes this card and cancels its task, and a cancelled task
+                            // aborts the next episode's playback request ("cancelled").
+                            Task { await playNextEpisode(nextEpisode) }
                         }
                     }
                 }
@@ -392,6 +406,15 @@ struct AetherPlayerView: View {
         }
         .onChange(of: activeSkipSegment?.id) { _, _ in
             if !isHUDVisible { restoreFocus() }
+        }
+        .onChange(of: isUpNextVisible) { _, _ in
+            guard !isHUDVisible else { return }
+            restoreFocus()
+            // The card (or, once it goes, the remote catcher) only becomes focusable in this
+            // same update, so ask again once the hierarchy has caught up.
+            Task { @MainActor in
+                if !isHUDVisible { restoreFocus() }
+            }
         }
         .onChange(of: skipTrackerKey, initial: true) { _, _ in
             skipTracker.reset(segments: resolvedSegments)
@@ -1030,6 +1053,13 @@ struct AetherPlayerView: View {
     }
 
     private func handleRemoteMove(_ direction: MoveCommandDirection) {
+        // On the Up Next card, left/right move between its buttons (the focus engine does
+        // that) rather than skipping; up reveals the HUD.
+        if upNextFocus != nil {
+            if direction == .up { showHUDTemporarily() }
+            return
+        }
+
         let horizontal = direction == .left || direction == .right
         if horizontal && !moveIsClick {
             // A swipe: never jumps playback. It reveals the HUD; paused scrubbing is driven by the pan.
@@ -1205,6 +1235,8 @@ struct AetherPlayerView: View {
             } else {
                 hudFocus = .timeline
             }
+        } else if isUpNextVisible {
+            if upNextFocus == nil { upNextFocus = .playNow }
         } else {
             hudFocus = activeSkipSegment != nil ? .skipChapter : .surface
         }
@@ -1342,6 +1374,9 @@ struct AetherPlayerView: View {
             prefetchNextEpisode(itemID: itemID)
             showHUDTemporarily()
         } catch is CancellationError {
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            // A cancelled request is not a playback failure (the load was superseded or abandoned).
             return
         } catch {
             playerState = .error(error.localizedDescription)

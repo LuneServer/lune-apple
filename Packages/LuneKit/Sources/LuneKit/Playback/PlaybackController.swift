@@ -96,6 +96,9 @@ public final class PlaybackController {
             prefetchNextEpisode(itemID: itemID)
         } catch is CancellationError {
             return
+        } catch let error as URLError where error.code == .cancelled {
+            // A cancelled request is not a playback failure (the load was superseded or abandoned).
+            return
         } catch {
             self.status = .failed(error.localizedDescription)
         }
