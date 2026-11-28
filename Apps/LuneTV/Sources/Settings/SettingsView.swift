@@ -1,0 +1,431 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+private enum AnimeLanguagePreset: String, CaseIterable, Identifiable {
+    case subbed
+    case dubbed
+    case custom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .subbed: return "Subbed (Japanese · English Subs)"
+        case .dubbed: return "Dubbed (English · Signs/Songs)"
+        case .custom: return "Custom"
+        }
+    }
+}
+
+/// Native Apple TV 2-column Settings screen: calm brand & account summary on the left,
+/// standard tvOS grouped `Form` with native sections, pickers, toggles, and buttons on the right.
+struct SettingsView: View {
+    let user: UserDTO
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+
+    @State private var prefs: UserPreferences
+    @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
+    @State private var showEngineDialog = false
+    @State private var showAppearanceDialog = false
+    @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var showAnimePresetDialog = false
+    @FocusState private var isSignOutFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(user: UserDTO) {
+        self.user = user
+        _prefs = State(initialValue: user.preferences)
+    }
+
+    private var appVersionLabel: String {
+        let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let serverVersion = session.systemInfo?.version
+        switch (shortVersion, serverVersion) {
+        case let (app?, server?) where !app.isEmpty && !server.isEmpty:
+            return "Version \(app) · Server \(server)"
+        case let (_, server?) where !server.isEmpty:
+            return "Version \(server)"
+        case let (app?, _) where !app.isEmpty:
+            return "Version \(app)"
+        default:
+            return "Lune for Apple TV"
+        }
+    }
+
+    private var animePresetSelection: Binding<AnimeLanguagePreset> {
+        Binding(
+            get: {
+                if prefs.audioLanguage?.lowercased() == "ja",
+                   prefs.subtitleLanguage?.lowercased() == "en",
+                   prefs.subtitlesEnabled {
+                    return .subbed
+                }
+                if prefs.audioLanguage?.lowercased() == "en",
+                   !prefs.subtitlesEnabled {
+                    return .dubbed
+                }
+                return .custom
+            },
+            set: { newValue in
+                switch newValue {
+                case .subbed:
+                    prefs.audioLanguage = "ja"
+                    prefs.subtitleLanguage = "en"
+                    prefs.subtitlesEnabled = true
+                    savePreferences()
+                case .dubbed:
+                    prefs.audioLanguage = "en"
+                    prefs.subtitleLanguage = "en"
+                    prefs.subtitlesEnabled = false
+                    savePreferences()
+                case .custom:
+                    break
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
+
+            HStack(spacing: 0) {
+                leftSummaryColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        width * 0.38
+                    }
+
+                rightSettingsForm
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onChange(of: session.currentUser?.preferences) { _, updated in
+            if let updated {
+                prefs = updated
+            }
+        }
+    }
+
+    // MARK: - Left Column (Brand & Account Summary)
+
+    private var leftSummaryColumn: some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 0)
+
+            LuneHorizonMark(size: 72, includeClearspace: false)
+
+            VStack(spacing: 8) {
+                Text("Lune")
+                    .font(.system(size: 40, weight: .semibold))
+                    .foregroundStyle(LuneColor.ink)
+
+                Text(appVersionLabel)
+                    .font(.system(size: 21, weight: .regular))
+                    .foregroundStyle(LuneColor.inkMuted)
+                    .luneTabular()
+            }
+
+            VStack(spacing: 10) {
+                Text(user.displayName)
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(LuneColor.ink)
+
+                Text("@\(user.username)")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(LuneColor.inkSecondary)
+
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(LuneColor.healthy)
+                        .frame(width: 9, height: 9)
+                    Text("Connected")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+                .padding(.top, 4)
+
+                if let url = session.serverURL {
+                    Text(url.absoluteString)
+                        .font(.system(size: 18, weight: .regular, design: .monospaced))
+                        .foregroundStyle(LuneColor.inkMuted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(.top, 16)
+
+            // Quiet save / error status
+            Group {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(minHeight: 28)
+            .padding(.top, 8)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 48)
+    }
+
+    // MARK: - Right Column (Native tvOS Form)
+
+    private var rightSettingsForm: some View {
+        Form {
+            Section {
+                SettingsSectionHeader("Display")
+                Button {
+                    showAppearanceDialog = true
+                } label: {
+                    HStack {
+                        Text("Appearance")
+                        Spacer()
+                        Label(appearance.displayName, systemImage: appearance.systemImage)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Appearance",
+                    isPresented: $showAppearanceDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(LuneAppearance.allCases) { option in
+                        Button(option.displayName) {
+                            appearance = option
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Match Apple TV follows Settings ▸ General ▸ Appearance. Playback always stays dark.")
+                }
+            }
+
+            Section {
+                SettingsSectionHeader("Playback")
+                Button {
+                    showEngineDialog = true
+                } label: {
+                    HStack {
+                        Text("Player Engine")
+                        Spacer()
+                        Text(playerEngine.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Player Engine",
+                    isPresented: $showEngineDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(PlayerEnginePreference.allCases) { engine in
+                        Button(engine.displayName) {
+                            playerEngine = engine
+                            PlayerEnginePreference.current = engine
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+
+                Button {
+                    showAnimePresetDialog = true
+                } label: {
+                    HStack {
+                        Text("Anime Audio & Subtitles")
+                        Spacer()
+                        Text(animePresetSelection.wrappedValue.label)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Anime Audio & Subtitles",
+                    isPresented: $showAnimePresetDialog,
+                    titleVisibility: .visible
+                ) {
+                    Button(AnimeLanguagePreset.subbed.label) {
+                        animePresetSelection.wrappedValue = .subbed
+                    }
+                    Button(AnimeLanguagePreset.dubbed.label) {
+                        animePresetSelection.wrappedValue = .dubbed
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+
+                Toggle(
+                    "Subtitles by Default",
+                    isOn: Binding(
+                        get: { prefs.subtitlesEnabled },
+                        set: { newValue in
+                            prefs.subtitlesEnabled = newValue
+                            savePreferences()
+                        }
+                    )
+                )
+
+                Toggle(
+                    "Autoplay Next Episode",
+                    isOn: Binding(
+                        get: { prefs.autoplayNext },
+                        set: { newValue in
+                            prefs.autoplayNext = newValue
+                            savePreferences()
+                        }
+                    )
+                )
+
+                Toggle(
+                    "Combine Next Up",
+                    isOn: Binding(
+                        get: { prefs.combineNextUp },
+                        set: { newValue in
+                            prefs.combineNextUp = newValue
+                            savePreferences()
+                        }
+                    )
+                )
+            }
+
+            Section {
+                SettingsSectionHeader("Poster Badges")
+                ForEach(PosterBadge.allCases, id: \.self) { badge in
+                    Toggle(
+                        LuneShellFormat.badgeDisplayName(badge),
+                        isOn: Binding(
+                            get: { (prefs.posterBadges ?? []).contains(badge) },
+                            set: { enabled in
+                                toggleBadge(badge, enabled: enabled)
+                            }
+                        )
+                    )
+                }
+
+                SettingsSectionFooter("Posters are clean by default. Enable badges to overlay metadata.")
+            }
+
+            Section {
+                SettingsSectionHeader("Account")
+                Button("Switch Server") {
+                    Task {
+                        await session.signOut(disconnectServer: true)
+                    }
+                }
+
+                Button {
+                    Task {
+                        await session.signOut(disconnectServer: false)
+                    }
+                } label: {
+                    Text("Sign Out")
+                        .fontWeight(isSignOutFocused ? .semibold : .regular)
+                        .foregroundStyle(isSignOutFocused ? LuneColor.dangerOnLight : LuneColor.danger)
+                }
+                .focused($isSignOutFocused)
+            }
+        }
+        .formStyle(.grouped)
+        // In Light mode the system's default row label style dims to the same grey as the
+        // `confirmationDialog` backdrop, so labels vanish behind the dialog. Pin explicit ink
+        // in Light only; Dark keeps the system style (which flips to black on the white focus platter).
+        .modifier(LightModeFormInk(isLight: colorScheme == .light))
+        .scrollClipDisabled()
+        .contentMargins(.horizontal, 40, for: .scrollContent)
+        .padding(.trailing, 48)
+    }
+
+    // MARK: - Preference Mutations
+
+    private func toggleBadge(_ badge: PosterBadge, enabled: Bool) {
+        var current = prefs.posterBadges ?? []
+        if enabled {
+            if !current.contains(badge) {
+                current.append(badge)
+            }
+        } else {
+            current.removeAll { $0 == badge }
+        }
+        prefs.posterBadges = current
+        savePreferences()
+    }
+
+    private func savePreferences() {
+        let snapshot = prefs
+        isSaving = true
+        errorMessage = nil
+
+        Task {
+            do {
+                _ = try await session.updatePreferences(snapshot)
+                router.notifyLibraryMutation()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isSaving = false
+        }
+    }
+}
+
+/// Applies explicit `LuneColor.ink` to Settings form rows only in Light mode (see `rightSettingsForm`).
+private struct LightModeFormInk: ViewModifier {
+    let isLight: Bool
+
+    func body(content: Content) -> some View {
+        if isLight {
+            content.foregroundStyle(LuneColor.ink)
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Section Header / Footer Rows
+
+/// Settings section header drawn as a plain, non-focusable form row.
+///
+/// tvOS hides a grouped `Form`'s `Section` header slot while focus is outside the form (e.g. in the
+/// `.sidebarAdaptable` tab bar) and fades it in when focus enters, so headers seemed to "pop up".
+/// A regular row is always laid out, so the headers are present from the first frame.
+private struct SettingsSectionHeader: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .textCase(.uppercase)
+            .font(.system(size: 26, weight: .medium))
+            .foregroundStyle(LuneColor.inkSecondary)
+            .padding(.bottom, LuneSpacing.formSectionHeaderBottom)
+            // Sit on the bottom edge of the (minimum-height) row, just above the rows it labels.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+            .listRowBackground(Color.clear)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Settings section footer drawn as a plain, non-focusable form row (see `SettingsSectionHeader`).
+private struct SettingsSectionFooter: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(LuneColor.inkSecondary)
+            .padding(.top, 8)
+            .listRowBackground(Color.clear)
+    }
+}

@@ -1,0 +1,377 @@
+import Foundation
+
+public enum PosterBadge: String, Codable, Sendable, Hashable, CaseIterable {
+    case resolution
+    case hdr
+    case dualAudio = "dual_audio"
+    case seasons
+    case rating
+}
+
+public struct UserPreferences: Codable, Sendable, Hashable {
+    public var audioLanguage: String?
+    public var subtitleLanguage: String?
+    public var subtitlesEnabled: Bool
+    public var autoplayNext: Bool
+    public var combineNextUp: Bool
+    public var posterBadges: [PosterBadge]?
+    public var maxBitrate: Int64?
+
+    public init(
+        audioLanguage: String? = nil,
+        subtitleLanguage: String? = nil,
+        subtitlesEnabled: Bool = false,
+        autoplayNext: Bool = true,
+        combineNextUp: Bool = true,
+        posterBadges: [PosterBadge]? = nil,
+        maxBitrate: Int64? = nil
+    ) {
+        self.audioLanguage = audioLanguage
+        self.subtitleLanguage = subtitleLanguage
+        self.subtitlesEnabled = subtitlesEnabled
+        self.autoplayNext = autoplayNext
+        self.combineNextUp = combineNextUp
+        self.posterBadges = posterBadges
+        self.maxBitrate = maxBitrate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.audioLanguage = try container.decodeIfPresent(String.self, forKey: .audioLanguage)
+        self.subtitleLanguage = try container.decodeIfPresent(String.self, forKey: .subtitleLanguage)
+        self.subtitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .subtitlesEnabled) ?? false
+        self.autoplayNext = try container.decodeIfPresent(Bool.self, forKey: .autoplayNext) ?? true
+        self.combineNextUp = try container.decodeIfPresent(Bool.self, forKey: .combineNextUp) ?? true
+        self.posterBadges = try container.decodeIfPresent([PosterBadge].self, forKey: .posterBadges)
+        self.maxBitrate = try container.decodeIfPresent(Int64.self, forKey: .maxBitrate)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case audioLanguage = "audio_language"
+        case subtitleLanguage = "subtitle_language"
+        case subtitlesEnabled = "subtitles_enabled"
+        case autoplayNext = "autoplay_next"
+        case combineNextUp = "combine_next_up"
+        case posterBadges = "poster_badges"
+        case maxBitrate = "max_bitrate"
+    }
+
+    public static var animeSubbedPreset: UserPreferences {
+        UserPreferences(
+            audioLanguage: "ja",
+            subtitleLanguage: "en",
+            subtitlesEnabled: true,
+            autoplayNext: true,
+            combineNextUp: true
+        )
+    }
+
+    public static var animeDubbedPreset: UserPreferences {
+        UserPreferences(
+            audioLanguage: "en",
+            subtitleLanguage: "en",
+            subtitlesEnabled: false,
+            autoplayNext: true,
+            combineNextUp: true
+        )
+    }
+}
+
+public struct UserDTO: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let username: String
+    public let displayName: String
+    public let role: String
+    public let avatarURL: String?
+    public let allLibraries: Bool
+    public let canRequest: Bool
+    public let autoApproveRequests: Bool
+    public let totpEnabled: Bool
+    public let totpRequired: Bool
+    public let preferences: UserPreferences
+
+    public init(
+        id: String,
+        username: String,
+        displayName: String,
+        role: String,
+        avatarURL: String? = nil,
+        allLibraries: Bool,
+        canRequest: Bool,
+        autoApproveRequests: Bool,
+        totpEnabled: Bool,
+        totpRequired: Bool,
+        preferences: UserPreferences
+    ) {
+        self.id = id
+        self.username = username
+        self.displayName = displayName
+        self.role = role
+        self.avatarURL = avatarURL
+        self.allLibraries = allLibraries
+        self.canRequest = canRequest
+        self.autoApproveRequests = autoApproveRequests
+        self.totpEnabled = totpEnabled
+        self.totpRequired = totpRequired
+        self.preferences = preferences
+    }
+
+    public var isAdmin: Bool { role == "admin" }
+    public var needsTOTPEnrollment: Bool { totpRequired && !totpEnabled }
+
+    enum CodingKeys: String, CodingKey {
+        case id, username, role, preferences
+        case displayName = "display_name"
+        case avatarURL = "avatar_url"
+        case allLibraries = "all_libraries"
+        case canRequest = "can_request"
+        case autoApproveRequests = "auto_approve_requests"
+        case totpEnabled = "totp_enabled"
+        case totpRequired = "totp_required"
+    }
+}
+
+public struct UserProfileDTO: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let username: String
+    public let displayName: String
+    public let role: String
+    public let avatarURL: String?
+    public let allLibraries: Bool
+    public let canRequest: Bool
+    public let autoApproveRequests: Bool
+    public let totpEnabled: Bool
+    public let totpRequired: Bool
+    public let libraryIDs: [String]
+    public let preferences: UserPreferences
+    public let activeSessions: Int
+    public let lastLoginAt: Date?
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public var asUserDTO: UserDTO {
+        UserDTO(
+            id: id,
+            username: username,
+            displayName: displayName,
+            role: role,
+            avatarURL: avatarURL,
+            allLibraries: allLibraries,
+            canRequest: canRequest,
+            autoApproveRequests: autoApproveRequests,
+            totpEnabled: totpEnabled,
+            totpRequired: totpRequired,
+            preferences: preferences
+        )
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, username, role, preferences
+        case displayName = "display_name"
+        case avatarURL = "avatar_url"
+        case allLibraries = "all_libraries"
+        case canRequest = "can_request"
+        case autoApproveRequests = "auto_approve_requests"
+        case totpEnabled = "totp_enabled"
+        case totpRequired = "totp_required"
+        case libraryIDs = "library_ids"
+        case activeSessions = "active_sessions"
+        case lastLoginAt = "last_login_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+public struct SessionDTO: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let clientName: String
+    public let clientKind: String
+    public let ipAddress: String
+    public let expiresAt: Date
+    public let lastSeenAt: Date
+    public let current: Bool
+
+    public init(
+        id: String,
+        clientName: String,
+        clientKind: String,
+        ipAddress: String,
+        expiresAt: Date,
+        lastSeenAt: Date,
+        current: Bool
+    ) {
+        self.id = id
+        self.clientName = clientName
+        self.clientKind = clientKind
+        self.ipAddress = ipAddress
+        self.expiresAt = expiresAt
+        self.lastSeenAt = lastSeenAt
+        self.current = current
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, current
+        case clientName = "client_name"
+        case clientKind = "client_kind"
+        case ipAddress = "ip_address"
+        case expiresAt = "expires_at"
+        case lastSeenAt = "last_seen_at"
+    }
+}
+
+public struct TokenResponse: Codable, Sendable, Hashable {
+    public let user: UserDTO
+    public let sessionID: String
+    public let accessToken: String
+    public let refreshToken: String
+    public let expiresAt: Date
+
+    public init(
+        user: UserDTO,
+        sessionID: String,
+        accessToken: String,
+        refreshToken: String,
+        expiresAt: Date
+    ) {
+        self.user = user
+        self.sessionID = sessionID
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresAt = expiresAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case user
+        case sessionID = "session_id"
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case expiresAt = "expires_at"
+    }
+}
+
+public struct MeResponse: Codable, Sendable, Hashable {
+    public let user: UserDTO
+    public let session: SessionDTO
+
+    public init(user: UserDTO, session: SessionDTO) {
+        self.user = user
+        self.session = session
+    }
+}
+
+public struct DeviceStartResponse: Codable, Sendable, Hashable {
+    public let deviceCode: String
+    public let userCode: String
+    public let expiresIn: Int
+    public let interval: Int
+
+    public init(deviceCode: String, userCode: String, expiresIn: Int, interval: Int) {
+        self.deviceCode = deviceCode
+        self.userCode = userCode
+        self.expiresIn = expiresIn
+        self.interval = interval
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case deviceCode = "device_code"
+        case userCode = "user_code"
+        case expiresIn = "expires_in"
+        case interval
+    }
+}
+
+public struct LogoutResponse: Codable, Sendable, Hashable {
+    public let revoked: Bool
+}
+
+public struct SessionsResponse: Codable, Sendable, Hashable {
+    public let sessions: [SessionDTO]
+}
+
+public struct RevokeSessionsResponse: Codable, Sendable, Hashable {
+    public let revokedCount: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case revokedCount = "revoked_count"
+    }
+}
+
+public struct LoginRequest: Codable, Sendable, Hashable {
+    public let username: String
+    public let password: String
+    public let totpCode: String?
+    public let clientKind: String
+    public let clientName: String?
+
+    public init(
+        username: String,
+        password: String,
+        totpCode: String? = nil,
+        clientKind: String = "app",
+        clientName: String? = nil
+    ) {
+        self.username = username
+        self.password = password
+        self.totpCode = totpCode
+        self.clientKind = clientKind
+        self.clientName = clientName
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case username, password
+        case totpCode = "totp_code"
+        case clientKind = "client_kind"
+        case clientName = "client_name"
+    }
+}
+
+public struct RefreshRequest: Codable, Sendable, Hashable {
+    public let refreshToken: String
+
+    public init(refreshToken: String) {
+        self.refreshToken = refreshToken
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case refreshToken = "refresh_token"
+    }
+}
+
+public struct DeviceStartRequest: Codable, Sendable, Hashable {
+    public let clientName: String?
+
+    public init(clientName: String? = nil) {
+        self.clientName = clientName
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case clientName = "client_name"
+    }
+}
+
+public struct DeviceTokenRequest: Codable, Sendable, Hashable {
+    public let deviceCode: String
+
+    public init(deviceCode: String) {
+        self.deviceCode = deviceCode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case deviceCode = "device_code"
+    }
+}
+
+public struct UpdateProfileRequest: Codable, Sendable, Hashable {
+    public var displayName: String?
+    public var preferences: UserPreferences?
+
+    public init(displayName: String? = nil, preferences: UserPreferences? = nil) {
+        self.displayName = displayName
+        self.preferences = preferences
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case displayName = "display_name"
+        case preferences
+    }
+}

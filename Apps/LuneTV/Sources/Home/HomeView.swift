@@ -1,0 +1,635 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Unified entry for Recently Added shelves (supports series, movies, and mixed anime libraries).
+enum HomeShelfEntry: Identifiable, Sendable, Hashable {
+    case series(SeriesSummaryDTO)
+    case item(MediaItemSummaryDTO)
+
+    var id: String {
+        switch self {
+        case let .series(s): return "series:\(s.id)"
+        case let .item(i): return "item:\(i.id)"
+        }
+    }
+
+    var addedAt: Date {
+        switch self {
+        case let .series(s): return s.latestAddedAt
+        case let .item(i): return i.createdAt
+        }
+    }
+}
+
+struct HomeLibraryShelf: Identifiable, Sendable, Hashable {
+    let library: LibraryDTO
+    let entries: [HomeShelfEntry]
+    var id: String { library.id }
+}
+
+struct HomeInitialData: Sendable {
+    let libraries: [LibraryDTO]
+    let continueItems: [ContinueWatchingItemDTO]
+    let nextUpItems: [NextUpItemDTO]
+    let watchlistItems: [MediaItemSummaryDTO]
+    let libraryShelves: [HomeLibraryShelf]
+}
+
+/// Home screen: Full-bleed featured hero, Continue Watching / Next Up, My Watchlist,
+/// and per-library Recently Added shelves loaded in parallel via `TaskGroup`.
+struct HomeView: View {
+    let libraries: [LibraryDTO]
+    let heroFocus: FocusState<Bool>.Binding
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.luneNavigate) private var navigate
+
+    @State private var continueItems: [ContinueWatchingItemDTO]
+    @State private var nextUpItems: [NextUpItemDTO]
+    @State private var watchlistItems: [MediaItemSummaryDTO]
+    @State private var libraryShelves: [HomeLibraryShelf]
+    @State private var isLoading: Bool
+    @State private var errorMessage: String?
+    @State private var didSkipInitialFetch = false
+    /// Up-next card that currently holds focus (updates on every focus move).
+    @State private var focusedUpNextKey: String?
+    /// Up-next card the hero is featuring. Follows `focusedUpNextKey` after a short
+    /// debounce and stays put when focus leaves the row, so Resume plays what was last hovered.
+    @State private var featuredUpNextKey: String?
+
+    private struct UpNextRow: Identifiable {
+        let title: String
+        let entries: [HomeUpNextItem]
+        var id: String { title }
+    }
+
+    init(
+        libraries: [LibraryDTO],
+        initialData: HomeInitialData? = nil,
+        heroFocus: FocusState<Bool>.Binding
+    ) {
+        self.libraries = libraries
+        self.heroFocus = heroFocus
+        _continueItems = State(initialValue: initialData?.continueItems ?? [])
+        _nextUpItems = State(initialValue: initialData?.nextUpItems ?? [])
+        _watchlistItems = State(initialValue: initialData?.watchlistItems ?? [])
+        _libraryShelves = State(initialValue: initialData?.libraryShelves ?? [])
+        _isLoading = State(initialValue: initialData == nil)
+        _didSkipInitialFetch = State(initialValue: initialData != nil)
+    }
+
+    private var combineNextUp: Bool {
+        session.currentUser?.preferences.combineNextUp ?? true
+    }
+
+    private var enabledBadges: [PosterBadge]? {
+        session.currentUser?.preferences.posterBadges
+    }
+
+    private var combinedContinueWatching: [HomeUpNextItem] {
+        LuneClient.combineContinueWatching(continueItems, nextUp: nextUpItems)
+    }
+
+    private var continueWatchingEntries: [HomeUpNextItem] {
+        continueItems.map { entry in
+            HomeUpNextItem(
+                item: entry.item,
+                progress: entry.progress,
+                lastPlayedAt: entry.progress.lastPlayedAt ?? entry.item.createdAt,
+                isNextUp: false
+            )
+        }
+    }
+
+    private var nextUpEntries: [HomeUpNextItem] {
+        nextUpItems.map { entry in
+            HomeUpNextItem(item: entry.item, progress: nil, lastPlayedAt: entry.lastPlayedAt, isNextUp: true)
+        }
+    }
+
+    /// Up-next entries in on-screen order; the hero features the focused one (or the first).
+    private var heroUpNextCandidates: [HomeUpNextItem] {
+        combineNextUp ? combinedContinueWatching : continueWatchingEntries + nextUpEntries
+    }
+
+    /// Up-next shelves in display order.
+    private var upNextRows: [UpNextRow] {
+        if combineNextUp {
+            let combined = combinedContinueWatching
+            return combined.isEmpty ? [] : [UpNextRow(title: "Continue Watching", entries: combined)]
+        }
+        var rows: [UpNextRow] = []
+        let resume = continueWatchingEntries
+        if !resume.isEmpty { rows.append(UpNextRow(title: "Continue Watching", entries: resume)) }
+        let upNext = nextUpEntries
+        if !upNext.isEmpty { rows.append(UpNextRow(title: "Next Up", entries: upNext)) }
+        return rows
+    }
+
+    private static func upNextKey(_ entry: HomeUpNextItem) -> String {
+        "\(entry.isNextUp ? "next" : "resume"):\(entry.item.id)"
+    }
+
+    private var heroContent: HeroBannerContent? {
+        let candidates = heroUpNextCandidates
+        if let featuredUpNextKey,
+           let featured = candidates.first(where: { Self.upNextKey($0) == featuredUpNextKey }) {
+            return makeHero(from: featured)
+        }
+        if let first = candidates.first {
+            return makeHero(from: first)
+        }
+        for shelf in libraryShelves {
+            if let firstEntry = shelf.entries.first {
+                return makeHero(from: firstEntry, libraryName: shelf.library.name)
+            }
+        }
+        return nil
+    }
+
+    var body: some View {
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
+
+            if isLoading && heroContent == nil && libraryShelves.isEmpty {
+                VStack(spacing: 24) {
+                    ProgressView()
+                        .tint(LuneColor.inkSecondary)
+                    Text("Loading your universe…")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+            } else if let errorMessage, heroContent == nil && libraryShelves.isEmpty {
+                emptyState(
+                    title: "Couldn't Load Home",
+                    message: errorMessage,
+                    showRetry: true
+                )
+            } else if heroContent == nil && libraryShelves.isEmpty && watchlistItems.isEmpty {
+                emptyState(
+                    title: "Your Library is Ready",
+                    message: "Add movies, shows, or anime to your Lune server to start watching.",
+                    showRetry: true
+                )
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 54) {
+                        if let hero = heroContent {
+                            heroBanner(hero)
+                        }
+
+                        ForEach(upNextRows) { row in
+                            upNextShelf(row)
+                        }
+
+                        if !watchlistItems.isEmpty {
+                            MediaShelfView(title: "My Watchlist", itemSpacing: 36) {
+                                ForEach(watchlistItems) { item in
+                                    LunePosterCard(
+                                        title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
+                                        subtitle: LuneShellFormat.cardSubtitle(for: item),
+                                        artworkPath: item.posterURL,
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                    ) {
+                                        navigate(.item(id: item.id))
+                                    }
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            Task { await removeFromWatchlist(itemID: item.id) }
+                                        } label: {
+                                            Label("Remove from Watchlist", systemImage: "bookmark.slash")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ForEach(libraryShelves) { shelf in
+                            if !shelf.entries.isEmpty {
+                                MediaShelfView(
+                                    title: "Recently Added in \(shelf.library.name)",
+                                    itemSpacing: 36,
+                                    seeAllAction: {
+                                        navigate(.recent(libraryID: shelf.library.id, name: shelf.library.name))
+                                    }
+                                ) {
+                                    ForEach(shelf.entries) { entry in
+                                        switch entry {
+                                        case let .series(series):
+                                            LunePosterCard(
+                                                title: series.title,
+                                                subtitle: LuneShellFormat.cardSubtitle(for: series),
+                                                artworkPath: series.posterURL,
+                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                                            ) {
+                                                navigate(.series(libraryID: series.libraryID, title: series.title))
+                                            }
+                                        case let .item(item):
+                                            LunePosterCard(
+                                                title: item.title,
+                                                subtitle: LuneShellFormat.cardSubtitle(for: item),
+                                                artworkPath: item.posterURL,
+                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                            ) {
+                                                navigate(.item(id: item.id))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.bottom, 80)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .contentMargins(.all, 0, for: .scrollContent)
+                .ignoresSafeArea(edges: [.top, .horizontal])
+                .task(id: focusedUpNextKey) {
+                    // Debounce so sweeping across the row doesn't thrash the hero backdrop.
+                    guard let key = focusedUpNextKey, key != featuredUpNextKey else { return }
+                    try? await Task.sleep(for: .milliseconds(220))
+                    guard !Task.isCancelled else { return }
+                    // No withAnimation: the hero text switches instantly, and only the
+                    // backdrop cross-fades (LuneArtworkImage animates its own swap). Animating
+                    // the whole hero double-exposed both titles, and if focus moved up mid-fade
+                    // the user landed on a ghosted, still-changing hero.
+                    featuredUpNextKey = key
+                }
+            }
+        }
+        .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
+            if didSkipInitialFetch {
+                didSkipInitialFetch = false
+                return
+            }
+            await loadHome()
+        }
+    }
+
+    // MARK: - Hero, Shelves, Cards & Empty State
+
+    private func heroBanner(_ hero: HeroBannerContent) -> some View {
+        HeroBannerView(
+            content: hero,
+            primaryFocus: heroFocus,
+            onPrimaryAction: { playOrOpen(hero) },
+            onDetailsAction: { navigate(hero.detailDestination) }
+        )
+    }
+
+    private func playOrOpen(_ hero: HeroBannerContent) {
+        if let request = hero.playbackRequest {
+            router.activePlayback = request
+        } else {
+            navigate(hero.detailDestination)
+        }
+    }
+
+    private func upNextShelf(_ row: UpNextRow) -> some View {
+        MediaShelfView(title: row.title, itemSpacing: 36) {
+            ForEach(row.entries) { entry in
+                upNextCard(entry)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func upNextCard(_ entry: HomeUpNextItem) -> some View {
+        let item = entry.item
+        let key = Self.upNextKey(entry)
+        let cardTitle = item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title
+        let epCode = LuneShellFormat.episodeCode(
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            absolute: item.absoluteEpisodeNumber
+        )
+        let cardSub: String? = item.kind == "episode"
+            ? item.title
+            : LuneShellFormat.formatDuration(ms: item.durationMS)
+
+        LuneBackdropCard(
+            title: cardTitle,
+            subtitle: cardSub,
+            episodeCode: epCode,
+            artworkPath: item.backdropURL ?? item.posterURL,
+            progress: entry.progress?.fractionCompleted,
+            trailingBadge: entry.isNextUp ? "NEXT UP" : LuneShellFormat.formatDuration(ms: item.durationMS),
+            onFocusChange: { focused in
+                if focused {
+                    focusedUpNextKey = key
+                } else if focusedUpNextKey == key {
+                    // Focus left the row (e.g. up to the hero) before the debounce fired:
+                    // clearing the key cancels the pending swap, so the hero never
+                    // cross-fades under the user as focus lands on its buttons.
+                    focusedUpNextKey = nil
+                }
+            }
+        ) {
+            navigate(.item(id: item.id))
+        }
+        .contextMenu {
+            Button {
+                router.play(
+                    itemID: item.id,
+                    title: item.title,
+                    startPositionMs: entry.progress?.positionMS
+                )
+            } label: {
+                Label(
+                    entry.progress != nil ? "Resume Playback" : "Play",
+                    systemImage: "play.fill"
+                )
+            }
+
+            if let seriesTitle = item.seriesTitle, !seriesTitle.isEmpty {
+                Button {
+                    navigate(.series(libraryID: item.libraryID, title: seriesTitle))
+                } label: {
+                    Label("Go to Series", systemImage: "tv")
+                }
+            }
+
+            if !entry.isNextUp {
+                Button(role: .destructive) {
+                    Task { await removeFromContinueWatching(itemID: item.id) }
+                } label: {
+                    Label("Remove from Continue Watching", systemImage: "xmark.circle")
+                }
+            }
+        }
+    }
+
+    private func emptyState(title: String, message: String, showRetry: Bool) -> some View {
+        VStack(spacing: 24) {
+            LuneHorizonMark(size: 64)
+            Text(title)
+                .font(LuneFont.sectionTitle)
+                .foregroundStyle(LuneColor.ink)
+            Text(message)
+                .font(LuneFont.body)
+                .foregroundStyle(LuneColor.inkSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 720)
+            if showRetry {
+                LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    Task { await loadHome() }
+                }
+                .padding(.top, 8)
+            }
+        }
+        .padding(60)
+    }
+
+    // MARK: - Hero Builders
+
+    private func makeHero(from entry: HomeUpNextItem) -> HeroBannerContent {
+        let item = entry.item
+        let isEpisode = item.kind == "episode"
+        let displayTitle = isEpisode ? (item.seriesTitle ?? item.title) : item.title
+
+        var subtitleParts: [String] = []
+        if isEpisode {
+            if let code = LuneShellFormat.episodeCode(
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                absolute: item.absoluteEpisodeNumber
+            ) {
+                subtitleParts.append(code)
+            }
+            if !item.title.isEmpty && item.title != displayTitle {
+                subtitleParts.append(item.title)
+            }
+        } else if let year = item.year, year > 0 {
+            subtitleParts.append(String(year))
+        }
+        if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) {
+            subtitleParts.append(duration)
+        }
+        if let rating = item.contentRating, !rating.isEmpty {
+            subtitleParts.append(rating)
+        }
+
+        var pills: [String] = []
+        if let res = LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight) {
+            pills.append(res)
+        }
+        if let hdr = LuneShellFormat.formatHDR(item.videoHDR) {
+            pills.append(hdr)
+        }
+
+        let isResuming = (entry.progress?.positionMS ?? 0) > 0
+        return HeroBannerContent(
+            eyebrow: entry.isNextUp ? "Next Up" : "Continue Watching",
+            title: displayTitle,
+            subtitleParts: subtitleParts,
+            technicalPills: pills,
+            isDualAudio: item.dualAudio ?? false,
+            overview: item.overview,
+            backdropPath: item.backdropURL ?? item.posterURL,
+            primaryLabel: isResuming ? "Resume" : "Play",
+            primarySystemImage: "play.fill",
+            playbackRequest: PlaybackLaunchRequest(
+                itemID: item.id,
+                title: item.title,
+                startPositionMs: entry.progress?.positionMS
+            ),
+            detailDestination: .item(id: item.id)
+        )
+    }
+
+    private func makeHero(from entry: HomeShelfEntry, libraryName: String) -> HeroBannerContent {
+        switch entry {
+        case let .series(series):
+            var subtitleParts: [String] = []
+            if let year = series.year, year > 0 { subtitleParts.append(String(year)) }
+            if series.seasonCount > 0 {
+                subtitleParts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+            }
+            if let rating = series.contentRating, !rating.isEmpty { subtitleParts.append(rating) }
+
+            var pills: [String] = []
+            if let res = LuneShellFormat.formatResolution(width: series.videoWidth, height: series.videoHeight) {
+                pills.append(res)
+            }
+            if let hdr = LuneShellFormat.formatHDR(series.videoHDR) {
+                pills.append(hdr)
+            }
+
+            return HeroBannerContent(
+                eyebrow: "New in \(libraryName)",
+                title: series.title,
+                subtitleParts: subtitleParts,
+                technicalPills: pills,
+                isDualAudio: series.dualAudio ?? false,
+                overview: series.overview,
+                backdropPath: series.backdropURL ?? series.posterURL,
+                primaryLabel: "Open Series",
+                primarySystemImage: "play.tv",
+                playbackRequest: nil,
+                detailDestination: .series(libraryID: series.libraryID, title: series.title)
+            )
+
+        case let .item(item):
+            var subtitleParts: [String] = []
+            if let year = item.year, year > 0 { subtitleParts.append(String(year)) }
+            if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) { subtitleParts.append(duration) }
+            if let rating = item.contentRating, !rating.isEmpty { subtitleParts.append(rating) }
+
+            var pills: [String] = []
+            if let res = LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight) {
+                pills.append(res)
+            }
+            if let hdr = LuneShellFormat.formatHDR(item.videoHDR) {
+                pills.append(hdr)
+            }
+
+            return HeroBannerContent(
+                eyebrow: "New in \(libraryName)",
+                title: item.title,
+                subtitleParts: subtitleParts,
+                technicalPills: pills,
+                isDualAudio: item.dualAudio ?? false,
+                overview: item.overview,
+                backdropPath: item.backdropURL ?? item.posterURL,
+                primaryLabel: "Play",
+                primarySystemImage: "play.fill",
+                playbackRequest: PlaybackLaunchRequest(itemID: item.id, title: item.title),
+                detailDestination: .item(id: item.id)
+            )
+        }
+    }
+
+    // MARK: - Parallel Data Loading
+
+    static func preload(client: LuneClient) async -> HomeInitialData {
+        let targetLibraries = (try? await client.libraries()) ?? []
+        async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
+        async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
+        async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
+
+        let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
+            for (index, library) in targetLibraries.enumerated() {
+                group.addTask {
+                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15)
+                    return (index, HomeLibraryShelf(library: library, entries: entries))
+                }
+            }
+            var indexed: [(Int, HomeLibraryShelf)] = []
+            for await result in group {
+                if let result {
+                    indexed.append(result)
+                }
+            }
+            return indexed.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+
+        return HomeInitialData(
+            libraries: targetLibraries,
+            continueItems: await fetchedContinue,
+            nextUpItems: await fetchedNextUp,
+            watchlistItems: await fetchedWatchlist,
+            libraryShelves: shelves
+        )
+    }
+
+    private func loadHome() async {
+        isLoading = true
+        errorMessage = nil
+
+        let client = session.client
+        let targetLibraries: [LibraryDTO]
+        if libraries.isEmpty {
+            targetLibraries = (try? await client.libraries()) ?? []
+        } else {
+            targetLibraries = libraries
+        }
+
+        async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
+        async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
+        async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
+
+        let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
+            for (index, library) in targetLibraries.enumerated() {
+                group.addTask {
+                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15)
+                    return (index, HomeLibraryShelf(library: library, entries: entries))
+                }
+            }
+            var indexed: [(Int, HomeLibraryShelf)] = []
+            for await result in group {
+                if let result {
+                    indexed.append(result)
+                }
+            }
+            return indexed.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+
+        continueItems = await fetchedContinue
+        nextUpItems = await fetchedNextUp
+        watchlistItems = await fetchedWatchlist
+        libraryShelves = shelves
+        isLoading = false
+    }
+
+    private nonisolated static func fetchRecentEntries(
+        for library: LibraryDTO,
+        client: LuneClient,
+        limit: Int
+    ) async -> [HomeShelfEntry] {
+        switch library.kind.lowercased() {
+        case "shows":
+            let series = (try? await client.series(
+                query: SeriesListQuery(libraryID: library.id, sort: "recent")
+            )) ?? []
+            return Array(series.prefix(limit)).map { .series($0) }
+
+        case "anime":
+            async let seriesTask = (try? await client.series(
+                query: SeriesListQuery(libraryID: library.id, sort: "recent")
+            )) ?? []
+            async let itemsTask = (try? await client.items(
+                query: MediaListQuery(libraryID: library.id, sort: "recent", limit: limit)
+            ))?.items ?? []
+
+            let seriesEntries = await seriesTask.map { HomeShelfEntry.series($0) }
+            let filmEntries = await itemsTask
+                .filter { $0.kind != "episode" }
+                .map { HomeShelfEntry.item($0) }
+
+            let merged = (seriesEntries + filmEntries).sorted { $0.addedAt > $1.addedAt }
+            return Array(merged.prefix(limit))
+
+        default:
+            let items = (try? await client.items(
+                query: MediaListQuery(libraryID: library.id, sort: "recent", limit: limit)
+            ))?.items ?? []
+            return items
+                .filter { $0.kind != "episode" }
+                .map { .item($0) }
+        }
+    }
+
+    // MARK: - Context Menu Mutations
+
+    private func removeFromContinueWatching(itemID: String) async {
+        do {
+            try await session.client.clearProgress(itemID: itemID)
+            continueItems.removeAll { $0.item.id == itemID }
+            router.notifyLibraryMutation()
+        } catch {
+            // Keep UI consistent on transient failure
+        }
+    }
+
+    private func removeFromWatchlist(itemID: String) async {
+        do {
+            try await session.client.removeFromWatchlist(itemID: itemID)
+            watchlistItems.removeAll { $0.id == itemID }
+            router.notifyLibraryMutation()
+        } catch {
+            // Keep UI consistent on transient failure
+        }
+    }
+}

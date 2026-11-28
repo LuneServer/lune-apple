@@ -1,0 +1,145 @@
+import Foundation
+import LuneKit
+import LuneUI
+
+/// Shared formatting and presentation helpers for the Lune tvOS app shell.
+enum LuneShellFormat {
+    static func libraryIcon(for kind: String) -> String {
+        switch kind.lowercased() {
+        case "movies":
+            return "film"
+        case "shows":
+            return "tv"
+        case "anime":
+            return "sparkles"
+        case "music":
+            return "music.note"
+        default:
+            return "folder"
+        }
+    }
+
+    static func formatDuration(ms: Int64) -> String? {
+        guard ms > 0 else { return nil }
+        let totalMinutes = Int(ms / 60_000)
+        if totalMinutes < 1 {
+            let seconds = max(1, Int(ms / 1_000))
+            return "\(seconds)s"
+        }
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours > 0 {
+            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+        }
+        return "\(minutes)m"
+    }
+
+    static func formatResolution(width: Int?, height: Int?) -> String? {
+        let w = width ?? 0
+        let h = height ?? 0
+        guard w > 0 || h > 0 else { return nil }
+        if w >= 3800 || h >= 2100 { return "4K" }
+        if w >= 2500 || h >= 1400 { return "1440p" }
+        if w >= 1900 || h >= 1000 { return "1080p" }
+        if w >= 1200 || h >= 700 { return "720p" }
+        if h > 0 { return "\(h)p" }
+        return nil
+    }
+
+    static func formatHDR(_ raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let lower = raw.lowercased()
+        if lower == "sdr" || lower == "none" { return nil }
+        if lower.contains("dovi") || lower.contains("dolby") { return "DV" }
+        if lower.contains("hdr10+") { return "HDR10+" }
+        if lower.contains("hdr") { return "HDR" }
+        if lower.contains("hlg") { return "HLG" }
+        return raw.uppercased()
+    }
+
+    static func episodeCode(season: Int?, episode: Int?, absolute: Int? = nil) -> String? {
+        if let season, let episode {
+            return String(format: "S%02dE%02d", season, episode)
+        }
+        if let episode {
+            return String(format: "E%02d", episode)
+        }
+        if let absolute {
+            return String(format: "EP %02d", absolute)
+        }
+        return nil
+    }
+
+    static func cardSubtitle(for item: MediaItemSummaryDTO) -> String? {
+        var parts: [String] = []
+        if item.kind == "episode", let code = episodeCode(
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            absolute: item.absoluteEpisodeNumber
+        ) {
+            parts.append(code)
+        } else if let year = item.year, year > 0 {
+            parts.append(String(year))
+        }
+        if let duration = formatDuration(ms: item.durationMS) {
+            parts.append(duration)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func cardSubtitle(for series: SeriesSummaryDTO) -> String? {
+        var parts: [String] = []
+        if let year = series.year, year > 0 {
+            parts.append(String(year))
+        }
+        if series.seasonCount > 1 {
+            parts.append("\(series.seasonCount) Seasons")
+        } else if series.episodeCount > 0 {
+            parts.append(series.episodeCount == 1 ? "1 Episode" : "\(series.episodeCount) Episodes")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func posterBadges(for item: MediaItemSummaryDTO, enabled: [PosterBadge]?) -> [LunePosterBadgeItem] {
+        guard let enabled, !enabled.isEmpty else { return [] }
+        return LunePosterBadgeItem.build(
+            enabledBadges: enabled.map(\.rawValue),
+            resolution: formatResolution(width: item.videoWidth, height: item.videoHeight),
+            hdrFormat: formatHDR(item.videoHDR),
+            isDualAudio: item.dualAudio ?? false,
+            seasonCount: nil,
+            rating: item.rating
+        )
+    }
+
+    static func posterBadges(for series: SeriesSummaryDTO, enabled: [PosterBadge]?) -> [LunePosterBadgeItem] {
+        guard let enabled, !enabled.isEmpty else { return [] }
+        return LunePosterBadgeItem.build(
+            enabledBadges: enabled.map(\.rawValue),
+            resolution: formatResolution(width: series.videoWidth, height: series.videoHeight),
+            hdrFormat: formatHDR(series.videoHDR),
+            isDualAudio: series.dualAudio ?? false,
+            seasonCount: series.seasonCount,
+            rating: series.rating
+        )
+    }
+
+    static func badgeDisplayName(_ badge: PosterBadge) -> String {
+        switch badge {
+        case .resolution: return "Resolution (4K / 1080p)"
+        case .hdr: return "HDR / Dolby Vision"
+        case .dualAudio: return "Dual Audio"
+        case .seasons: return "Season Count"
+        case .rating: return "Rating"
+        }
+    }
+
+    static func formatCountdown(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        let mins = clamped / 60
+        let secs = clamped % 60
+        return String(format: "%d:%02d", mins, secs)
+    }
+}

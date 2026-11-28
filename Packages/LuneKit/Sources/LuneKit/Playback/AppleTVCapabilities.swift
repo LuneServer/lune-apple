@@ -1,0 +1,199 @@
+import AVFoundation
+import CoreMedia
+import Foundation
+import VideoToolbox
+
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Selectable playback engine for Apple TV.
+public enum PlayerEnginePreference: String, CaseIterable, Sendable, Identifiable {
+    /// AetherEngine (FFmpeg demux + VideoToolbox/dav1d + libass/PGS) for MKV Direct Play & anime.
+    case aether
+    /// Native Apple `AVPlayerViewController` + server Direct Stream/HLS.
+    case native
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .aether: return "AetherEngine (Recommended)"
+        case .native: return "Apple Native Player"
+        }
+    }
+
+    public static let userDefaultsKey = "lune_tv_player_engine"
+
+    public static var current: PlayerEnginePreference {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: userDefaultsKey),
+               let pref = PlayerEnginePreference(rawValue: raw) {
+                return pref
+            }
+            return .aether
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: userDefaultsKey)
+        }
+    }
+}
+
+public enum AppleTVCapabilities {
+    /// Configures and activates `AVAudioSession` for multichannel / Dolby Atmos (Dolby MAT 2.0)
+    /// movie playback before probing output channels or starting `AVPlayer`.
+    ///
+    /// `setActive(true)` is a synchronous IPC to the system audio server that can block for
+    /// hundreds of milliseconds while an HDMI/eARC receiver or AirPlay route renegotiates, so the
+    /// whole configuration runs on a detached background task, never the main thread.
+    /// Returns the active route's maximum output channel count (read after activation, when it is
+    /// accurate), or `0` when unavailable.
+    @discardableResult
+    public nonisolated static func configureAudioSessionForPlayback() async -> Int {
+        #if os(tvOS) || os(iOS)
+        return await Task.detached(priority: .userInitiated) { () -> Int in
+            let audioSession = AVAudioSession.sharedInstance()
+            do {
+                #if os(iOS)
+                try audioSession.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+                #else
+                try audioSession.setCategory(.playback, mode: .moviePlayback)
+                #endif
+                try audioSession.setActive(true)
+                let maxChannels = audioSession.maximumOutputNumberOfChannels
+                if maxChannels > 0 {
+                    try? audioSession.setPreferredOutputNumberOfChannels(maxChannels)
+                }
+            } catch {
+                // Keep playback functional even if the audio session cannot be reconfigured.
+            }
+            return audioSession.maximumOutputNumberOfChannels
+        }.value
+        #else
+        return 0
+        #endif
+    }
+
+    /// Probes runtime hardware & display capabilities for Apple TV 4K / Apple platforms.
+    @MainActor
+    public static func probe(
+        maxBitrate: Int64? = nil,
+        audioStreamIndex: Int? = nil,
+        burnSubtitleStreamIndex: Int? = nil,
+        startPositionMS: Int64? = nil,
+        forceTranscode: Bool? = nil,
+        clientName: String? = nil
+    ) async -> ClientCapabilities {
+        let outputChannels = await configureAudioSessionForPlayback()
+
+        var videoCodecs = ["h264", "hevc"]
+        if VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) {
+            videoCodecs.append("av1")
+        }
+
+        let supportsHDR: Bool
+        let supportsDoVi: Bool
+        #if os(tvOS) || os(iOS)
+        let hdrModes = AVPlayer.availableHDRModes
+        supportsHDR = hdrModes.contains(.hdr10) || hdrModes.contains(.hlg)
+        supportsDoVi = hdrModes.contains(.dolbyVision)
+        #else
+        supportsHDR = true
+        supportsDoVi = false
+        #endif
+
+        let maxAudioChannels: Int
+        #if os(tvOS) || os(iOS)
+        maxAudioChannels = max(2, min(8, outputChannels))
+        #else
+        _ = outputChannels
+        maxAudioChannels = 6
+        #endif
+
+        let maxWidth: Int
+        let maxHeight: Int
+        #if os(tvOS)
+        let bounds = UIScreen.main.nativeBounds
+        if max(bounds.width, bounds.height) >= 3840 {
+            maxWidth = 3840
+            maxHeight = 2160
+        } else {
+            maxWidth = 1920
+            maxHeight = 1080
+        }
+        #else
+        maxWidth = 3840
+        maxHeight = 2160
+        #endif
+
+        let resolvedClientName: String
+        if let clientName, !clientName.isEmpty {
+            resolvedClientName = clientName
+        } else {
+            #if canImport(UIKit)
+            let name = UIDevice.current.name
+            resolvedClientName = name.isEmpty ? "Lune Apple TV" : name
+            #else
+            resolvedClientName = "Lune Apple"
+            #endif
+        }
+
+        return ClientCapabilities(
+            containers: ["mp4", "m4v", "mov"],
+            videoCodecs: videoCodecs,
+            audioCodecs: ["aac", "ac3", "eac3", "flac", "mp3"],
+            supports10BitH264: false,
+            supports10BitHEVC: true,
+            supportsHDR: supportsHDR,
+            supportsDoVi: supportsDoVi,
+            maxAudioChannels: maxAudioChannels,
+            maxBitrate: maxBitrate,
+            maxWidth: maxWidth,
+            maxHeight: maxHeight,
+            audioStreamIndex: audioStreamIndex,
+            burnSubtitleStreamIndex: burnSubtitleStreamIndex,
+            startPositionMS: startPositionMS,
+            forceTranscode: forceTranscode,
+            clientName: resolvedClientName
+        )
+    }
+
+    /// Probes capabilities when using `AetherEngine` (FFmpeg demux + VideoToolbox/dav1d + libass/PGS):
+    /// enables Direct Play for MKV/WebM/TS/MP4, 10-bit H.264 (Hi10P anime), FLAC/Opus/DTS/TrueHD,
+    /// and client-side audio/subtitle track switching without server remuxing or burn-in.
+    @MainActor
+    public static func probeForAether(
+        maxBitrate: Int64? = nil,
+        startPositionMS: Int64? = nil,
+        forceTranscode: Bool? = nil,
+        clientName: String? = nil
+    ) async -> ClientCapabilities {
+        let base = await probe(
+            maxBitrate: maxBitrate,
+            audioStreamIndex: nil,
+            burnSubtitleStreamIndex: nil,
+            startPositionMS: startPositionMS,
+            forceTranscode: forceTranscode,
+            clientName: clientName
+        )
+
+        return ClientCapabilities(
+            containers: ["mkv", "mp4", "m4v", "mov", "webm", "ts", "m2ts", "avi", "wmv"],
+            videoCodecs: ["h264", "hevc", "av1", "vp9", "vp8", "mpeg2video", "vc1"],
+            audioCodecs: ["aac", "ac3", "eac3", "flac", "alac", "mp3", "opus", "vorbis", "dts", "truehd", "pcm_s16le", "pcm_s24le"],
+            supports10BitH264: true,
+            supports10BitHEVC: true,
+            supportsHDR: base.supportsHDR,
+            supportsDoVi: base.supportsDoVi,
+            maxAudioChannels: max(6, base.maxAudioChannels ?? 8),
+            maxBitrate: maxBitrate,
+            maxWidth: base.maxWidth,
+            maxHeight: base.maxHeight,
+            audioStreamIndex: nil,
+            burnSubtitleStreamIndex: nil,
+            startPositionMS: startPositionMS,
+            forceTranscode: forceTranscode,
+            clientName: base.clientName
+        )
+    }
+}

@@ -1,0 +1,628 @@
+import AVFoundation
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+public final class PlaybackController {
+    public enum Status: Sendable, Equatable {
+        case idle
+        case loading
+        case playing
+        case paused
+        case buffering
+        case ended
+        case stoppedByAdmin
+        case failed(String)
+    }
+
+    public let player: AVPlayer
+    public private(set) var status: Status = .idle
+    public private(set) var itemID: String?
+    public private(set) var plan: PlaybackPlan?
+    public private(set) var streamOffsetSec: TimeInterval = 0
+    public private(set) var currentTimeSec: TimeInterval = 0
+    public private(set) var durationSec: TimeInterval = 0
+    public private(set) var activeChapter: ChapterInfo?
+    public private(set) var activeSubtitleCues: [WebVTTCue] = []
+    public private(set) var selectedAudioIndex: Int?
+    public private(set) var selectedSubtitleIndex: Int?
+    public private(set) var burnSubtitleStreamIndex: Int?
+    public private(set) var nextEpisode: MediaItemSummaryDTO?
+    public private(set) var shouldShowUpNext: Bool = false
+    public private(set) var presentationSize: CGSize?
+    public var subtitleSyncOffsetSec: TimeInterval = 0
+
+    private let client: LuneClient
+    private var subtitleCues: [WebVTTCue] = []
+    private var subtitleCueIDs: Set<String> = []
+    private var loadedSubtitleTrack: SubtitleStreamDTO?
+    private var loadedSubtitleStartOffsetSec: TimeInterval = 0
+    private var didFallbackToTranscode = false
+    private var maxBitrate: Int64?
+
+    private var timeObserverToken: Any?
+    private var statusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+    private var progressSyncTask: Task<Void, Never>?
+    private var subtitleLoadTask: Task<Void, Never>?
+    private var nextEpisodeTask: Task<Void, Never>?
+    private var lastSyncedPositionMS: Int64 = -1
+
+    public init(client: LuneClient, player: AVPlayer = AVPlayer()) {
+        self.client = client
+        self.player = player
+    }
+
+    /// Negotiates playback for `itemID` and starts streaming via `AVPlayer`.
+    public func load(
+        itemID: String,
+        startPositionMS: Int64? = nil,
+        audioStreamIndex: Int? = nil,
+        subtitleIndex: Int? = nil,
+        burnSubtitleStreamIndex: Int? = nil,
+        maxBitrate: Int64? = nil,
+        forceTranscode: Bool = false
+    ) async {
+        await stopInternal(syncFinalProgress: self.itemID != nil && self.itemID != itemID)
+
+        self.itemID = itemID
+        self.maxBitrate = maxBitrate
+        self.didFallbackToTranscode = forceTranscode
+        self.status = .loading
+        self.nextEpisode = nil
+        self.shouldShowUpNext = false
+        self.presentationSize = nil
+
+        let requestedStartMS: Int64? = forceTranscode ? 0 : startPositionMS
+        let caps = await AppleTVCapabilities.probe(
+            maxBitrate: maxBitrate,
+            audioStreamIndex: audioStreamIndex,
+            burnSubtitleStreamIndex: burnSubtitleStreamIndex,
+            startPositionMS: requestedStartMS,
+            forceTranscode: forceTranscode ? true : nil
+        )
+
+        do {
+            let negotiated = try await client.negotiatePlayback(itemID: itemID, capabilities: caps)
+            let desiredSeekMS: Int64? = (forceTranscode && (startPositionMS ?? 0) > 0) ? startPositionMS : nil
+            try await attachPlan(negotiated, preferredSubtitleIndex: subtitleIndex, overrideSeekMS: desiredSeekMS)
+            prefetchNextEpisode(itemID: itemID)
+        } catch is CancellationError {
+            return
+        } catch {
+            self.status = .failed(error.localizedDescription)
+        }
+    }
+
+    public func togglePlayPause() {
+        if player.timeControlStatus == .playing {
+            pause()
+        } else {
+            play()
+        }
+    }
+
+    public func play() {
+        player.play()
+        status = .playing
+    }
+
+    public func pause() {
+        player.pause()
+        status = .paused
+        Task { await syncProgressNow() }
+    }
+
+    /// Seeks to an absolute media timestamp in seconds.
+    /// For HLS (`remux`/`transcode`), seeks locally if within the current stream window or renegotiates if outside.
+    public func seek(toAbsoluteSeconds targetSec: TimeInterval) async {
+        guard let plan, let itemID else { return }
+        let clamped = max(0, min(durationSec > 0 ? durationSec : targetSec, targetSec))
+
+        if plan.mode == "direct" {
+            let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
+            await player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+            updateTimelineState(absoluteSeconds: clamped)
+            reloadEmbeddedSubtitleIfNeeded(forAbsoluteSeconds: clamped)
+            await syncProgressNow()
+            return
+        }
+
+        // HLS remux / transcode: check if target is within currently loaded range.
+        let localTarget = clamped - streamOffsetSec
+        if localTarget >= 0, isTimeWithinSeekableRange(localTarget) {
+            let cmTime = CMTime(seconds: localTarget, preferredTimescale: 600)
+            await player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+            updateTimelineState(absoluteSeconds: clamped)
+            reloadEmbeddedSubtitleIfNeeded(forAbsoluteSeconds: clamped)
+            await syncProgressNow()
+            return
+        }
+
+        // Outside current HLS window: stop old session and renegotiate at `targetSec`.
+        let oldSessionID = plan.sessionID
+        let currentAudio = selectedAudioIndex
+        let currentSub = selectedSubtitleIndex
+        let currentBurn = burnSubtitleStreamIndex
+        Task.detached { [client] in
+            try? await client.stopPlaybackSession(sessionID: oldSessionID)
+        }
+
+        await load(
+            itemID: itemID,
+            startPositionMS: Int64(clamped * 1000.0),
+            audioStreamIndex: currentAudio,
+            subtitleIndex: currentSub,
+            burnSubtitleStreamIndex: currentBurn,
+            maxBitrate: maxBitrate,
+            forceTranscode: didFallbackToTranscode
+        )
+    }
+
+    /// Called by `AVPlayerViewControllerDelegate` when the user scrubs via the Siri Remote
+    /// so timeline state, chapters, and embedded subtitles stay synchronized immediately.
+    public func handleUserScrub(toLocalSeconds localSeconds: TimeInterval) {
+        guard localSeconds.isFinite && localSeconds >= 0 else { return }
+        let absoluteSec = streamOffsetSec + localSeconds
+        updateTimelineState(absoluteSeconds: absoluteSec)
+        reloadEmbeddedSubtitleIfNeeded(forAbsoluteSeconds: absoluteSec)
+        Task { await syncProgressNow() }
+    }
+
+    /// Skips the currently active skippable chapter (`intro`/`outro`/`recap`/`preview`).
+    public func skipActiveChapter() async {
+        guard let chapter = activeChapter, chapter.isSkippable else { return }
+        let targetSec = Double(chapter.endMS) / 1000.0
+        await seek(toAbsoluteSeconds: targetSec)
+    }
+
+    /// Switches audio track by renegotiating from the current absolute position.
+    public func selectAudioTrack(index: Int) async {
+        guard let itemID else { return }
+        let posMS = Int64(currentTimeSec * 1000.0)
+        await load(
+            itemID: itemID,
+            startPositionMS: posMS,
+            audioStreamIndex: index,
+            subtitleIndex: selectedSubtitleIndex,
+            burnSubtitleStreamIndex: burnSubtitleStreamIndex,
+            maxBitrate: maxBitrate,
+            forceTranscode: didFallbackToTranscode
+        )
+    }
+
+    /// Selects a subtitle track (or `nil` to disable subtitles).
+    /// Text tracks load WebVTT asynchronously; bitmap burn-in tracks trigger server renegotiation.
+    public func selectSubtitle(index: Int?) async {
+        guard let plan, let itemID else { return }
+        subtitleLoadTask?.cancel()
+
+        guard let index, let track = plan.subtitles.first(where: { $0.index == index }) else {
+            selectedSubtitleIndex = nil
+            clearSubtitleState()
+            if burnSubtitleStreamIndex != nil {
+                // Renegotiate without burn-in.
+                let posMS = Int64(currentTimeSec * 1000.0)
+                await load(
+                    itemID: itemID,
+                    startPositionMS: posMS,
+                    audioStreamIndex: selectedAudioIndex,
+                    subtitleIndex: nil,
+                    burnSubtitleStreamIndex: nil,
+                    maxBitrate: maxBitrate,
+                    forceTranscode: didFallbackToTranscode
+                )
+            }
+            return
+        }
+
+        if track.requiresBurnIn == true {
+            clearSubtitleState()
+            let posMS = Int64(currentTimeSec * 1000.0)
+            await load(
+                itemID: itemID,
+                startPositionMS: posMS,
+                audioStreamIndex: selectedAudioIndex,
+                subtitleIndex: index,
+                burnSubtitleStreamIndex: track.streamIndex,
+                maxBitrate: maxBitrate,
+                forceTranscode: didFallbackToTranscode
+            )
+            return
+        }
+
+        if burnSubtitleStreamIndex != nil {
+            // Switching from bitmap burn-in to a text track: renegotiate to clear server burn-in,
+            // and `attachPlan` will load the newly selected text subtitle track.
+            clearSubtitleState()
+            let posMS = Int64(currentTimeSec * 1000.0)
+            await load(
+                itemID: itemID,
+                startPositionMS: posMS,
+                audioStreamIndex: selectedAudioIndex,
+                subtitleIndex: index,
+                burnSubtitleStreamIndex: nil,
+                maxBitrate: maxBitrate,
+                forceTranscode: didFallbackToTranscode
+            )
+            return
+        }
+
+        selectedSubtitleIndex = index
+        clearSubtitleState()
+        loadTextSubtitle(track: track, startOffsetSec: Int(max(0, currentTimeSec)))
+    }
+
+    /// Stops playback, sends final watch progress, and fires `DELETE /api/v1/playback/sessions/{id}`
+    /// in a detached task so server FFmpeg workers terminate immediately even if the caller's task is cancelled.
+    public func stop() {
+        let sessionIDToStop = plan?.sessionID
+        let itemIDToSync = itemID
+        let finalPositionMS = Int64(currentTimeSec * 1000.0)
+        let isCompleted = durationSec > 0 && (currentTimeSec / durationSec) >= 0.92
+
+        teardownObserversAndPlayer()
+        status = .idle
+        plan = nil
+        itemID = nil
+        clearSubtitleState()
+        activeChapter = nil
+
+        if sessionIDToStop != nil || itemIDToSync != nil {
+            Task.detached { [client] in
+                if let itemIDToSync, finalPositionMS > 0 {
+                    _ = try? await client.updateProgress(
+                        itemID: itemIDToSync,
+                        positionMS: finalPositionMS,
+                        completed: isCompleted ? true : nil,
+                        sessionID: sessionIDToStop
+                    )
+                }
+                if let sessionIDToStop {
+                    try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
+                }
+            }
+        }
+    }
+
+    // MARK: - Private Playback Wiring
+
+    private func stopInternal(syncFinalProgress: Bool) async {
+        let sessionIDToStop = plan?.sessionID
+        let itemIDToSync = itemID
+        let finalPositionMS = Int64(currentTimeSec * 1000.0)
+
+        teardownObserversAndPlayer()
+        plan = nil
+        clearSubtitleState()
+        activeChapter = nil
+
+        if syncFinalProgress, let itemIDToSync, finalPositionMS > 0 {
+            _ = try? await client.updateProgress(
+                itemID: itemIDToSync,
+                positionMS: finalPositionMS,
+                sessionID: sessionIDToStop
+            )
+        }
+        if let sessionIDToStop {
+            Task.detached { [client] in
+                try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
+            }
+        }
+    }
+
+    private func teardownObserversAndPlayer() {
+        progressSyncTask?.cancel()
+        progressSyncTask = nil
+        subtitleLoadTask?.cancel()
+        subtitleLoadTask = nil
+        nextEpisodeTask?.cancel()
+        nextEpisodeTask = nil
+
+        if let token = timeObserverToken {
+            player.removeTimeObserver(token)
+            timeObserverToken = nil
+        }
+        statusObservation?.invalidate()
+        statusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    private func attachPlan(
+        _ plan: PlaybackPlan,
+        preferredSubtitleIndex: Int?,
+        overrideSeekMS: Int64? = nil
+    ) async throws {
+        guard let streamURL = await client.resolveURL(plan.streamURL) else {
+            throw LuneAPIError.invalidServerURL(plan.streamURL)
+        }
+
+        let effectiveResumeMS = overrideSeekMS ?? plan.resumePositionMS
+        let seeksWithinFullTimeline = plan.mode == "direct" || (plan.mode == "transcode" && plan.resumePositionMS == 0)
+
+        self.plan = plan
+        self.durationSec = Double(plan.durationMS) / 1000.0
+        self.streamOffsetSec = seeksWithinFullTimeline ? 0 : Double(plan.resumePositionMS) / 1000.0
+        self.currentTimeSec = Double(effectiveResumeMS) / 1000.0
+        self.selectedAudioIndex = plan.selectedAudioIndex
+        self.burnSubtitleStreamIndex = plan.burnSubtitleStreamIndex
+
+        let chosenSubIndex = preferredSubtitleIndex ?? plan.selectedSubtitleIndex
+        self.selectedSubtitleIndex = chosenSubIndex
+        if let chosenSubIndex,
+           let track = plan.subtitles.first(where: { $0.index == chosenSubIndex }),
+           track.requiresBurnIn != true {
+            loadTextSubtitle(track: track, startOffsetSec: Int(max(0, self.currentTimeSec)))
+        }
+
+        let asset = AVURLAsset(url: streamURL)
+        let playerItem = AVPlayerItem(asset: asset)
+        player.replaceCurrentItem(with: playerItem)
+
+        let resumeSec = Double(effectiveResumeMS) / 1000.0
+        let hlsOffsetSec = Double(plan.resumePositionMS) / 1000.0
+
+        statusObservation = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let itemStatus = item.status
+            let errorDesc = item.error?.localizedDescription
+            let itemPresentationSize = item.presentationSize
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch itemStatus {
+                case .readyToPlay:
+                    if itemPresentationSize.width > 0 && itemPresentationSize.height > 0 {
+                        self.presentationSize = itemPresentationSize
+                    }
+
+                    // Direct Play and full-duration VOD transcode playlists start at 0:00 of the media,
+                    // so AVPlayer seeks directly to `resumeSec` and displays the true position on the scrubber.
+                    // Pre-seeked HLS streams (`-ss hlsOffsetSec`) start local time 0:00 at `hlsOffsetSec`.
+                    if seeksWithinFullTimeline {
+                        self.streamOffsetSec = 0
+                        if resumeSec > 1 {
+                            let target = CMTime(seconds: resumeSec, preferredTimescale: 600)
+                            await self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        }
+                    } else {
+                        self.streamOffsetSec = hlsOffsetSec
+                    }
+
+                    self.player.play()
+                    self.status = .playing
+                case .failed:
+                    await self.handlePlayerItemFailure(message: errorDesc ?? "Playback failed.")
+                case .unknown:
+                    self.status = .buffering
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
+            let controlStatus = observedPlayer.timeControlStatus
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch self.status {
+                case .idle, .loading, .ended, .stoppedByAdmin, .failed:
+                    return
+                case .playing, .paused, .buffering:
+                    switch controlStatus {
+                    case .playing:
+                        self.status = .playing
+                    case .paused:
+                        self.status = .paused
+                    case .waitingToPlayAtSpecifiedRate:
+                        self.status = .buffering
+                    @unknown default:
+                        break
+                    }
+                }
+            }
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: playerItem,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.status = .ended
+                await self.syncProgressNow(forceCompleted: true)
+            }
+        }
+
+        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            let seconds = time.seconds
+            guard seconds.isFinite && seconds >= 0 else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let absSec = self.streamOffsetSec + seconds
+                self.updateTimelineState(absoluteSeconds: absSec)
+            }
+        }
+
+        startPeriodicProgressSync()
+    }
+
+    private func handlePlayerItemFailure(message: String) async {
+        if let plan, (plan.mode == "direct" || plan.mode == "remux"), !didFallbackToTranscode, let itemID {
+            didFallbackToTranscode = true
+            await load(
+                itemID: itemID,
+                startPositionMS: Int64(currentTimeSec * 1000.0),
+                audioStreamIndex: selectedAudioIndex,
+                subtitleIndex: selectedSubtitleIndex,
+                burnSubtitleStreamIndex: burnSubtitleStreamIndex,
+                maxBitrate: maxBitrate,
+                forceTranscode: true
+            )
+            return
+        }
+        status = .failed(message)
+    }
+
+    private func updateTimelineState(absoluteSeconds: TimeInterval) {
+        currentTimeSec = absoluteSeconds
+        let currentMS = Int64(absoluteSeconds * 1000.0)
+
+        if let chapters = plan?.chapters {
+            activeChapter = chapters.first { currentMS >= $0.startMS && currentMS < $0.endMS && $0.isSkippable }
+        } else {
+            activeChapter = nil
+        }
+
+        if !subtitleCues.isEmpty {
+            activeSubtitleCues = WebVTTParser.activeCues(in: subtitleCues, at: absoluteSeconds + subtitleSyncOffsetSec)
+        } else if !activeSubtitleCues.isEmpty {
+            activeSubtitleCues = []
+        }
+
+        if nextEpisode != nil {
+            let inOutro = activeChapter?.kind == "outro"
+            let inFinal30s = durationSec > 60 && (durationSec - absoluteSeconds) <= 30
+            shouldShowUpNext = inOutro || inFinal30s
+        } else {
+            shouldShowUpNext = false
+        }
+    }
+
+    private func isTimeWithinSeekableRange(_ localSec: TimeInterval) -> Bool {
+        guard let ranges = player.currentItem?.seekableTimeRanges else { return false }
+        for value in ranges {
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = (range.start + range.duration).seconds
+            if start.isFinite && end.isFinite && localSec >= start && localSec <= end {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func clearSubtitleState() {
+        subtitleCues = []
+        subtitleCueIDs = []
+        activeSubtitleCues = []
+        loadedSubtitleTrack = nil
+        loadedSubtitleStartOffsetSec = 0
+    }
+
+    private func reloadEmbeddedSubtitleIfNeeded(forAbsoluteSeconds absoluteSec: TimeInterval) {
+        guard let track = loadedSubtitleTrack,
+              track.source == "embedded",
+              selectedSubtitleIndex == track.index,
+              loadedSubtitleStartOffsetSec > 0,
+              absoluteSec < loadedSubtitleStartOffsetSec - 2.0 else {
+            return
+        }
+        loadTextSubtitle(track: track, startOffsetSec: Int(max(0, absoluteSec)))
+    }
+
+    private func loadTextSubtitle(track: SubtitleStreamDTO, startOffsetSec: Int) {
+        subtitleLoadTask?.cancel()
+        let offsetSec: Int? = (track.source == "embedded" && startOffsetSec > 15) ? max(0, startOffsetSec - 10) : nil
+        loadedSubtitleTrack = track
+        loadedSubtitleStartOffsetSec = Double(offsetSec ?? 0)
+
+        subtitleLoadTask = Task { [weak self, client] in
+            var attempt = 0
+            while attempt < 2 && !Task.isCancelled {
+                attempt += 1
+                var receivedAnyCue = false
+                do {
+                    let stream = try await client.streamSubtitleCues(path: track.url, startOffsetSec: offsetSec)
+                    for try await batch in stream {
+                        if Task.isCancelled { return }
+                        receivedAnyCue = true
+                        await MainActor.run {
+                            guard let self, self.selectedSubtitleIndex == track.index else { return }
+                            self.appendSubtitleCues(batch)
+                        }
+                    }
+                    return
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if receivedAnyCue || attempt >= 2 {
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+        }
+    }
+
+    private func appendSubtitleCues(_ batch: [WebVTTCue]) {
+        var added = false
+        for cue in batch {
+            if subtitleCueIDs.insert(cue.id).inserted {
+                subtitleCues.append(cue)
+                added = true
+            }
+        }
+        guard added else { return }
+        subtitleCues.sort { $0.startTime < $1.startTime }
+        activeSubtitleCues = WebVTTParser.activeCues(
+            in: subtitleCues,
+            at: currentTimeSec + subtitleSyncOffsetSec
+        )
+    }
+
+    private func prefetchNextEpisode(itemID: String) {
+        nextEpisodeTask?.cancel()
+        nextEpisodeTask = Task { [weak self, client] in
+            if let next = try? await client.nextEpisode(itemID: itemID) {
+                await MainActor.run {
+                    guard let self, self.itemID == itemID else { return }
+                    self.nextEpisode = next
+                }
+            }
+        }
+    }
+
+    private func startPeriodicProgressSync() {
+        progressSyncTask?.cancel()
+        progressSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                if Task.isCancelled { return }
+                await self?.syncProgressNow()
+            }
+        }
+    }
+
+    private func syncProgressNow(forceCompleted: Bool = false) async {
+        guard let itemID, let sessionID = plan?.sessionID else { return }
+        let posMS = Int64(max(0, currentTimeSec) * 1000.0)
+        if !forceCompleted && abs(posMS - lastSyncedPositionMS) < 1000 {
+            return
+        }
+        lastSyncedPositionMS = posMS
+        do {
+            let progress = try await client.updateProgress(
+                itemID: itemID,
+                positionMS: posMS,
+                completed: forceCompleted ? true : nil,
+                sessionID: sessionID
+            )
+            if progress.sessionStopped == true {
+                teardownObserversAndPlayer()
+                status = .stoppedByAdmin
+            }
+        } catch {
+            // Transient progress sync errors shouldn't interrupt active playback.
+        }
+    }
+}

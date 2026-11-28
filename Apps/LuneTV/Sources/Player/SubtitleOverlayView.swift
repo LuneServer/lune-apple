@@ -1,0 +1,92 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Renders active WebVTT subtitle cues cleanly inside the active picture frame
+/// (above bottom letterbox bars for scope films, matching `lune-web`'s positioning)
+/// with crisp living-room legibility, styled spans (`bold`, `italic`, `underline`),
+/// and subtle dark pill backing.
+public struct SubtitleOverlayView: View {
+    public let cues: [WebVTTCue]
+    public let videoSize: CGSize?
+
+    public init(cues: [WebVTTCue], videoSize: CGSize? = nil) {
+        self.cues = cues
+        self.videoSize = videoSize
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let bottomInset = computedBottomInset(in: proxy.size)
+
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+
+                if !cues.isEmpty {
+                    VStack(spacing: 10) {
+                        ForEach(cues) { cue in
+                            Text(attributedText(for: cue))
+                                .multilineTextAlignment(.center)
+                                .lineSpacing(6)
+                                .foregroundStyle(LuneColor.accent)
+                                .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 2)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous)
+                                        .fill(Color.black.opacity(0.68))
+                                )
+                                .frame(maxWidth: 1440)
+                        }
+                    }
+                    .padding(.horizontal, 120)
+                    .padding(.bottom, bottomInset)
+                    .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.12), value: cues.map(\.id))
+    }
+
+    /// Computes bottom inset so subtitles sit cleanly inside the active rendered video frame
+    /// instead of floating too high on 16:9 or dipping into letterbox bars on 2.39:1 scope films.
+    private func computedBottomInset(in stageSize: CGSize) -> CGFloat {
+        var letterboxBottom: CGFloat = 0
+        if stageSize.width > 0,
+           stageSize.height > 0,
+           let videoSize,
+           videoSize.width > 0,
+           videoSize.height > 0 {
+            let renderedH = min(stageSize.height, stageSize.width / (videoSize.width / videoSize.height))
+            letterboxBottom = max(0, ((stageSize.height - renderedH) / 2.0).rounded())
+        }
+        let insideFrame = letterboxBottom + 44
+        return max(56, insideFrame)
+    }
+
+    private func attributedText(for cue: WebVTTCue) -> AttributedString {
+        guard !cue.spans.isEmpty else {
+            var fallback = AttributedString(cue.plainText)
+            fallback.font = .system(size: 40, weight: .medium)
+            return fallback
+        }
+
+        var result = AttributedString()
+        for span in cue.spans {
+            var segment = AttributedString(span.text)
+            var font = Font.system(size: 40, weight: span.isBold ? .bold : .medium)
+            if span.isItalic {
+                font = font.italic()
+            }
+            segment.font = font
+            if span.isUnderlined {
+                segment.underlineStyle = .single
+            }
+            result.append(segment)
+        }
+        return result
+    }
+}

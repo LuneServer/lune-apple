@@ -1,0 +1,570 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+// MARK: - Navigation Action Environment
+
+private struct LuneNavigateKey: EnvironmentKey {
+    static let defaultValue: @MainActor (AppDestination) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var luneNavigate: @MainActor (AppDestination) -> Void {
+        get { self[LuneNavigateKey.self] }
+        set { self[LuneNavigateKey.self] = newValue }
+    }
+}
+
+// MARK: - Root View
+
+public struct RootView: View {
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+
+    @State private var showPasswordLogin = false
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
+
+            switch session.state {
+            case .loading:
+                loadingView
+
+            case .disconnected:
+                ServerConnectView()
+
+            case let .needsSetup(info):
+                NeedsSetupView(systemInfo: info)
+
+            case let .signedOut(info):
+                if showPasswordLogin {
+                    PasswordLoginView(
+                        systemInfo: info,
+                        onBackToPairing: { showPasswordLogin = false }
+                    )
+                } else {
+                    DevicePairingView(
+                        pairing: nil,
+                        systemInfo: info,
+                        onUsePassword: { showPasswordLogin = true }
+                    )
+                }
+
+            case let .pairing(pairing, info):
+                if showPasswordLogin {
+                    PasswordLoginView(
+                        systemInfo: info,
+                        onBackToPairing: { showPasswordLogin = false }
+                    )
+                } else {
+                    DevicePairingView(
+                        pairing: pairing,
+                        systemInfo: info,
+                        onUsePassword: {
+                            session.cancelDevicePolling()
+                            showPasswordLogin = true
+                        }
+                    )
+                }
+
+            case let .totpEnrollmentRequired(user):
+                TOTPEnrollmentNoticeView(user: user)
+
+            case let .signedIn(user):
+                SignedInShellView(user: user)
+            }
+        }
+        .onChange(of: session.state) { _, newState in
+            if case .signedIn = newState {
+                showPasswordLogin = false
+            } else if case .disconnected = newState {
+                showPasswordLogin = false
+            }
+        }
+    }
+
+    private var loadingView: some View {
+        ZStack {
+            OnboardingAmbientBackground()
+            VStack(spacing: 36) {
+                LuneLockup(markSize: 80, showTagline: true, layout: .stacked)
+                ProgressView()
+                    .tint(LuneColor.inkSecondary)
+            }
+        }
+    }
+}
+
+// MARK: - Signed-In Tab Shell
+
+private enum AppTab: Hashable {
+    case home
+    case library(String)
+    case myList
+    case requests
+    case search
+    case settings
+}
+
+private struct SignedInShellView: View {
+    let user: UserDTO
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+
+    @State private var selectedTab: AppTab
+    @State private var tabResetTokens: [AppTab: Int] = [:]
+    @State private var libraries: [LibraryDTO] = []
+    @State private var initialHomeData: HomeInitialData?
+    @State private var isReady = false
+    @FocusState private var isHomeContentFocused: Bool
+
+    #if DEBUG
+    @State private var didApplyDebugLibraryTab = false
+    #endif
+
+    init(user: UserDTO) {
+        self.user = user
+        #if DEBUG
+        _selectedTab = State(initialValue: Self.initialDebugTab() ?? .home)
+        #else
+        _selectedTab = State(initialValue: .home)
+        #endif
+    }
+
+    private var tabSelection: Binding<AppTab> {
+        Binding(
+            get: { selectedTab },
+            set: { newTab in
+                // Always return Home to its root when clicking Home (even from a pushed media page),
+                // and pop any other tab to root when re-selecting the already active tab.
+                if newTab == .home || newTab == selectedTab {
+                    tabResetTokens[newTab, default: 0] &+= 1
+                }
+                selectedTab = newTab
+            }
+        )
+    }
+
+    var body: some View {
+        @Bindable var bindableRouter = router
+
+        Group {
+            if isReady {
+                TabView(selection: tabSelection) {
+                    Tab("Home", systemImage: "house", value: AppTab.home) {
+                        LuneTabNavigationStack(
+                            isHomeTab: true,
+                            resetToken: tabResetTokens[.home, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            HomeView(
+                                libraries: libraries,
+                                initialData: initialHomeData,
+                                heroFocus: $isHomeContentFocused
+                            )
+                        }
+                    }
+
+                    if libraries.count <= 4 {
+                        ForEach(libraries) { library in
+                            let tab = AppTab.library(library.id)
+                            Tab(
+                                library.name,
+                                systemImage: LuneShellFormat.libraryIcon(for: library.kind),
+                                value: tab
+                            ) {
+                                LuneTabNavigationStack(
+                                    isHomeTab: false,
+                                    resetToken: tabResetTokens[tab, default: 0],
+                                    onBackToHome: backToHome
+                                ) {
+                                    LibraryBrowseView(library: library)
+                                }
+                            }
+                        }
+                    } else {
+                        TabSection("Libraries") {
+                            ForEach(libraries) { library in
+                                let tab = AppTab.library(library.id)
+                                Tab(
+                                    library.name,
+                                    systemImage: LuneShellFormat.libraryIcon(for: library.kind),
+                                    value: tab
+                                ) {
+                                    LuneTabNavigationStack(
+                                        isHomeTab: false,
+                                        resetToken: tabResetTokens[tab, default: 0],
+                                        onBackToHome: backToHome
+                                    ) {
+                                        LibraryBrowseView(library: library)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[.myList, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            MyListView()
+                        }
+                    }
+
+                    if session.canAccessRequests {
+                        Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
+                            LuneTabNavigationStack(
+                                isHomeTab: false,
+                                resetToken: tabResetTokens[.requests, default: 0],
+                                onBackToHome: backToHome
+                            ) {
+                                RequestsView()
+                            }
+                        }
+                    }
+
+                    Tab(value: AppTab.search, role: .search) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            isSearchTab: true,
+                            resetToken: tabResetTokens[.search, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            SearchView()
+                        }
+                    }
+
+                    Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[.settings, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            SettingsView(user: user)
+                        }
+                    }
+                }
+                .tabViewStyle(.sidebarAdaptable)
+                .task {
+                    // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
+                    // One run loop after the shell appears, so the hero button exists.
+                    guard selectedTab == .home else { return }
+                    try? await Task.sleep(for: .milliseconds(150))
+                    isHomeContentFocused = true
+                }
+            } else {
+                ZStack {
+                    OnboardingAmbientBackground()
+                    VStack(spacing: 36) {
+                        LuneLockup(markSize: 80, showTagline: true, layout: .stacked)
+                        ProgressView()
+                            .tint(LuneColor.inkSecondary)
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $bindableRouter.activePlayback) { request in
+            // Playback is always Cinema-Dark, whatever the app appearance (like lune-web's TheaterPlayer).
+            LunePlayerView(request: request)
+                .preferredColorScheme(.dark)
+        }
+        .task(id: router.libraryRefreshEpoch) {
+            await loadLibraries()
+        }
+    }
+
+    private func backToHome() {
+        tabResetTokens[.home, default: 0] &+= 1
+        selectedTab = .home
+    }
+
+    private func loadLibraries() async {
+        if !isReady {
+            let preloaded = await HomeView.preload(client: session.client)
+            libraries = preloaded.libraries
+            initialHomeData = preloaded
+            #if DEBUG
+            if !didApplyDebugLibraryTab, let arg = Self.debugTabArgument() {
+                didApplyDebugLibraryTab = true
+                if let match = preloaded.libraries.first(where: {
+                    $0.kind.lowercased() == arg || $0.name.lowercased() == arg
+                }) {
+                    selectedTab = .library(match.id)
+                }
+            }
+            #endif
+            isReady = true
+            return
+        }
+
+        do {
+            let fetched = try await session.client.libraries()
+            libraries = fetched
+        } catch {
+            // Keep previously loaded libraries if refresh fails transiently.
+        }
+    }
+
+    #if DEBUG
+    private static func debugTabArgument() -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-luneTab"), args.indices.contains(idx + 1) else {
+            return nil
+        }
+        return args[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func initialDebugTab() -> AppTab? {
+        guard let arg = debugTabArgument() else { return nil }
+        switch arg {
+        case "home": return .home
+        case "mylist", "my-list": return .myList
+        case "requests": return .requests
+        case "search": return .search
+        case "settings": return .settings
+        default: return nil
+        }
+    }
+    #endif
+}
+
+// MARK: - Per-Tab NavigationStack with Shared Destination Routing
+
+private struct LuneTabNavigationStack<Content: View>: View {
+    let isHomeTab: Bool
+    var isSearchTab: Bool = false
+    let resetToken: Int
+    let onBackToHome: () -> Void
+
+    @State private var path = NavigationPath()
+    @ViewBuilder let content: () -> Content
+
+    private var exitCommandHandler: (() -> Void)? {
+        if !path.isEmpty {
+            return { path.removeLast() }
+        }
+        if !isHomeTab {
+            return onBackToHome
+        }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content()
+                .onExitCommand(perform: exitCommandHandler)
+                .navigationDestination(for: AppDestination.self) { destination in
+                    switch destination {
+                    case let .item(id):
+                        ItemDetailView(itemID: id)
+                    case let .series(libraryID, title):
+                        SeriesDetailView(libraryID: libraryID, seriesTitle: title)
+                    case let .discover(kind, value):
+                        DiscoverView(kind: kind, value: value)
+                    case let .recent(libraryID, name):
+                        RecentLibraryView(libraryID: libraryID, libraryName: name)
+                    }
+                }
+        }
+        .onChange(of: resetToken) { _, _ in
+            if !path.isEmpty {
+                path = NavigationPath()
+            }
+        }
+        .environment(\.luneNavigate) { destination in
+            if isSearchTab && path.isEmpty {
+                // Pushing a `.toolbar(.hidden, for: .tabBar)` destination from the `.searchable`
+                // root widens the container mid-transition, visibly stretching the search bar
+                // divider and content underneath during the crossfade.
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    path.append(destination)
+                }
+            } else {
+                path.append(destination)
+            }
+        }
+    }
+}
+
+// MARK: - Needs Setup & TOTP Enrollment Notices
+
+private struct NeedsSetupView: View {
+    let systemInfo: SystemInfo
+
+    @Environment(AuthSession.self) private var session
+    @State private var isChecking = false
+
+    private var setupURLString: String {
+        session.pairingOriginURL?.absoluteString ?? session.serverURL?.absoluteString ?? ""
+    }
+
+    var body: some View {
+        ZStack {
+            OnboardingAmbientBackground()
+
+            VStack(spacing: 40) {
+                LuneLockup(markSize: 64, showTagline: true, layout: .stacked)
+                    .zIndex(1)
+
+                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                    HStack(spacing: 56) {
+                        if let qrImage = QRCodeGenerator.makeImage(from: setupURLString, size: 260) {
+                            Image(uiImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: 240, height: 240)
+                                .padding(18)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 20) {
+                            LuneTelemetryPill("INITIAL SETUP REQUIRED", systemImage: "sparkles")
+
+                            Text("Finish Server Setup in a Browser")
+                                .font(.system(size: 38, weight: .semibold))
+                                .foregroundStyle(LuneColor.ink)
+
+                            Text("This Lune server hasn't created its administrator account yet. Open the address below on your phone or computer to complete setup.")
+                                .font(LuneFont.body)
+                                .foregroundStyle(LuneColor.inkSecondary)
+                                .lineSpacing(5)
+                                .frame(maxWidth: 620, alignment: .leading)
+
+                            if !setupURLString.isEmpty {
+                                Text(setupURLString)
+                                    .font(.system(size: 24, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(LuneColor.telemetry)
+                                    .padding(.top, 4)
+                            }
+
+                            GlassEffectContainer(spacing: 20) {
+                                HStack(spacing: 20) {
+                                    LunePrimaryButton(
+                                        isChecking ? "Checking…" : "Check Again",
+                                        systemImage: "arrow.clockwise"
+                                    ) {
+                                        Task {
+                                            isChecking = true
+                                            await session.bootstrap()
+                                            isChecking = false
+                                        }
+                                    }
+                                    .disabled(isChecking)
+
+                                    LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack") {
+                                        Task {
+                                            await session.signOut(disconnectServer: true)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.top, 12)
+                        }
+                    }
+                }
+                .frame(maxWidth: 1120)
+            }
+            .padding(60)
+        }
+    }
+}
+
+private struct TOTPEnrollmentNoticeView: View {
+    let user: UserDTO
+
+    @Environment(AuthSession.self) private var session
+    @State private var isChecking = false
+    @State private var errorMessage: String?
+
+    private var webURLString: String {
+        session.pairingOriginURL?.absoluteString ?? session.serverURL?.absoluteString ?? ""
+    }
+
+    var body: some View {
+        ZStack {
+            OnboardingAmbientBackground()
+
+            VStack(spacing: 40) {
+                LuneLockup(markSize: 64, showTagline: false, layout: .horizontal)
+                    .zIndex(1)
+
+                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                    HStack(spacing: 56) {
+                        if let qrImage = QRCodeGenerator.makeImage(from: webURLString, size: 260) {
+                            Image(uiImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: 240, height: 240)
+                                .padding(18)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 20) {
+                            LuneTelemetryPill("TWO-FACTOR AUTH REQUIRED", systemImage: "lock.shield")
+
+                            Text("Enable 2FA for \(user.displayName)")
+                                .font(.system(size: 38, weight: .semibold))
+                                .foregroundStyle(LuneColor.ink)
+
+                            Text("Your server administrator requires two-factor authentication before signing in on Apple TV. Scan the QR code or open Lune in a browser to enroll your authenticator app.")
+                                .font(LuneFont.body)
+                                .foregroundStyle(LuneColor.inkSecondary)
+                                .lineSpacing(5)
+                                .frame(maxWidth: 620, alignment: .leading)
+
+                            if !webURLString.isEmpty {
+                                Text(webURLString)
+                                    .font(.system(size: 24, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(LuneColor.telemetry)
+                            }
+
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(.system(size: 20, weight: .medium))
+                                    .foregroundStyle(LuneColor.danger)
+                            }
+
+                            GlassEffectContainer(spacing: 20) {
+                                HStack(spacing: 20) {
+                                    LunePrimaryButton(
+                                        isChecking ? "Checking…" : "I've Enrolled 2FA",
+                                        systemImage: "checkmark.shield"
+                                    ) {
+                                        Task {
+                                            isChecking = true
+                                            errorMessage = nil
+                                            do {
+                                                try await session.refreshUser()
+                                            } catch {
+                                                errorMessage = error.localizedDescription
+                                            }
+                                            isChecking = false
+                                        }
+                                    }
+                                    .disabled(isChecking)
+
+                                    LuneSecondaryGlassButton("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") {
+                                        Task {
+                                            await session.signOut()
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+                    }
+                }
+                .frame(maxWidth: 1120)
+            }
+            .padding(60)
+        }
+    }
+}

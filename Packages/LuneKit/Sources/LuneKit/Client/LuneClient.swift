@@ -1,0 +1,1065 @@
+import Foundation
+
+/// Prevents leaking `Authorization` headers across host/port redirects.
+final class OriginScopedRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let originalURL = task.originalRequest?.url,
+              let newURL = request.url else {
+            completionHandler(request)
+            return
+        }
+        let sameOrigin = originalURL.scheme?.lowercased() == newURL.scheme?.lowercased()
+            && originalURL.host?.lowercased() == newURL.host?.lowercased()
+            && normalizedPort(originalURL) == normalizedPort(newURL)
+
+        if sameOrigin {
+            completionHandler(request)
+        } else {
+            var sanitized = request
+            sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
+            completionHandler(sanitized)
+        }
+    }
+
+    private func normalizedPort(_ url: URL) -> Int {
+        if let port = url.port { return port }
+        return url.scheme?.lowercased() == "https" ? 443 : 80
+    }
+}
+
+public actor LuneClient {
+    public private(set) var baseURL: URL
+    private let session: URLSession
+    private let tokenStore: TokenStore
+    private nonisolated let decoder: JSONDecoder
+    private let encoder: JSONEncoder
+
+    private var credentials: StoredCredentials?
+    private var refreshTask: Task<TokenResponse, Error>?
+    private var onSessionInvalidated: (@Sendable () -> Void)?
+
+    public init(
+        baseURL: URL,
+        tokenStore: TokenStore = KeychainTokenStore(),
+        sessionConfiguration: URLSessionConfiguration = .default
+    ) {
+        self.baseURL = Self.normalizeBaseURL(baseURL)
+        self.tokenStore = tokenStore
+        self.decoder = LuneDateCoding.makeDecoder()
+        self.encoder = LuneDateCoding.makeEncoder()
+        let config = sessionConfiguration
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        self.session = URLSession(
+            configuration: config,
+            delegate: OriginScopedRedirectDelegate(),
+            delegateQueue: nil
+        )
+    }
+
+    public static func normalizeBaseURL(_ url: URL) -> URL {
+        var raw = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
+        while raw.hasSuffix("/") {
+            raw.removeLast()
+        }
+        return URL(string: raw) ?? url
+    }
+
+    public static func parseServerURL(_ rawInput: String) throws -> URL {
+        var trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw LuneAPIError.invalidServerURL(rawInput)
+        }
+        if !trimmed.contains("://") {
+            trimmed = "https://\(trimmed)"
+        }
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host,
+              !host.isEmpty else {
+            throw LuneAPIError.invalidServerURL(rawInput)
+        }
+        return url
+    }
+
+    public func setBaseURL(_ url: URL) {
+        self.baseURL = Self.normalizeBaseURL(url)
+    }
+
+    public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) {
+        self.onSessionInvalidated = handler
+    }
+
+    public func setCredentials(_ creds: StoredCredentials?) async {
+        self.credentials = creds
+        if let creds {
+            self.baseURL = Self.normalizeBaseURL(creds.serverURL)
+            try? await tokenStore.save(creds)
+        } else {
+            try? await tokenStore.clear()
+        }
+    }
+
+    public func currentCredentials() -> StoredCredentials? {
+        credentials
+    }
+
+    public func loadStoredCredentials() async -> StoredCredentials? {
+        if let stored = await tokenStore.load() {
+            self.credentials = stored
+            self.baseURL = Self.normalizeBaseURL(stored.serverURL)
+            return stored
+        }
+        if let storedURL = await tokenStore.loadServerURL() {
+            self.baseURL = Self.normalizeBaseURL(storedURL)
+        }
+        return nil
+    }
+
+    /// Resolves a server-relative path (e.g. `/api/v1/items/123/artwork/poster` or `/stream/...`)
+    /// or passes through an absolute URL (e.g. `https://image.tmdb.org/...`).
+    public func resolveURL(_ pathOrURL: String) -> URL? {
+        let trimmed = pathOrURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        let normalizedPath = trimmed.hasPrefix("/") ? trimmed : "/\(trimmed)"
+        return URL(string: baseURL.absoluteString + normalizedPath)
+    }
+
+    public func isSameOrigin(_ url: URL) -> Bool {
+        guard let urlHost = url.host?.lowercased(),
+              let baseHost = baseURL.host?.lowercased() else {
+            return false
+        }
+        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+        let basePort = baseURL.port ?? (baseURL.scheme?.lowercased() == "https" ? 443 : 80)
+        return urlHost == baseHost && urlPort == basePort
+    }
+
+    /// Returns a valid Bearer access token, proactively refreshing if within 120 seconds of expiry.
+    public func validAccessToken(forceRefresh: Bool = false) async throws -> String {
+        guard let creds = credentials else {
+            throw LuneAPIError.unauthenticated
+        }
+        if forceRefresh || creds.expiresAt.timeIntervalSinceNow < 120 {
+            let refreshed = try await performCoalescedRefresh(expectedRefreshToken: creds.refreshToken)
+            return refreshed.accessToken
+        }
+        return creds.accessToken
+    }
+
+    // MARK: - 1. System & Health
+
+    public func health() async throws -> HealthStatus {
+        try await send(method: "GET", path: "/healthz", authenticated: false)
+    }
+
+    public func systemInfo() async throws -> SystemInfo {
+        let info: SystemInfo = try await send(method: "GET", path: "/api/v1/system/info", authenticated: false)
+        guard info.brand == "Lune" else {
+            throw LuneAPIError.notLuneServer(info.brand)
+        }
+        return info
+    }
+
+    // MARK: - 2. Authentication & Sessions
+
+    public func startDevicePairing(clientName: String? = nil) async throws -> DeviceStartResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/auth/device",
+            body: DeviceStartRequest(clientName: clientName),
+            authenticated: false
+        )
+    }
+
+    public func pollDeviceToken(deviceCode: String) async throws -> TokenResponse {
+        let token: TokenResponse = try await send(
+            method: "POST",
+            path: "/api/v1/auth/device/token",
+            body: DeviceTokenRequest(deviceCode: deviceCode),
+            authenticated: false,
+            isDeviceTokenPoll: true
+        )
+        await applyTokenResponse(token)
+        return token
+    }
+
+    public func login(
+        username: String,
+        password: String,
+        totpCode: String? = nil,
+        clientName: String? = nil
+    ) async throws -> TokenResponse {
+        let token: TokenResponse = try await send(
+            method: "POST",
+            path: "/api/v1/auth/login",
+            body: LoginRequest(
+                username: username,
+                password: password,
+                totpCode: totpCode,
+                clientKind: "app",
+                clientName: clientName
+            ),
+            authenticated: false
+        )
+        await applyTokenResponse(token)
+        return token
+    }
+
+    public func refresh(refreshToken: String) async throws -> TokenResponse {
+        try await performCoalescedRefresh(expectedRefreshToken: refreshToken)
+    }
+
+    @discardableResult
+    public func logout() async throws -> LogoutResponse {
+        let response: LogoutResponse = try await send(method: "POST", path: "/api/v1/auth/logout", authenticated: true)
+        await setCredentials(nil)
+        return response
+    }
+
+    public func me() async throws -> MeResponse {
+        try await send(method: "GET", path: "/api/v1/auth/me", authenticated: true)
+    }
+
+    public func sessions() async throws -> [SessionDTO] {
+        let response: SessionsResponse = try await send(method: "GET", path: "/api/v1/auth/sessions", authenticated: true)
+        return response.sessions
+    }
+
+    public func revokeSession(id: String) async throws {
+        try await sendNoContent(method: "DELETE", path: "/api/v1/auth/sessions/\(encodePathSegment(id))", authenticated: true)
+    }
+
+    public func revokeOtherSessions() async throws -> Int64 {
+        let response: RevokeSessionsResponse = try await send(
+            method: "POST",
+            path: "/api/v1/auth/sessions/revoke-others",
+            authenticated: true
+        )
+        return response.revokedCount
+    }
+
+    // MARK: - 3. Libraries & Items
+
+    public func libraries() async throws -> [LibraryDTO] {
+        let response: LibrariesListResponse = try await send(method: "GET", path: "/api/v1/libraries", authenticated: true)
+        return response.libraries
+    }
+
+    public func libraryFacets(libraryID: String) async throws -> LibraryFacets {
+        try await send(
+            method: "GET",
+            path: "/api/v1/libraries/\(encodePathSegment(libraryID))/facets",
+            authenticated: true
+        )
+    }
+
+    public func items(query: MediaListQuery = MediaListQuery()) async throws -> ListItemsResponse {
+        try await send(
+            method: "GET",
+            path: "/api/v1/items",
+            queryItems: query.queryItems(),
+            authenticated: true
+        )
+    }
+
+    public func itemDetail(id: String) async throws -> MediaItemDetailDTO {
+        try await send(
+            method: "GET",
+            path: "/api/v1/items/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    public func itemChapters(id: String) async throws -> [ChapterInfo] {
+        try await itemDetail(id: id).chapters
+    }
+
+    public func similarItems(id: String, limit: Int = 12) async throws -> SimilarItemsResponse {
+        try await send(
+            method: "GET",
+            path: "/api/v1/items/\(encodePathSegment(id))/similar",
+            queryItems: [.init(name: "limit", value: String(min(24, max(1, limit))))],
+            authenticated: true
+        )
+    }
+
+    public func directLink(itemID: String) async throws -> DirectLinkDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/direct-link",
+            authenticated: true
+        )
+    }
+
+    // MARK: - 4. Series
+
+    public func series(query: SeriesListQuery = SeriesListQuery()) async throws -> [SeriesSummaryDTO] {
+        let response: ListSeriesResponse = try await send(
+            method: "GET",
+            path: "/api/v1/series",
+            queryItems: query.queryItems(),
+            authenticated: true
+        )
+        return response.series
+    }
+
+    public func seriesDetail(libraryID: String? = nil, title: String) async throws -> SeriesDetailDTO {
+        var queryItems: [URLQueryItem] = [.init(name: "title", value: title)]
+        if let libraryID, !libraryID.isEmpty {
+            queryItems.append(.init(name: "library_id", value: libraryID))
+        }
+        return try await send(
+            method: "GET",
+            path: "/api/v1/series/detail",
+            queryItems: queryItems,
+            authenticated: true
+        )
+    }
+
+    @discardableResult
+    public func markSeriesWatched(
+        libraryID: String,
+        title: String,
+        seasonNumber: Int? = nil,
+        completed: Bool
+    ) async throws -> SeriesBulkResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/series/watched",
+            body: SeriesWatchedRequest(
+                libraryID: libraryID,
+                title: title,
+                seasonNumber: seasonNumber,
+                completed: completed
+            ),
+            authenticated: true
+        )
+    }
+
+    // MARK: - 5. Continue Watching, Next Up, Watchlist & Favorites
+
+    public func continueWatching(limit: Int = 20) async throws -> [ContinueWatchingItemDTO] {
+        let response: ContinueWatchingResponse = try await send(
+            method: "GET",
+            path: "/api/v1/playback/continue",
+            queryItems: [.init(name: "limit", value: String(min(50, max(1, limit))))],
+            authenticated: true
+        )
+        return response.items
+    }
+
+    public func nextUp(limit: Int = 20) async throws -> [NextUpItemDTO] {
+        let response: NextUpResponse = try await send(
+            method: "GET",
+            path: "/api/v1/playback/next-up",
+            queryItems: [.init(name: "limit", value: String(min(50, max(1, limit))))],
+            authenticated: true
+        )
+        return response.items
+    }
+
+    /// Merges Continue Watching and Next Up into a single deduplicated shelf (by item ID and by `(library_id, series_title)`),
+    /// sorted descending by `last_played_at`. Matches `lune-web`'s `combine_next_up` behavior.
+    public static func combineContinueWatching(
+        _ continueItems: [ContinueWatchingItemDTO],
+        nextUp nextUpItems: [NextUpItemDTO]
+    ) -> [HomeUpNextItem] {
+        var seenItemIDs = Set<String>()
+        var seenSeriesKeys = Set<String>()
+        var merged: [HomeUpNextItem] = []
+
+        for entry in continueItems {
+            guard seenItemIDs.insert(entry.item.id).inserted else { continue }
+            if let seriesTitle = entry.item.seriesTitle, !seriesTitle.isEmpty {
+                let seriesKey = "\(entry.item.libraryID)::\(seriesTitle.lowercased())"
+                seenSeriesKeys.insert(seriesKey)
+            }
+            merged.append(
+                HomeUpNextItem(
+                    item: entry.item,
+                    progress: entry.progress,
+                    lastPlayedAt: entry.progress.lastPlayedAt ?? entry.item.createdAt,
+                    isNextUp: false
+                )
+            )
+        }
+
+        for entry in nextUpItems {
+            guard seenItemIDs.insert(entry.item.id).inserted else { continue }
+            if let seriesTitle = entry.item.seriesTitle, !seriesTitle.isEmpty {
+                let seriesKey = "\(entry.item.libraryID)::\(seriesTitle.lowercased())"
+                guard seenSeriesKeys.insert(seriesKey).inserted else { continue }
+            }
+            merged.append(
+                HomeUpNextItem(
+                    item: entry.item,
+                    progress: nil,
+                    lastPlayedAt: entry.lastPlayedAt,
+                    isNextUp: true
+                )
+            )
+        }
+
+        merged.sort { $0.lastPlayedAt > $1.lastPlayedAt }
+        return merged
+    }
+
+    public func watchlist(limit: Int = 50, offset: Int = 0) async throws -> ListItemsResponse {
+        try await send(
+            method: "GET",
+            path: "/api/v1/users/me/watchlist",
+            queryItems: [
+                .init(name: "limit", value: String(min(200, max(1, limit)))),
+                .init(name: "offset", value: String(max(0, offset)))
+            ],
+            authenticated: true
+        )
+    }
+
+    @discardableResult
+    public func addToWatchlist(itemID: String) async throws -> UserMarkResponse {
+        try await send(
+            method: "PUT",
+            path: "/api/v1/users/me/watchlist/\(encodePathSegment(itemID))",
+            authenticated: true
+        )
+    }
+
+    public func removeFromWatchlist(itemID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/users/me/watchlist/\(encodePathSegment(itemID))",
+            authenticated: true
+        )
+    }
+
+    public func favorites(limit: Int = 50, offset: Int = 0) async throws -> ListItemsResponse {
+        try await send(
+            method: "GET",
+            path: "/api/v1/users/me/favorites",
+            queryItems: [
+                .init(name: "limit", value: String(min(200, max(1, limit)))),
+                .init(name: "offset", value: String(max(0, offset)))
+            ],
+            authenticated: true
+        )
+    }
+
+    @discardableResult
+    public func addToFavorites(itemID: String) async throws -> UserMarkResponse {
+        try await send(
+            method: "PUT",
+            path: "/api/v1/users/me/favorites/\(encodePathSegment(itemID))",
+            authenticated: true
+        )
+    }
+
+    public func removeFromFavorites(itemID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/users/me/favorites/\(encodePathSegment(itemID))",
+            authenticated: true
+        )
+    }
+
+    // MARK: - 6. Search & Local Discover
+
+    public func search(
+        query: String,
+        libraryID: String? = nil,
+        limit: Int = 50
+    ) async throws -> (series: [SeriesSummaryDTO], items: [MediaItemSummaryDTO]) {
+        async let seriesResult = series(query: SeriesListQuery(libraryID: libraryID, query: query))
+        async let itemsResult = items(query: MediaListQuery(libraryID: libraryID, query: query, limit: limit))
+        let (foundSeries, foundItems) = try await (seriesResult, itemsResult)
+        let seriesKeys = Set(foundSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
+        let filteredItems = foundItems.items.filter { item in
+            if item.kind == "episode", let st = item.seriesTitle, !st.isEmpty {
+                return !seriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
+            }
+            return true
+        }
+        return (foundSeries, filteredItems)
+    }
+
+    public enum LocalDiscoverKind: String, Sendable, Hashable {
+        case genre
+        case person
+        case studio
+    }
+
+    public func discoverLocal(
+        kind: LocalDiscoverKind,
+        value: String,
+        sort: String = "title",
+        limit: Int = 50
+    ) async throws -> (series: [SeriesSummaryDTO], items: [MediaItemSummaryDTO]) {
+        var seriesQuery = SeriesListQuery(sort: sort)
+        var itemQuery = MediaListQuery(sort: sort, limit: limit)
+        switch kind {
+        case .genre:
+            seriesQuery.genre = value
+            itemQuery.genre = value
+        case .person:
+            seriesQuery.person = value
+            itemQuery.person = value
+        case .studio:
+            seriesQuery.studio = value
+            itemQuery.studio = value
+        }
+        async let seriesResult = series(query: seriesQuery)
+        async let itemsResult = items(query: itemQuery)
+        let (foundSeries, foundItems) = try await (seriesResult, itemsResult)
+        let seriesKeys = Set(foundSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
+        let filteredItems = foundItems.items.filter { item in
+            if item.kind == "episode" {
+                guard let st = item.seriesTitle, !st.isEmpty else { return false }
+                return !seriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
+            }
+            return true
+        }
+
+        // Workaround for Lune servers whose Go `json.Marshal` HTML-escaped `&`, `<`, or `>`
+        // as `\u0026` / `\u003c` / `\u003e` inside `genres_json`, causing server-side `LIKE`
+        // filters for genres like "Action & Adventure" or "Sci-Fi & Fantasy" to return empty.
+        if foundSeries.isEmpty,
+           filteredItems.isEmpty,
+           kind == .genre,
+           value.contains(where: { $0 == "&" || $0 == "<" || $0 == ">" }) {
+            let trimmedTarget = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            async let allSeriesResult = series(query: SeriesListQuery(sort: sort))
+            async let allItemsResult = items(query: MediaListQuery(sort: sort, limit: max(limit, 200)))
+            let (allSeries, allItems) = try await (allSeriesResult, allItemsResult)
+
+            let matchedSeries = allSeries.filter { s in
+                (s.genres ?? []).contains { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }
+            }
+            let matchedSeriesKeys = Set(matchedSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
+            let matchedItems = allItems.items.filter { item in
+                guard (item.genres ?? []).contains(where: { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }) else {
+                    return false
+                }
+                if item.kind == "episode" {
+                    guard let st = item.seriesTitle, !st.isEmpty else { return false }
+                    return !matchedSeriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
+                }
+                return true
+            }
+            return (matchedSeries, matchedItems)
+        }
+
+        return (foundSeries, filteredItems)
+    }
+
+    // MARK: - 7. User Profile & Preferences
+
+    public func userProfile() async throws -> UserProfileDTO {
+        try await send(method: "GET", path: "/api/v1/users/me", authenticated: true)
+    }
+
+    public func updateProfile(
+        displayName: String? = nil,
+        preferences: UserPreferences? = nil
+    ) async throws -> UserProfileDTO {
+        try await send(
+            method: "PATCH",
+            path: "/api/v1/users/me",
+            body: UpdateProfileRequest(displayName: displayName, preferences: preferences),
+            authenticated: true
+        )
+    }
+
+    // MARK: - 8. Playback
+
+    public func negotiatePlayback(
+        itemID: String,
+        capabilities: ClientCapabilities
+    ) async throws -> PlaybackPlan {
+        try await send(
+            method: "POST",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/playback",
+            body: capabilities,
+            authenticated: true
+        )
+    }
+
+    public func getProgress(itemID: String) async throws -> ProgressDTO {
+        try await send(
+            method: "GET",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/progress",
+            authenticated: true
+        )
+    }
+
+    @discardableResult
+    public func updateProgress(
+        itemID: String,
+        positionMS: Int64,
+        completed: Bool? = nil,
+        sessionID: String? = nil
+    ) async throws -> ProgressDTO {
+        try await send(
+            method: "PUT",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/progress",
+            body: UpdateProgressRequest(
+                positionMS: max(0, positionMS),
+                completed: completed,
+                sessionID: sessionID
+            ),
+            authenticated: true
+        )
+    }
+
+    public func clearProgress(itemID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/progress",
+            authenticated: true
+        )
+    }
+
+    public func nextEpisode(itemID: String) async throws -> MediaItemSummaryDTO? {
+        let response: NextEpisodeResponse = try await send(
+            method: "GET",
+            path: "/api/v1/items/\(encodePathSegment(itemID))/next",
+            authenticated: true
+        )
+        return response.nextItem
+    }
+
+    public func stopPlaybackSession(sessionID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/playback/sessions/\(encodePathSegment(sessionID))",
+            authenticated: true
+        )
+    }
+
+    /// Fetches a signed WebVTT subtitle file (no Bearer auth needed; HMAC token in path authorizes access).
+    public func fetchSubtitleVTT(path: String, startOffsetSec: Int? = nil) async throws -> String {
+        let request = try makeSubtitleRequest(path: path, startOffsetSec: startOffsetSec)
+        let (data, response) = try await executeDataRequest(request)
+        guard (200..<300).contains(response.statusCode) else {
+            throw LuneAPIError.from(response: response, data: data)
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// Streams a signed WebVTT subtitle track incrementally, yielding parsed `[WebVTTCue]` batches
+    /// as complete cue blocks arrive over chunked HTTP so embedded MKV subtitles display within ~1s.
+    public func streamSubtitleCues(
+        path: String,
+        startOffsetSec: Int? = nil
+    ) throws -> AsyncThrowingStream<[WebVTTCue], Error> {
+        let request = try makeSubtitleRequest(path: path, startOffsetSec: startOffsetSec)
+        let urlSession = self.session
+
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let (bytes, response) = try await urlSession.bytes(for: request)
+                    guard let httpResponse = response as? HTTPURLResponse else {
+                        throw LuneAPIError.invalidResponse
+                    }
+                    guard (200..<300).contains(httpResponse.statusCode) else {
+                        var errorBytes: [UInt8] = []
+                        errorBytes.reserveCapacity(1024)
+                        for try await byte in bytes {
+                            if errorBytes.count < 4096 {
+                                errorBytes.append(byte)
+                            } else {
+                                break
+                            }
+                        }
+                        throw LuneAPIError.from(response: httpResponse, data: Data(errorBytes))
+                    }
+
+                    var blockBytes: [UInt8] = []
+                    blockBytes.reserveCapacity(512)
+                    var currentLineBytes: [UInt8] = []
+                    currentLineBytes.reserveCapacity(128)
+
+                    func flushBlock() {
+                        guard !blockBytes.isEmpty else { return }
+                        if let text = String(bytes: blockBytes, encoding: .utf8) {
+                            let parsed = WebVTTParser.parse(text)
+                            if !parsed.isEmpty {
+                                continuation.yield(parsed)
+                            }
+                        }
+                        blockBytes.removeAll(keepingCapacity: true)
+                    }
+
+                    for try await byte in bytes {
+                        if Task.isCancelled {
+                            continuation.finish()
+                            return
+                        }
+                        if byte == 0x0D { // '\r'
+                            continue
+                        }
+                        if byte == 0x0A { // '\n'
+                            if currentLineBytes.isEmpty {
+                                flushBlock()
+                            } else {
+                                blockBytes.append(contentsOf: currentLineBytes)
+                                blockBytes.append(0x0A)
+                                currentLineBytes.removeAll(keepingCapacity: true)
+                            }
+                        } else {
+                            currentLineBytes.append(byte)
+                        }
+                    }
+
+                    if !currentLineBytes.isEmpty {
+                        blockBytes.append(contentsOf: currentLineBytes)
+                        currentLineBytes.removeAll(keepingCapacity: true)
+                    }
+                    flushBlock()
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    private func makeSubtitleRequest(path: String, startOffsetSec: Int?) throws -> URLRequest {
+        guard var url = resolveURL(path) else {
+            throw LuneAPIError.invalidServerURL(path)
+        }
+        if let startOffsetSec, startOffsetSec > 0,
+           var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            var items = components.queryItems ?? []
+            items.append(.init(name: "start", value: String(startOffsetSec)))
+            components.queryItems = items
+            if let updated = components.url {
+                url = updated
+            }
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 300
+        request.setValue("text/vtt, text/plain;q=0.9, */*;q=0.8", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    // MARK: - 9. Media Requests
+
+    public func discoverRequests(query: DiscoverQuery = DiscoverQuery()) async throws -> DiscoverResult {
+        try await send(
+            method: "GET",
+            path: "/api/v1/requests/discover",
+            queryItems: query.queryItems(),
+            authenticated: true
+        )
+    }
+
+    public func listRequests(
+        scope: String? = nil,
+        status: String? = nil,
+        limit: Int = 100
+    ) async throws -> ListRequestsResponse {
+        var items: [URLQueryItem] = [.init(name: "limit", value: String(min(200, max(1, limit))))]
+        if let scope, !scope.isEmpty { items.append(.init(name: "scope", value: scope)) }
+        if let status, !status.isEmpty { items.append(.init(name: "status", value: status)) }
+        return try await send(
+            method: "GET",
+            path: "/api/v1/requests",
+            queryItems: items,
+            authenticated: true
+        )
+    }
+
+    public func createRequest(
+        mediaType: String,
+        tmdbID: Int,
+        isAnime: Bool? = nil
+    ) async throws -> MediaRequestDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/requests",
+            body: CreateRequestPayload(mediaType: mediaType, tmdbID: tmdbID, isAnime: isAnime),
+            authenticated: true
+        )
+    }
+
+    public func deleteRequest(id: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/requests/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    // MARK: - Private HTTP Pipeline & Coalesced Refresh
+
+    private func applyTokenResponse(_ token: TokenResponse) async {
+        let creds = StoredCredentials(
+            serverURL: baseURL,
+            sessionID: token.sessionID,
+            accessToken: token.accessToken,
+            refreshToken: token.refreshToken,
+            expiresAt: token.expiresAt
+        )
+        await setCredentials(creds)
+    }
+
+    private func performCoalescedRefresh(expectedRefreshToken: String) async throws -> TokenResponse {
+        if let existingTask = refreshTask {
+            return try await existingTask.value
+        }
+
+        let task = Task<TokenResponse, Error> {
+            let response: TokenResponse = try await self.sendUnauthenticatedRefresh(refreshToken: expectedRefreshToken)
+            await self.applyTokenResponse(response)
+            return response
+        }
+        refreshTask = task
+
+        do {
+            let result = try await task.value
+            refreshTask = nil
+            return result
+        } catch {
+            refreshTask = nil
+            if let apiError = error as? LuneAPIError, apiError.httpStatus == 401 {
+                await setCredentials(nil)
+                onSessionInvalidated?()
+            }
+            throw error
+        }
+    }
+
+    private func sendUnauthenticatedRefresh(refreshToken: String) async throws -> TokenResponse {
+        let request = try buildRequest(
+            method: "POST",
+            path: "/api/v1/auth/refresh",
+            queryItems: [],
+            body: RefreshRequest(refreshToken: refreshToken),
+            bearerToken: nil
+        )
+        let (data, response) = try await executeDataRequest(request)
+        guard (200..<300).contains(response.statusCode) else {
+            throw LuneAPIError.from(response: response, data: data)
+        }
+        do {
+            return try decoder.decode(TokenResponse.self, from: data)
+        } catch {
+            throw LuneAPIError.decodingError(error.localizedDescription)
+        }
+    }
+
+    private func send<Response: Decodable & Sendable>(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        authenticated: Bool,
+        isDeviceTokenPoll: Bool = false
+    ) async throws -> Response {
+        let (data, _) = try await performRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: nil,
+            authenticated: authenticated,
+            isDeviceTokenPoll: isDeviceTokenPoll
+        )
+        return try await Self.decodeOffActor(Response.self, from: data, using: decoder)
+    }
+
+    private func send<Body: Encodable, Response: Decodable & Sendable>(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        body: Body,
+        authenticated: Bool,
+        isDeviceTokenPoll: Bool = false
+    ) async throws -> Response {
+        let bodyData = try encoder.encode(body)
+        let (data, _) = try await performRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: bodyData,
+            authenticated: authenticated,
+            isDeviceTokenPoll: isDeviceTokenPoll
+        )
+        return try await Self.decodeOffActor(Response.self, from: data, using: decoder)
+    }
+
+    /// Decodes on the concurrent pool instead of the actor, so large list payloads from
+    /// parallel requests (Home shelves, library pages) don't queue behind each other's decode
+    /// or block token/URL lookups. `JSONDecoder` is safe to share across threads.
+    @concurrent
+    private nonisolated static func decodeOffActor<T: Decodable & Sendable>(
+        _ type: T.Type,
+        from data: Data,
+        using decoder: JSONDecoder
+    ) async throws -> T {
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw LuneAPIError.decodingError(error.localizedDescription)
+        }
+    }
+
+    private func sendNoContent(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        authenticated: Bool
+    ) async throws {
+        _ = try await performRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: nil,
+            authenticated: authenticated,
+            isDeviceTokenPoll: false
+        )
+    }
+
+    private func performRequest(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem],
+        bodyData: Data?,
+        authenticated: Bool,
+        isDeviceTokenPoll: Bool
+    ) async throws -> (Data, HTTPURLResponse) {
+        var tokenUsed: String?
+        var refreshTokenAtAttempt: String?
+
+        if authenticated {
+            tokenUsed = try await validAccessToken(forceRefresh: false)
+            refreshTokenAtAttempt = credentials?.refreshToken
+        }
+
+        let request = try buildRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: bodyData,
+            bearerToken: tokenUsed
+        )
+
+        let (data, response) = try await executeDataRequest(request)
+
+        if authenticated, response.statusCode == 401, let creds = credentials {
+            let newToken: String
+            if let existingRefresh = refreshTokenAtAttempt, existingRefresh != creds.refreshToken {
+                // Another concurrent request already rotated the tokens.
+                newToken = creds.accessToken
+            } else {
+                let refreshed = try await performCoalescedRefresh(expectedRefreshToken: creds.refreshToken)
+                newToken = refreshed.accessToken
+            }
+
+            let retryRequest = try buildRequest(
+                method: method,
+                path: path,
+                queryItems: queryItems,
+                bodyData: bodyData,
+                bearerToken: newToken
+            )
+            let (retryData, retryResponse) = try await executeDataRequest(retryRequest)
+            guard (200..<300).contains(retryResponse.statusCode) else {
+                throw LuneAPIError.from(response: retryResponse, data: retryData, isDeviceTokenPoll: isDeviceTokenPoll)
+            }
+            return (retryData, retryResponse)
+        }
+
+        guard (200..<300).contains(response.statusCode) else {
+            throw LuneAPIError.from(response: response, data: data, isDeviceTokenPoll: isDeviceTokenPoll)
+        }
+        return (data, response)
+    }
+
+    private func buildRequest<Body: Encodable>(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem],
+        body: Body,
+        bearerToken: String?
+    ) throws -> URLRequest {
+        let data = try encoder.encode(body)
+        return try buildRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: data,
+            bearerToken: bearerToken
+        )
+    }
+
+    private func buildRequest(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem],
+        bodyData: Data?,
+        bearerToken: String?
+    ) throws -> URLRequest {
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        guard var components = URLComponents(string: baseURL.absoluteString + normalizedPath) else {
+            throw LuneAPIError.invalidServerURL(baseURL.absoluteString + normalizedPath)
+        }
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
+        }
+        guard let url = components.url else {
+            throw LuneAPIError.invalidServerURL(baseURL.absoluteString + normalizedPath)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let bearerToken, isSameOrigin(url) {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func executeDataRequest(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw LuneAPIError.networkError(error.localizedDescription)
+        }
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LuneAPIError.invalidResponse
+        }
+        return (data, httpResponse)
+    }
+
+    private func encodePathSegment(_ segment: String) -> String {
+        segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? segment
+    }
+}

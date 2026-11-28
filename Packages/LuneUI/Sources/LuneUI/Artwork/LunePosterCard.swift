@@ -1,0 +1,152 @@
+import SwiftUI
+
+/// 2:3 Poster Card (`250×375pt` default) for movies, series, watchlist, and library grids.
+///
+/// Uses native tvOS `.buttonStyle(.card)` parallax on the artwork container while keeping
+/// title and subtitle cleanly outside the poster frame, brightening on `@FocusState`.
+public struct LunePosterCard: View {
+    public let title: String
+    public let subtitle: String?
+    public let artworkPath: String?
+    public let badges: [LunePosterBadgeItem]
+    public let progress: Double?
+    public let isWatched: Bool
+    public let width: CGFloat
+    public let height: CGFloat
+    public let action: () -> Void
+
+    @FocusState private var isFocused: Bool
+
+    public init(
+        title: String,
+        subtitle: String? = nil,
+        artworkPath: String?,
+        badges: [LunePosterBadgeItem] = [],
+        progress: Double? = nil,
+        isWatched: Bool = false,
+        width: CGFloat = 250,
+        height: CGFloat = 375,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.artworkPath = artworkPath
+        self.badges = badges
+        self.progress = progress
+        self.isWatched = isWatched
+        self.width = width
+        self.height = height
+        self.action = action
+    }
+
+    private var clampedProgress: Double? {
+        guard let progress, progress > 0, progress < 1 else { return nil }
+        return min(max(progress, 0), 1)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            cardButton
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(LuneFont.cardTitle)
+                    .tracking(LuneFont.Tracking.cardTitle)
+                    .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.ink)
+                    .lineLimit(1)
+
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(LuneFont.cardSubtitle)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .opacity(isFocused ? 1.0 : 0.65)
+                        .luneTabular()
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: width, alignment: .leading)
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var cardButton: some View {
+        let button = Button(action: action) {
+            ZStack(alignment: .bottom) {
+                LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMarkSize: 52)
+                    .frame(width: width, height: height)
+
+                // Top overlay: opt-in badges & watched indicator
+                VStack {
+                    HStack(alignment: .top) {
+                        LunePosterBadgeRow(badges: badges)
+                        Spacer(minLength: 0)
+                        if isWatched {
+                            watchedCheckmark
+                        }
+                    }
+                    .padding(12)
+                    Spacer(minLength: 0)
+                }
+
+                // Subtle bottom scrim for progress bar contrast
+                if clampedProgress != nil {
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(0.55)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 52)
+                    .allowsHitTesting(false)
+                }
+
+                // Bottom inset capsule progress bar when in progress
+                if let clampedProgress {
+                    progressBar(clampedProgress)
+                }
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+        .focused($isFocused)
+
+        #if os(tvOS)
+        button
+            .buttonStyle(.card)
+            .buttonBorderShape(.roundedRectangle(radius: LuneRadius.md))
+        #else
+        button
+            .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+            .buttonStyle(.plain)
+        #endif
+    }
+
+    private var watchedCheckmark: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(LuneColor.ink)
+            .frame(width: 28, height: 28)
+            .background(Color.black.opacity(0.62), in: Circle())
+            .glassEffect(.clear, in: Circle())
+            .overlay(
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+            )
+            .accessibilityLabel("Watched")
+    }
+
+    private func progressBar(_ value: Double) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                Capsule()
+                    .fill(LuneColor.accent)
+                    .frame(width: max(proxy.size.width * value, 6))
+            }
+        }
+        .frame(height: 5)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+}

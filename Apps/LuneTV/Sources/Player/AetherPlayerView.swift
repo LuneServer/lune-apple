@@ -1,0 +1,1283 @@
+import AetherEngine
+import SwiftUI
+import UIKit
+import LuneKit
+import LuneUI
+
+/// Holds a single app-lifetime `AetherEngine` instance per AetherEngine's host contract
+/// so display-criteria switches and audio session ownership stay seamless across episodes.
+@MainActor
+final class AetherEngineHolder {
+    static let shared = AetherEngineHolder()
+
+    private var cachedEngine: AetherEngine?
+
+    func engine() throws -> AetherEngine {
+        if let cachedEngine {
+            return cachedEngine
+        }
+        let created = try AetherEngine()
+        created.nativeAudioSessionActivationEnabled = true
+        created.deactivatesAudioSessionOnStop = true
+        cachedEngine = created
+        return created
+    }
+}
+
+/// Full-viewport Apple TV playback experience powered by `AetherEngine`:
+/// true MKV Direct Play, hardware VideoToolbox / dav1d decode, HDR10 / Dolby Vision
+/// display switching, E-AC-3 Atmos passthrough, styled ASS (`libass`) & PGS subtitles,
+/// and a calm Liquid Glass tvOS 26 HUD.
+struct AetherPlayerView: View {
+    let request: PlaybackLaunchRequest
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+
+    @State private var engine: AetherEngine?
+    @State private var initError: String?
+
+    @State private var activeItemID: String
+    @State private var activeTitle: String?
+    @State private var itemDetail: MediaItemDetailDTO?
+    @State private var plan: PlaybackPlan?
+    @State private var selectedMaxBitrate: Int64?
+
+    // Engine state mirrored via Combine `.onReceive`
+    @State private var playerState: PlaybackState = .idle
+    @State private var isBuffering = false
+    @State private var currentTime: Double = 0
+    @State private var sourceTime: Double = 0
+    @State private var bufferedPosition: Double = 0
+    @State private var duration: Double = 0
+    @State private var videoFormat: VideoFormat = .sdr
+    @State private var audioTracks: [TrackInfo] = []
+    @State private var subtitleTracks: [TrackInfo] = []
+    @State private var activeAudioTrackIndex: Int?
+    @State private var activeSubtitleTrackIndex: Int?
+    @State private var subtitleCues: [SubtitleCue] = []
+
+    // HUD, chapters & Up Next
+    @State private var isHUDVisible = true
+    @State private var showInfoPanel = false
+    @State private var selectedInfoTab: PlayerInfoTab = .info
+    @State private var pendingSeekTarget: Double?
+    @State private var seekTask: Task<Void, Never>?
+    @State private var hudHideTask: Task<Void, Never>?
+    @State private var progressSyncTask: Task<Void, Never>?
+    @State private var lastSyncedPositionMS: Int64 = -1
+    @State private var nextEpisode: MediaItemSummaryDTO?
+    @State private var upNextDismissed = false
+    @State private var upNextCountdown: Int = 10
+    @State private var stoppedByAdmin = false
+
+    private enum HUDFocusTarget: Hashable {
+        case surface
+        case timeline
+        case skipChapter
+        case infoTab(PlayerInfoTab)
+    }
+
+    /// Swipe-down panel tabs mirroring `AVPlayerViewController.customInfoViewControllers`.
+    enum PlayerInfoTab: String, Hashable, Identifiable {
+        case info
+        case chapters
+        case mediaInfo
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .info: return "Info"
+            case .chapters: return "Chapters"
+            case .mediaInfo: return "Media Info"
+            }
+        }
+    }
+
+    @FocusState private var hudFocus: HUDFocusTarget?
+
+    init(request: PlaybackLaunchRequest) {
+        self.request = request
+        self._activeItemID = State(initialValue: request.itemID)
+        self._activeTitle = State(initialValue: request.title)
+    }
+
+    private var autoplayNextEnabled: Bool {
+        session.currentUser?.preferences.autoplayNext ?? true
+    }
+
+    private var effectiveDuration: Double {
+        if duration.isFinite && duration > 0 { return duration }
+        if let ms = plan?.durationMS, ms > 0 { return Double(ms) / 1000.0 }
+        return 0
+    }
+
+    private var resolvedChapters: [LuneKit.ChapterInfo] {
+        if let planChapters = plan?.chapters, !planChapters.isEmpty {
+            return planChapters
+        }
+        return itemDetail?.chapters ?? []
+    }
+
+    private var activeChapter: LuneKit.ChapterInfo? {
+        let currentMS = Int64(max(0, currentTime) * 1000.0)
+        return resolvedChapters.first { currentMS >= $0.startMS && currentMS < $0.endMS && $0.isSkippable }
+    }
+
+    private var shouldShowUpNext: Bool {
+        guard nextEpisode != nil else { return false }
+        let inOutro = activeChapter?.kind == "outro"
+        let inFinal30s = effectiveDuration > 60 && (effectiveDuration - currentTime) <= 30
+        return inOutro || inFinal30s
+    }
+
+    private var availableInfoTabs: [PlayerInfoTab] {
+        var tabs: [PlayerInfoTab] = []
+        if itemDetail != nil { tabs.append(.info) }
+        if !resolvedChapters.isEmpty { tabs.append(.chapters) }
+        if itemDetail != nil { tabs.append(.mediaInfo) }
+        return tabs
+    }
+
+    /// Playhead shown in the HUD: the in-flight skip target while a seek is pending,
+    /// so rapid left/right presses accumulate and the timecode responds instantly.
+    private var displayTime: Double {
+        pendingSeekTarget ?? currentTime
+    }
+
+    /// Content badges for the focused scrubber: resolution, dynamic range and audio format.
+    private var formatPills: [String] {
+        var pills: [String] = []
+        if let resolution = DetailFormatting.resolutionLabel(width: itemDetail?.videoWidth, height: itemDetail?.videoHeight) {
+            pills.append(resolution)
+        }
+        if videoFormat != .sdr {
+            pills.append(formatBadgeLabel(videoFormat))
+        }
+        if let track = audioTracks.first(where: { $0.id == activeAudioTrackIndex }) {
+            if track.isAtmos {
+                pills.append("Dolby Atmos")
+            } else if track.channels > 2, let ch = DetailFormatting.audioChannelsLabel(track.channels) {
+                pills.append(ch)
+            }
+        }
+        if let subIdx = activeSubtitleTrackIndex,
+           let sub = subtitleTracks.first(where: { $0.id == subIdx }),
+           sub.isHearingImpaired {
+            pills.append("SDH")
+        } else if activeSubtitleTrackIndex != nil {
+            pills.append("CC")
+        }
+        return pills
+    }
+
+    private var videoSize: CGSize? {
+        if let w = itemDetail?.videoWidth, let h = itemDetail?.videoHeight, w > 0, h > 0 {
+            return CGSize(width: CGFloat(w), height: CGFloat(h))
+        }
+        return nil
+    }
+
+    var body: some View {
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
+
+            if let engine {
+                AetherPlayerSurface(engine: engine)
+                    .ignoresSafeArea()
+                    .background(bindEngineObservers(engine))
+
+                // Siri Remote catcher. `AetherPlayerSurface` is not focusable, and SwiftUI only
+                // delivers `.onMoveCommand` / `.onPlayPauseCommand` while a descendant holds focus.
+                // Without this layer the hidden-HUD state has nothing focused, so every press
+                // except Menu (handled by the full-screen cover) is dropped.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .focusable(!isHUDVisible, interactions: .activate)
+                    .focused($hudFocus, equals: .surface)
+                    .focusEffectDisabled()
+                    .onTapGesture {
+                        showHUDTemporarily()
+                    }
+
+                AetherSubtitleOverlayView(
+                    cues: subtitleCues,
+                    sourceTime: sourceTime,
+                    videoSize: videoSize
+                )
+
+                // Floating Skip Intro / Outro / Recap Liquid Glass pill
+                if let chapter = activeChapter, !isHUDVisible {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            LunePrimaryButton(chapter.skipLabel, systemImage: "forward.end.fill") {
+                                Task { await seek(to: Double(chapter.endMS) / 1000.0) }
+                            }
+                            .focused($hudFocus, equals: .skipChapter)
+                            .padding(.trailing, 80)
+                            .padding(.bottom, 80)
+                        }
+                    }
+                    .transition(.opacity)
+                }
+
+                // Liquid Glass Transport HUD
+                if isHUDVisible {
+                    hudOverlay(engine: engine)
+                        .transition(.opacity)
+                }
+
+                // Up Next countdown card
+                if shouldShowUpNext, !upNextDismissed, let nextEpisode {
+                    UpNextOverlayView(
+                        nextEpisode: nextEpisode,
+                        countdownSeconds: autoplayNextEnabled ? upNextCountdown : nil,
+                        onPlayNow: {
+                            Task { await playNextEpisode(nextEpisode) }
+                        },
+                        onCancel: {
+                            upNextDismissed = true
+                        }
+                    )
+                    .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {
+                        guard autoplayNextEnabled else { return }
+                        upNextCountdown = 10
+                        while upNextCountdown > 0 && !Task.isCancelled && !upNextDismissed {
+                            try? await Task.sleep(for: .seconds(1))
+                            if Task.isCancelled || upNextDismissed { return }
+                            upNextCountdown -= 1
+                        }
+                        if !Task.isCancelled && !upNextDismissed {
+                            await playNextEpisode(nextEpisode)
+                        }
+                    }
+                }
+
+                statusOverlay(engine: engine)
+            } else if let initError {
+                errorRecoveryCard(
+                    title: "Player Initialization Error",
+                    message: initError,
+                    canRetry: false
+                )
+            } else {
+                loadingGlassHUD(message: activeTitle ?? "Preparing playback…")
+            }
+        }
+        .preferredColorScheme(.dark)
+        .defaultFocus($hudFocus, .timeline)
+        .onChange(of: isHUDVisible) { _, _ in
+            // Hand focus over explicitly once the HUD has been inserted/removed,
+            // so remote presses always have a focused target to land on.
+            restoreFocus()
+        }
+        .onChange(of: showInfoPanel) { _, isOpen in
+            guard isOpen else {
+                restoreFocus()
+                return
+            }
+            // The swipe that opened the panel is still being resolved by the focus engine and
+            // may land on the nearest (middle) tab, which also rewrites `selectedInfoTab`.
+            // Pin the first tab now and again on the next run loop.
+            let entryTab = availableInfoTabs.first ?? .info
+            selectedInfoTab = entryTab
+            hudFocus = .infoTab(entryTab)
+            Task { @MainActor in
+                selectedInfoTab = entryTab
+                hudFocus = .infoTab(entryTab)
+            }
+        }
+        .onChange(of: activeChapter?.id) { _, _ in
+            if !isHUDVisible { restoreFocus() }
+        }
+        .onChange(of: hudFocus) { _, newFocus in
+            switch newFocus {
+            case .infoTab(let tab):
+                selectedInfoTab = tab
+            case .timeline where showInfoPanel:
+                // Swiping up out of the panel back onto the scrubber closes it, like AVKit.
+                withAnimation(.easeOut(duration: 0.25)) { showInfoPanel = false }
+                scheduleHUDAutoHide()
+            default:
+                break
+            }
+        }
+        .onPlayPauseCommand {
+            togglePlayPause()
+        }
+        .onMoveCommand { direction in
+            handleRemoteMove(direction)
+        }
+        .onExitCommand {
+            handleExitCommand()
+        }
+        .task(id: request.id) {
+            await startInitialPlayback()
+        }
+        .onDisappear {
+            teardownAndStop(resetDisplayCriteria: true)
+        }
+        .onChange(of: playerState) { _, newState in
+            if newState == .ended {
+                Task {
+                    await syncProgressNow(forceCompleted: true)
+                    if let next = nextEpisode, autoplayNextEnabled, !upNextDismissed {
+                        await playNextEpisode(next)
+                    } else {
+                        teardownAndStop(resetDisplayCriteria: true)
+                        router.dismissPlayback()
+                    }
+                }
+            } else if newState == .playing {
+                scheduleHUDAutoHide()
+            } else if newState == .paused {
+                hudHideTask?.cancel()
+                withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = true }
+            }
+        }
+    }
+
+    // MARK: - Combine Subscriptions (attached inside hud-wrapping helper via background)
+
+    private func bindEngineObservers(_ engine: AetherEngine) -> some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(engine.$state) { playerState = $0 }
+            .onReceive(engine.$isBuffering) { isBuffering = $0 }
+            .onReceive(engine.clock.$currentTime) { currentTime = $0 }
+            .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
+            .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
+            .onReceive(engine.$duration) { duration = $0 }
+            .onReceive(engine.$videoFormat) { videoFormat = $0 }
+            .onReceive(engine.$audioTracks) { audioTracks = $0 }
+            .onReceive(engine.$subtitleTracks) { subtitleTracks = $0 }
+            .onReceive(engine.$activeAudioTrackIndex) { activeAudioTrackIndex = $0 }
+            .onReceive(engine.$activeSubtitleTrackIndex) { activeSubtitleTrackIndex = $0 }
+            .onReceive(engine.$subtitleCues) { subtitleCues = $0 }
+    }
+
+    // MARK: - Liquid Glass Transport HUD (AVKit-style layout)
+
+    private func hudOverlay(engine: AetherEngine) -> some View {
+        ZStack {
+            // Subtle cinema edge scrims so HUD text stays AAA-legible over bright frames
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [Color.black.opacity(0.6), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 180)
+
+                Spacer()
+
+                LinearGradient(
+                    colors: [Color.clear, Color.black.opacity(showInfoPanel ? 0.92 : 0.84)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: showInfoPanel ? 760 : 420)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer()
+
+                // Title (left) + transport actions (right), above the scrubber like AVKit
+                HStack(alignment: .bottom, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let detail = itemDetail,
+                           detail.kind == "episode",
+                           let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
+                            let code = DetailFormatting.episodeCode(
+                                season: detail.seasonNumber,
+                                episode: detail.episodeNumber,
+                                absolute: detail.absoluteEpisodeNumber
+                            )
+                            Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
+                                .font(LuneFont.pill)
+                                .tracking(1.4)
+                                .foregroundStyle(LuneColor.telemetry)
+                                .luneTabular()
+                        }
+
+                        Text(activeTitle ?? itemDetail?.title ?? "")
+                            .font(.system(size: 38, weight: .semibold))
+                            .foregroundStyle(LuneColor.ink)
+                            .lineLimit(1)
+
+                        // AVKit-style content badges (4K, Dolby Vision, Atmos…), shown only
+                        // while the scrubber is focused, like the native transport bar.
+                        if hudFocus == .timeline && !formatPills.isEmpty {
+                            GlassEffectContainer(spacing: 8) {
+                                HStack(spacing: 8) {
+                                    ForEach(formatPills, id: \.self) { label in
+                                        PlayerFormatPill(label)
+                                    }
+                                }
+                            }
+                            .padding(.top, 6)
+                            .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.2), value: hudFocus == .timeline)
+
+                    Spacer(minLength: 24)
+
+                    if let chapter = activeChapter {
+                        LuneSecondaryGlassButton(chapter.skipLabel, systemImage: "forward.end.fill", minHeight: 60) {
+                            Task { await seek(to: Double(chapter.endMS) / 1000.0) }
+                        }
+                    }
+
+                    if !audioTracks.isEmpty {
+                        AetherTrackMenuButton(
+                            title: "Audio",
+                            systemImage: "waveform",
+                            items: audioMenuItems(engine: engine)
+                        )
+                        .frame(width: 60, height: 60)
+                    }
+
+                    if !subtitleTracks.isEmpty {
+                        AetherTrackMenuButton(
+                            title: "Subtitles",
+                            systemImage: "captions.bubble",
+                            items: subtitleMenuItems(engine: engine)
+                        )
+                        .frame(width: 60, height: 60)
+                    }
+
+                    AetherTrackMenuButton(
+                        title: "Quality",
+                        systemImage: "slider.horizontal.3",
+                        items: qualityMenuItems()
+                    )
+                    .frame(width: 60, height: 60)
+                }
+                .padding(.bottom, 18)
+
+                // Focusable scrubber: left/right skip ±10 s (repeatable), select toggles
+                // play/pause, swipe down opens the Info / Chapters / Media Info panel.
+                timelineBar(isFocused: hudFocus == .timeline)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                    .focusable(true, interactions: .activate)
+                    .focused($hudFocus, equals: .timeline)
+                    .focusEffectDisabled()
+                    .onTapGesture {
+                        togglePlayPause()
+                    }
+
+                if showInfoPanel && !availableInfoTabs.isEmpty {
+                    infoPanel
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 80)
+            .padding(.bottom, showInfoPanel ? 36 : 54)
+        }
+    }
+
+    private func timelineBar(isFocused: Bool) -> some View {
+        let total = max(1, effectiveDuration)
+        let shownTime = displayTime
+        let progress = min(max(shownTime / total, 0), 1)
+        let buffered = min(max(bufferedPosition / total, 0), 1)
+        let barHeight: CGFloat = isFocused ? 12 : 8
+
+        return VStack(spacing: 10) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(isFocused ? 0.26 : 0.18))
+                        .frame(height: barHeight)
+
+                    Capsule()
+                        .fill(Color.white.opacity(0.32))
+                        .frame(width: geo.size.width * buffered, height: barHeight)
+
+                    Capsule()
+                        .fill(LuneColor.accent)
+                        .frame(width: geo.size.width * progress, height: barHeight)
+
+                    // Chapter ticks
+                    ForEach(resolvedChapters) { chapter in
+                        let frac = min(max((Double(chapter.startMS) / 1000.0) / total, 0), 1)
+                        if frac > 0.01 && frac < 0.99 {
+                            Rectangle()
+                                .fill(chapter.isSkippable ? LuneColor.telemetry : Color.black.opacity(0.65))
+                                .frame(width: 3, height: barHeight + 2)
+                                .offset(x: geo.size.width * frac)
+                        }
+                    }
+
+                    if isFocused {
+                        Circle()
+                            .fill(LuneColor.ink)
+                            .frame(width: 22, height: 22)
+                            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+                            .offset(x: geo.size.width * progress - 11)
+                    }
+                }
+                .frame(height: geo.size.height)
+            }
+            .frame(height: 22)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+
+            HStack(spacing: 12) {
+                if playerState != .playing {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(LuneColor.ink)
+                }
+
+                Text(DetailFormatting.timecode(ms: Int64(max(0, shownTime) * 1000.0)))
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(LuneColor.ink)
+                    .luneTabular()
+
+                Spacer()
+
+                let remaining = max(0, effectiveDuration - shownTime)
+                Text("-\(DetailFormatting.timecode(ms: Int64(remaining * 1000.0)))")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .luneTabular()
+            }
+        }
+    }
+
+    // MARK: - Swipe-Down Info Panel (AVKit customInfoViewControllers parity)
+
+    private var infoPanel: some View {
+        let tabs = availableInfoTabs
+        let current = tabs.contains(selectedInfoTab) ? selectedInfoTab : (tabs.first ?? .info)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            GlassEffectContainer(spacing: 14) {
+                HStack(spacing: 14) {
+                    ForEach(tabs) { tab in
+                        Button {
+                            selectedInfoTab = tab
+                        } label: {
+                            Text(tab.title)
+                                .font(LuneFont.cardTitle)
+                                .foregroundStyle(tab == current ? LuneColor.ink : LuneColor.inkSecondary)
+                                .padding(.horizontal, 6)
+                        }
+                        .buttonStyle(.glass)
+                        .focused($hudFocus, equals: .infoTab(tab))
+                    }
+                }
+            }
+            // Without a focus section the focus engine drops a swipe-down from the full-width
+            // scrubber onto the geometrically nearest (middle) tab; this pins entry to Info.
+            .focusSection()
+            .defaultFocus($hudFocus, .infoTab(current))
+            .padding(.top, 22)
+
+            Group {
+                switch current {
+                case .info:
+                    if let detail = itemDetail {
+                        PlayerInfoTabView(item: detail, plan: plan)
+                            .frame(height: 330)
+                    }
+                case .chapters:
+                    PlayerChaptersTabView(chapters: resolvedChapters) { startMS in
+                        Task { await seek(to: Double(startMS) / 1000.0) }
+                    }
+                    .frame(height: resolvedChapters.contains { $0.thumbnailURL?.isEmpty == false } ? 236 : 210)
+                case .mediaInfo:
+                    if let detail = itemDetail {
+                        PlayerMediaInfoTabView(
+                            item: detail,
+                            plan: plan,
+                            selectedAudioIndex: activeAudioTrackIndex,
+                            selectedSubtitleIndex: activeSubtitleTrackIndex.flatMap { streamIdx in
+                                plan?.subtitles.first(where: { $0.streamIndex == streamIdx })?.index
+                            },
+                            burnSubtitleStreamIndex: nil
+                        )
+                        .frame(height: 290)
+                    }
+                }
+            }
+            // The shared tab views carry AVKit's 48pt inset; align them with the scrubber.
+            .padding(.horizontal, -48)
+        }
+    }
+
+    // MARK: - Status / Error Overlays
+
+    @ViewBuilder
+    private func statusOverlay(engine: AetherEngine) -> some View {
+        if stoppedByAdmin {
+            errorRecoveryCard(
+                title: "Playback Stopped",
+                message: "This stream was stopped by a server administrator.",
+                canRetry: false
+            )
+        } else if case .error(let message) = playerState {
+            errorRecoveryCard(
+                title: "Playback Error",
+                message: message,
+                canRetry: true
+            )
+        } else if playerState == .loading || isBuffering {
+            ProgressView()
+                .controlSize(.large)
+                .tint(LuneColor.ink)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func loadingGlassHUD(message: String) -> some View {
+        LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 32) {
+            HStack(spacing: 20) {
+                ProgressView()
+                    .tint(LuneColor.ink)
+                Text(message)
+                    .font(LuneFont.cardTitle)
+                    .foregroundStyle(LuneColor.ink)
+                    .lineLimit(1)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func errorRecoveryCard(title: String, message: String, canRetry: Bool) -> some View {
+        LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 44) {
+            VStack(spacing: 22) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 48, weight: .semibold))
+                    .foregroundStyle(LuneColor.warning)
+
+                Text(title)
+                    .font(LuneFont.sectionTitle)
+                    .foregroundStyle(LuneColor.ink)
+
+                Text(message)
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 640)
+
+                GlassEffectContainer(spacing: 16) {
+                    HStack(spacing: 16) {
+                        if canRetry {
+                            LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
+                                Task {
+                                    await loadItem(
+                                        itemID: activeItemID,
+                                        startPositionMS: Int64(max(0, currentTime) * 1000.0),
+                                        preferredAudioStreamIndex: request.audioStreamIndex,
+                                        preferredSubtitleIndex: request.subtitleID.flatMap(Int.init),
+                                        maxBitrate: selectedMaxBitrate
+                                    )
+                                }
+                            }
+                        }
+
+                        LuneSecondaryGlassButton("Close", minHeight: 60) {
+                            teardownAndStop(resetDisplayCriteria: true)
+                            router.dismissPlayback()
+                        }
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    // MARK: - Menu Builders (UIKit-backed to avoid tvOS 26 SwiftUI Menu blink)
+
+    /// Container track names that only repeat the codec ("PGS", "SRT", "AC3"…) and say nothing
+    /// a viewer can choose by; these are replaced by the language name.
+    private static let codecOnlyTrackNames: Set<String> = [
+        "pgs", "pgssub", "hdmv_pgs_subtitle", "sup", "srt", "subrip", "ass", "ssa",
+        "vobsub", "dvd_subtitle", "dvdsub", "dvb_subtitle", "dvbsub", "webvtt", "vtt",
+        "mov_text", "tx3g", "text", "subtitle", "subtitles",
+        "aac", "ac3", "eac3", "e-ac-3", "dts", "dts-hd", "truehd", "flac", "opus", "mp3", "pcm",
+    ]
+
+    private func descriptiveTrackName(_ track: TrackInfo, languageName: String?) -> String? {
+        let name = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = name.lowercased()
+        guard !name.isEmpty,
+              lower != track.codec.lowercased(),
+              !Self.codecOnlyTrackNames.contains(lower),
+              lower != languageName?.lowercased()
+        else { return nil }
+        return name
+    }
+
+    private func subtitleFormatLabel(_ codec: String) -> String? {
+        switch codec.lowercased() {
+        case "hdmv_pgs_subtitle", "pgssub": return "PGS"
+        case "subrip", "srt": return "SRT"
+        case "ass", "ssa": return "ASS"
+        case "dvd_subtitle": return "VobSub"
+        case "dvb_subtitle": return "DVB"
+        case "webvtt": return "WebVTT"
+        case "mov_text": return "TX3G"
+        case "": return nil
+        default: return codec.uppercased()
+        }
+    }
+
+    private func languageName(for track: TrackInfo) -> String? {
+        guard let lang = track.language, !lang.isEmpty else { return nil }
+        return DetailFormatting.languageDisplayName(lang)
+    }
+
+    private func audioMenuItems(engine: AetherEngine) -> [AetherMenuItem] {
+        audioTracks.map { track in
+            let language = languageName(for: track)
+            var parts: [String] = []
+            if let language { parts.append(language) }
+            if let name = descriptiveTrackName(track, languageName: language) {
+                parts.append(name)
+            }
+            if track.isCommentary { parts.append("Commentary") }
+            if track.isVisualImpaired { parts.append("AD") }
+            if track.isAtmos {
+                parts.append("Atmos")
+            } else if track.channels > 0, let ch = DetailFormatting.audioChannelsLabel(track.channels) {
+                parts.append(ch)
+            }
+            let title = parts.isEmpty ? "Track \(track.id)" : parts.joined(separator: " · ")
+            return AetherMenuItem(
+                id: "audio-\(track.id)",
+                title: title,
+                isSelected: activeAudioTrackIndex == track.id
+            ) {
+                engine.selectAudioTrack(index: track.id)
+                scheduleHUDAutoHide()
+            }
+        }
+    }
+
+    private func subtitleMenuItems(engine: AetherEngine) -> [AetherMenuItem] {
+        var items: [AetherMenuItem] = [
+            AetherMenuItem(
+                id: "sub-off",
+                title: "Off",
+                isSelected: activeSubtitleTrackIndex == nil
+            ) {
+                engine.clearSubtitle()
+                scheduleHUDAutoHide()
+            }
+        ]
+        for track in subtitleTracks {
+            let language = languageName(for: track)
+            // Prefer Lune's own label for this stream when it is descriptive.
+            let serverLabel = plan?.subtitles
+                .first(where: { $0.streamIndex == track.id })?
+                .label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = descriptiveTrackName(track, languageName: language)
+                ?? serverLabel.flatMap { label in
+                    let lower = label.lowercased()
+                    return label.isEmpty || Self.codecOnlyTrackNames.contains(lower)
+                        || lower == language?.lowercased() ? nil : label
+                }
+
+            var parts: [String] = []
+            parts.append(language ?? name ?? "Subtitle \(track.id)")
+            if language != nil, let name { parts.append(name) }
+            if track.isForced && !(name?.localizedCaseInsensitiveContains("forced") ?? false) {
+                parts.append("Forced")
+            }
+            if track.isHearingImpaired && !(name?.localizedCaseInsensitiveContains("sdh") ?? false) {
+                parts.append("SDH")
+            }
+            if track.isCommentary { parts.append("Commentary") }
+            if let format = subtitleFormatLabel(track.codec) { parts.append(format) }
+
+            items.append(
+                AetherMenuItem(
+                    id: "sub-\(track.id)",
+                    title: parts.joined(separator: " · "),
+                    isSelected: activeSubtitleTrackIndex == track.id
+                ) {
+                    engine.selectSubtitleTrack(index: track.id)
+                    scheduleHUDAutoHide()
+                }
+            )
+        }
+        return items
+    }
+
+    private func qualityMenuItems() -> [AetherMenuItem] {
+        let presets: [(title: String, bitrate: Int64?)] = [
+            ("Auto", nil),
+            ("4K · 20 Mbps", 20_000_000),
+            ("1080p · 10 Mbps", 10_000_000),
+            ("720p · 4 Mbps", 4_000_000),
+        ]
+        return presets.map { preset in
+            AetherMenuItem(
+                id: "q-\(preset.bitrate.map(String.init) ?? "auto")",
+                title: preset.title,
+                isSelected: selectedMaxBitrate == preset.bitrate
+            ) {
+                selectedMaxBitrate = preset.bitrate
+                let posMS = Int64(max(0, currentTime) * 1000.0)
+                Task {
+                    await loadItem(
+                        itemID: activeItemID,
+                        startPositionMS: posMS,
+                        preferredAudioStreamIndex: activeAudioTrackIndex,
+                        preferredSubtitleIndex: nil,
+                        maxBitrate: preset.bitrate
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - Remote Actions
+
+    private func togglePlayPause() {
+        guard let engine else { return }
+        if playerState == .playing {
+            engine.pause()
+            Task { await syncProgressNow() }
+        } else {
+            engine.play()
+        }
+        showHUDTemporarily()
+    }
+
+    private func handleRemoteMove(_ direction: MoveCommandDirection) {
+        if !isHUDVisible {
+            switch direction {
+            case .left:
+                skip(by: -10)
+            case .right:
+                skip(by: 10)
+            case .down:
+                if !availableInfoTabs.isEmpty { openInfoPanel(animated: false) }
+            default:
+                break
+            }
+            showHUDTemporarily()
+            return
+        }
+
+        // With the scrubber focused, left/right keep skipping on every press (the focus engine
+        // has nowhere to go sideways), and down opens the info panel beneath it.
+        if hudFocus == .timeline {
+            switch direction {
+            case .left:
+                skip(by: -10)
+            case .right:
+                skip(by: 10)
+            case .down:
+                if !availableInfoTabs.isEmpty {
+                    openInfoPanel(animated: true)
+                }
+            default:
+                break
+            }
+        }
+        scheduleHUDAutoHide()
+    }
+
+    /// Relative skip that stacks rapid presses on top of the pending target instead of the
+    /// (still-settling) engine clock, so repeated presses always advance.
+    private func skip(by delta: Double) {
+        var target = max(0, (pendingSeekTarget ?? currentTime) + delta)
+        if effectiveDuration > 0 {
+            target = min(effectiveDuration, target)
+        }
+        pendingSeekTarget = target
+        seekTask?.cancel()
+        seekTask = Task {
+            await seek(to: target)
+            if pendingSeekTarget == target {
+                pendingSeekTarget = nil
+            }
+        }
+    }
+
+    private func handleExitCommand() {
+        if showInfoPanel {
+            withAnimation(.easeOut(duration: 0.25)) { showInfoPanel = false }
+            scheduleHUDAutoHide()
+            return
+        }
+        if isHUDVisible && playerState == .playing {
+            withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = false }
+            return
+        }
+        teardownAndStop(resetDisplayCriteria: true)
+        router.dismissPlayback()
+    }
+
+    /// Puts focus wherever the current HUD state expects it, so the Siri Remote never
+    /// ends up without a focused target.
+    /// Opens the swipe-down panel on its first tab (Info), like AVKit.
+    private func openInfoPanel(animated: Bool) {
+        selectedInfoTab = availableInfoTabs.first ?? .info
+        if animated {
+            withAnimation(.easeOut(duration: 0.25)) { showInfoPanel = true }
+        } else {
+            showInfoPanel = true
+        }
+    }
+
+    private func restoreFocus() {
+        if isHUDVisible {
+            if showInfoPanel, !availableInfoTabs.isEmpty {
+                let tabs = availableInfoTabs
+                hudFocus = .infoTab(tabs.contains(selectedInfoTab) ? selectedInfoTab : tabs[0])
+            } else {
+                hudFocus = .timeline
+            }
+        } else {
+            hudFocus = activeChapter != nil ? .skipChapter : .surface
+        }
+    }
+
+    private func showHUDTemporarily() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            isHUDVisible = true
+        }
+        scheduleHUDAutoHide()
+    }
+
+    private func scheduleHUDAutoHide() {
+        hudHideTask?.cancel()
+        guard playerState == .playing, !showInfoPanel else { return }
+        hudHideTask = Task {
+            try? await Task.sleep(for: .seconds(4.5))
+            if Task.isCancelled { return }
+            if playerState == .playing && !showInfoPanel {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    isHUDVisible = false
+                }
+            }
+        }
+    }
+
+    // MARK: - Playback Lifecycle
+
+    private func startInitialPlayback() async {
+        do {
+            let shared = try AetherEngineHolder.shared.engine()
+            engine = shared
+        } catch {
+            initError = error.localizedDescription
+            return
+        }
+
+        activeItemID = request.itemID
+        activeTitle = request.title
+        selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
+        upNextDismissed = false
+        stoppedByAdmin = false
+
+        let parsedSubIndex = request.subtitleID.flatMap(Int.init)
+        await loadItem(
+            itemID: request.itemID,
+            startPositionMS: request.startPositionMs,
+            preferredAudioStreamIndex: request.audioStreamIndex,
+            preferredSubtitleIndex: parsedSubIndex,
+            maxBitrate: selectedMaxBitrate
+        )
+    }
+
+    private func loadItem(
+        itemID: String,
+        startPositionMS: Int64?,
+        preferredAudioStreamIndex: Int?,
+        preferredSubtitleIndex: Int?,
+        maxBitrate: Int64?
+    ) async {
+        guard let engine else { return }
+        progressSyncTask?.cancel()
+        seekTask?.cancel()
+        pendingSeekTarget = nil
+
+        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
+
+        let caps = await AppleTVCapabilities.probeForAether(
+            maxBitrate: maxBitrate,
+            startPositionMS: maxBitrate != nil ? startPositionMS : nil,
+            forceTranscode: maxBitrate != nil ? true : nil
+        )
+
+        do {
+            let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: caps)
+            guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
+                playerState = .error("Invalid stream URL")
+                return
+            }
+
+            plan = negotiated
+            let resumeSec: Double? = {
+                if let explicit = startPositionMS, explicit > 1000 {
+                    return Double(explicit) / 1000.0
+                }
+                if negotiated.resumePositionMS > 1000 {
+                    return Double(negotiated.resumePositionMS) / 1000.0
+                }
+                return nil
+            }()
+
+            // Register sidecar subtitles from Lune so they appear alongside embedded MKV tracks.
+            var externalSubs: [ExternalSubtitleTrack] = []
+            for sub in negotiated.subtitles where sub.source == "sidecar" {
+                if let subURL = await session.client.resolveURL(sub.url) {
+                    externalSubs.append(
+                        ExternalSubtitleTrack(
+                            url: subURL,
+                            name: sub.label.isEmpty ? DetailFormatting.languageDisplayName(sub.language) : sub.label,
+                            language: sub.language,
+                            isForced: sub.forced == true,
+                            isDefault: false
+                        )
+                    )
+                }
+            }
+
+            var options = LoadOptions()
+            options.externalSubtitles = externalSubs
+            if let audioLang = session.currentUser?.preferences.audioLanguage, !audioLang.isEmpty {
+                options.preferredAudioLanguages = [audioLang]
+            }
+            if session.currentUser?.preferences.subtitlesEnabled == true,
+               let subLang = session.currentUser?.preferences.subtitleLanguage, !subLang.isEmpty {
+                options.preferredSubtitleLanguages = [subLang]
+            }
+
+            let explicitAudioStream: Int32? = preferredAudioStreamIndex.map(Int32.init)
+            try await engine.load(
+                url: streamURL,
+                startPosition: negotiated.mode == "direct" ? resumeSec : nil,
+                options: options,
+                audioSourceStreamIndex: explicitAudioStream
+            )
+
+            // Apply explicit pre-play subtitle pick if provided
+            if let preferredSubtitleIndex,
+               let chosen = negotiated.subtitles.first(where: { $0.index == preferredSubtitleIndex }),
+               let streamIdx = chosen.streamIndex {
+                engine.selectSubtitleTrack(index: streamIdx)
+            }
+
+            startPeriodicProgressSync()
+            prefetchNextEpisode(itemID: itemID)
+            showHUDTemporarily()
+        } catch is CancellationError {
+            return
+        } catch {
+            playerState = .error(error.localizedDescription)
+        }
+
+        if let loaded = await detailFetch {
+            itemDetail = loaded
+            if activeTitle == nil {
+                activeTitle = loaded.title
+            }
+        }
+    }
+
+    private func seek(to seconds: Double) async {
+        guard let engine else { return }
+        await engine.seek(to: seconds)
+        await syncProgressNow()
+    }
+
+    private func playNextEpisode(_ next: MediaItemSummaryDTO) async {
+        upNextDismissed = false
+        upNextCountdown = 10
+        activeItemID = next.id
+        activeTitle = next.title
+        itemDetail = nil
+        nextEpisode = nil
+
+        if let oldSession = plan?.sessionID {
+            let client = session.client
+            Task.detached { try? await client.stopPlaybackSession(sessionID: oldSession) }
+        }
+        engine?.stop(resetDisplayCriteria: false)
+
+        await loadItem(
+            itemID: next.id,
+            startPositionMS: 0,
+            preferredAudioStreamIndex: nil,
+            preferredSubtitleIndex: nil,
+            maxBitrate: selectedMaxBitrate
+        )
+    }
+
+    private func teardownAndStop(resetDisplayCriteria: Bool) {
+        hudHideTask?.cancel()
+        progressSyncTask?.cancel()
+
+        let sessionIDToStop = plan?.sessionID
+        let itemIDToSync = activeItemID
+        let finalPositionMS = Int64(max(0, currentTime) * 1000.0)
+        let isCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        let client = session.client
+
+        engine?.stop(resetDisplayCriteria: resetDisplayCriteria)
+        plan = nil
+
+        Task.detached {
+            if finalPositionMS > 0 {
+                _ = try? await client.updateProgress(
+                    itemID: itemIDToSync,
+                    positionMS: finalPositionMS,
+                    completed: isCompleted ? true : nil,
+                    sessionID: sessionIDToStop
+                )
+            }
+            if let sessionIDToStop {
+                try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
+            }
+        }
+    }
+
+    private func startPeriodicProgressSync() {
+        progressSyncTask?.cancel()
+        progressSyncTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                if Task.isCancelled { return }
+                await syncProgressNow()
+            }
+        }
+    }
+
+    private func syncProgressNow(forceCompleted: Bool = false) async {
+        guard let sessionID = plan?.sessionID else { return }
+        let posMS = Int64(max(0, currentTime) * 1000.0)
+        if !forceCompleted && abs(posMS - lastSyncedPositionMS) < 1000 {
+            return
+        }
+        lastSyncedPositionMS = posMS
+        do {
+            let progress = try await session.client.updateProgress(
+                itemID: activeItemID,
+                positionMS: posMS,
+                completed: forceCompleted ? true : nil,
+                sessionID: sessionID
+            )
+            if progress.sessionStopped == true {
+                engine?.stop(resetDisplayCriteria: true)
+                stoppedByAdmin = true
+            }
+        } catch {
+            // Keep active playback uninterrupted on transient sync errors.
+        }
+    }
+
+    private func prefetchNextEpisode(itemID: String) {
+        Task {
+            if let next = try? await session.client.nextEpisode(itemID: itemID), activeItemID == itemID {
+                nextEpisode = next
+            }
+        }
+    }
+
+    private func formatBadgeLabel(_ format: VideoFormat) -> String {
+        switch format {
+        case .sdr: return "SDR"
+        case .hdr10: return "HDR10"
+        case .hdr10Plus: return "HDR10+"
+        case .hlg: return "HLG"
+        case .dolbyVision: return "Dolby Vision"
+        }
+    }
+}
+
+// MARK: - Non-Blinking UIKit Menu Button (tvOS 26 / AetherEngine#29)
+
+private struct AetherMenuItem: Equatable {
+    let id: String
+    let title: String
+    let isSelected: Bool
+    let action: @MainActor () -> Void
+
+    static func == (lhs: AetherMenuItem, rhs: AetherMenuItem) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.isSelected == rhs.isSelected
+    }
+}
+
+private struct AetherTrackMenuButton: UIViewRepresentable {
+    let title: String
+    let systemImage: String
+    let items: [AetherMenuItem]
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.image = UIImage(systemName: systemImage)
+        config.cornerStyle = .capsule
+        config.baseBackgroundColor = UIColor.white.withAlphaComponent(0.14)
+        config.baseForegroundColor = UIColor(LuneColor.ink)
+
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityLabel = title
+        context.coordinator.currentItems = items
+        button.menu = buildMenu(from: items)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        guard context.coordinator.currentItems != items else { return }
+        context.coordinator.currentItems = items
+        button.menu = buildMenu(from: items)
+    }
+
+    private func buildMenu(from items: [AetherMenuItem]) -> UIMenu {
+        let actions = items.map { item in
+            UIAction(title: item.title, state: item.isSelected ? .on : .off) { _ in
+                Task { @MainActor in
+                    item.action()
+                }
+            }
+        }
+        return UIMenu(title: title, children: actions)
+    }
+
+    final class Coordinator {
+        var currentItems: [AetherMenuItem] = []
+    }
+}
+
+// MARK: - Player Format Pill
+
+/// Borderless Liquid Glass capsule for the transport bar's content badges. Unlike
+/// `LuneGlassPill` it draws no hairline stroke, so it reads as pure glass over video.
+private struct PlayerFormatPill: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 17, weight: .semibold))
+            .tracking(0.3)
+            .luneTabular()
+            .foregroundStyle(LuneColor.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .glassEffect(.regular, in: Capsule())
+    }
+}
