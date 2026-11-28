@@ -2,6 +2,33 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
+/// Languages offered for the synced `audio_language` / `subtitle_language` preferences
+/// (same list as lune-web's Preferences).
+private enum PreferenceLanguage {
+    static let codes = ["ja", "en", "es", "fr", "de", "ko", "zh", "pt", "it"]
+
+    static func name(_ code: String) -> String {
+        switch code.lowercased() {
+        case "ja": return "Japanese (日本語)"
+        case "en": return "English"
+        default:
+            return Locale(identifier: "en").localizedString(forLanguageCode: code)?.capitalized ?? code.uppercased()
+        }
+    }
+
+    /// Unset audio plays the track the file marks as default.
+    static func audioLabel(_ code: String?) -> String {
+        guard let code, !code.isEmpty else { return "File's Default Track" }
+        return name(code)
+    }
+
+    /// The server treats an unset subtitle language as English.
+    static func subtitleLabel(_ code: String?) -> String {
+        guard let code, !code.isEmpty else { return name("en") }
+        return name(code)
+    }
+}
+
 /// The three synced auto-skip preferences (`auto_skip_intro` / `_recap` / `_credits`).
 private enum AutoSkipSetting: String, CaseIterable, Identifiable {
     case intro
@@ -44,6 +71,8 @@ struct SettingsView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
+    @State private var showAudioLanguageDialog = false
+    @State private var showSubtitleLanguageDialog = false
     @State private var autoSkipDialog: AutoSkipSetting?
     @State private var showSubtitleSizeDialog = false
     @State private var showSubtitleColorDialog = false
@@ -216,6 +245,62 @@ struct SettingsView: View {
                 }
 
                 Button {
+                    showAudioLanguageDialog = true
+                } label: {
+                    HStack {
+                        Text("Audio Language")
+                        Spacer()
+                        Text(PreferenceLanguage.audioLabel(prefs.audioLanguage))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Audio Language",
+                    isPresented: $showAudioLanguageDialog,
+                    titleVisibility: .visible
+                ) {
+                    Button(PreferenceLanguage.audioLabel(nil)) {
+                        prefs.audioLanguage = nil
+                        savePreferences()
+                    }
+                    ForEach(PreferenceLanguage.codes, id: \.self) { code in
+                        Button(PreferenceLanguage.name(code)) {
+                            prefs.audioLanguage = code
+                            savePreferences()
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Plays this language when a file has it, otherwise the file's default track. Anime set to Subbed or Dubbed follows that choice instead.")
+                }
+
+                Button {
+                    showSubtitleLanguageDialog = true
+                } label: {
+                    HStack {
+                        Text("Subtitle Language")
+                        Spacer()
+                        Text(PreferenceLanguage.subtitleLabel(prefs.subtitleLanguage))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Subtitle Language",
+                    isPresented: $showSubtitleLanguageDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(PreferenceLanguage.codes, id: \.self) { code in
+                        Button(PreferenceLanguage.name(code)) {
+                            prefs.subtitleLanguage = code
+                            savePreferences()
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your language: subtitles in it turn on whenever the audio is in another language.")
+                }
+
+                Button {
                     showAnimePresetDialog = true
                 } label: {
                     HStack {
@@ -235,7 +320,7 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Only for anime libraries. Movies, TV and everything else follow Always Show Subtitles.")
+                    Text("Only for anime libraries. Automatic plays Japanese with subtitles when the file has subtitles, otherwise the file's default track.")
                 }
 
                 Toggle(
@@ -469,13 +554,9 @@ struct SettingsView: View {
         savePreferences()
     }
 
-    /// Saves the anime-only choice. The old presets stored "ja" as the global audio language,
-    /// which this setting replaces, so that leftover is cleared too.
+    /// Saves the anime-only choice.
     private func setAnimeAudio(_ mode: AnimeAudioMode) {
         prefs.animeAudio = mode
-        if prefs.audioLanguage?.lowercased() == "ja" {
-            prefs.audioLanguage = nil
-        }
         savePreferences()
     }
 
