@@ -827,7 +827,9 @@ struct AetherPlayerView: View {
                                 Task {
                                     await loadItem(
                                         itemID: activeItemID,
-                                        startPositionMS: Int64(max(0, currentTime) * 1000.0),
+                                        startPositionMS: currentTime > 1
+                                            ? Int64(currentTime * 1000.0)
+                                            : request.startPositionMs,
                                         preferredAudioStreamIndex: request.audioStreamIndex,
                                         preferredSubtitleIndex: request.subtitleID.flatMap(Int.init),
                                         maxBitrate: selectedMaxBitrate
@@ -1262,7 +1264,7 @@ struct AetherPlayerView: View {
 
         let caps = await AppleTVCapabilities.probeForAether(
             maxBitrate: maxBitrate,
-            startPositionMS: maxBitrate != nil ? startPositionMS : nil,
+            startPositionMS: startPositionMS,
             forceTranscode: maxBitrate != nil ? true : nil
         )
 
@@ -1275,8 +1277,10 @@ struct AetherPlayerView: View {
 
             plan = negotiated
             let resumeSec: Double? = {
-                if let explicit = startPositionMS, explicit > 1000 {
-                    return Double(explicit) / 1000.0
+                // An explicit start (Start Over = 0, a chapter, a Home resume) wins over
+                // the server's saved progress; under a second just plays from the top.
+                if let explicit = startPositionMS {
+                    return explicit > 1000 ? Double(explicit) / 1000.0 : nil
                 }
                 if negotiated.resumePositionMS > 1000 {
                     return Double(negotiated.resumePositionMS) / 1000.0
