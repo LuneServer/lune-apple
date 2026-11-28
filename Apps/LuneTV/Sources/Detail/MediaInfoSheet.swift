@@ -178,8 +178,18 @@ public struct MediaInfoSheet: View {
                     ],
                     spacing: 16
                 ) {
-                    metricCell(label: "Video", value: plan.videoCopy ? "Direct Copy" : "Transcode")
-                    metricCell(label: "Audio", value: plan.audioCopy ? "Direct Copy" : "Transcode")
+                    // Same wording as the player's Media Info tab and lune-web's stats overlay:
+                    // Direct Play sends the file untouched; otherwise each stream either keeps its
+                    // original bitstream (remuxed into a new container) or is re-encoded.
+                    let isDirect = plan.mode == "direct"
+                    metricCell(
+                        label: "Video",
+                        value: isDirect ? "Original" : (plan.videoCopy ? "Original (remuxed)" : "Transcoded")
+                    )
+                    metricCell(
+                        label: "Audio",
+                        value: isDirect || plan.audioCopy ? "Original" : "Transcoded"
+                    )
                     metricCell(label: "Hardware Accel", value: plan.hwAccel?.uppercased() ?? "Software")
                 }
 
