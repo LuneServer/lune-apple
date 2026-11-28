@@ -101,6 +101,10 @@ struct AetherSubtitleOverlayView: View {
     ) -> some View {
         let alignmentNum = placement?.alignment ?? 2 // ASS default: bottom-center
         let textAlignment = horizontalTextAlignment(for: alignmentNum)
+        // A `\pos` cue is a typeset sign (an episode title, a shop front), meant to sit on the
+        // picture over the text it translates, not in a caption box: draw it boxless with an
+        // outline. Dialogue keeps the user's style; colour and size still apply to both.
+        let style = placement?.position != nil ? signStyle : style
         // Cap the width without `.frame(maxWidth:)`: that frame grows to whatever width it is
         // offered, so every box measured ~1440 pt wide and `\an1`/`\an3` signs were drawn ~720 pt
         // away from their anchor (a right-aligned title card landed mid-screen).
@@ -140,6 +144,13 @@ struct AetherSubtitleOverlayView: View {
                 }
                 .position(x: videoRect.midX, y: videoRect.midY)
         }
+    }
+
+    private var signStyle: SubtitleStyle {
+        var sign = style
+        sign.background = false
+        sign.outline = true
+        return sign
     }
 
     private func attributedText(_ runs: [SubtitleTextRun]) -> AttributedString {
@@ -366,10 +377,20 @@ enum SubtitleTextGrouper {
 
     private struct Segment {
         var pieces: [Piece]
+        /// The row's calibrated em (normalized width), used to estimate the text's edges.
+        var em: Double = SubtitleTextGrouper.defaultEm
         var y: Double { pieces.map(\.y).reduce(0, +) / Double(max(1, pieces.count)) }
-        var minX: Double { pieces.map(\.x).min() ?? 0 }
-        var maxX: Double { pieces.map(\.x).max() ?? 0 }
-        var midX: Double { (minX + maxX) / 2 }
+        /// Estimated left/right edges of the drawn text: each anchor sits `anchorFraction` of the
+        /// way across its piece, so the first piece extends left of it and the last one right.
+        var leftEdge: Double {
+            guard let first = pieces.first else { return 0.5 }
+            return first.x - SubtitleTextGrouper.anchorFraction(pieces) * first.units * em
+        }
+        var rightEdge: Double {
+            guard let last = pieces.last else { return 0.5 }
+            return last.x + (1 - SubtitleTextGrouper.anchorFraction(pieces)) * last.units * em
+        }
+        var midX: Double { (leftEdge + rightEdge) / 2 }
     }
 
     /// Normalized em used when a row is too short to calibrate (≈ 60px type at 1920 wide).
@@ -445,15 +466,31 @@ enum SubtitleTextGrouper {
             if sign.count == 1, let segment = sign.first, segment.pieces.count == 1, let piece = segment.pieces.first {
                 placement = SubtitleTextPlacement(alignment: piece.alignment, position: piece.position)
             } else {
-                let minX = sign.map(\.minX).min() ?? 0.5
-                let maxX = sign.map(\.maxX).max() ?? 0.5
-                let y = sign.map(\.y).reduce(0, +) / Double(sign.count)
-                let alignment = sign.count == 1 ? centeredHorizontally(sign[0].pieces[0].alignment) : 5
-                placement = SubtitleTextPlacement(alignment: alignment, position: CGPoint(x: (minX + maxX) / 2, y: y))
+                placement = joinedPlacement(sign)
             }
             blocks.append(SubtitleTextBlock(id: ids.min() ?? 0, runs: joined(lines, separator: "\n"), placement: placement))
         }
         return blocks
+    }
+
+    /// Where a sign joined from several events goes. It keeps the side its events are anchored on:
+    /// a left-aligned title starts at its left edge and a right-aligned one ends at its right edge
+    /// (the box is wider than the source glyphs, so anchoring the centre would shift it), and a
+    /// stacked sign keeps its top or bottom line where the script put it. Mixed anchors centre.
+    private static func joinedPlacement(_ sign: [Segment]) -> SubtitleTextPlacement {
+        let alignments = Set(sign.flatMap { $0.pieces.map(\.alignment) })
+        // 0 left, 1 centre, 2 right
+        let column = alignments.isSubset(of: [1, 4, 7]) ? 0 : alignments.isSubset(of: [3, 6, 9]) ? 2 : 1
+        // 0 bottom (\an1-3), 1 middle, 2 top (\an7-9)
+        let band = alignments.isSubset(of: [1, 2, 3]) ? 0 : alignments.isSubset(of: [7, 8, 9]) ? 2 : 1
+
+        let left = sign.map(\.leftEdge).min() ?? 0.5
+        let right = sign.map(\.rightEdge).max() ?? 0.5
+        let x = column == 0 ? left : column == 2 ? right : (left + right) / 2
+        let topY = sign.first?.y ?? 0.5
+        let bottomY = sign.last?.y ?? 0.5
+        let y = band == 0 ? bottomY : band == 2 ? topY : (topY + bottomY) / 2
+        return SubtitleTextPlacement(alignment: 1 + column + 3 * band, position: CGPoint(x: x, y: y))
     }
 
     private static func makePiece(_ cue: SubtitleCue) -> Piece? {
@@ -547,10 +584,10 @@ enum SubtitleTextGrouper {
     /// Splits a row where two neighbours are far apart (two separate signs at the same height).
     private static func splitRow(_ row: [Piece]) -> [Segment] {
         let em = calibratedEm(row)
-        var out: [Segment] = [Segment(pieces: [])]
+        var out: [Segment] = [Segment(pieces: [], em: em)]
         for (i, piece) in row.enumerated() {
             if i > 0, gap(row, i - 1, em: em) > 2.5 * em {
-                out.append(Segment(pieces: []))
+                out.append(Segment(pieces: [], em: em))
             }
             out[out.count - 1].pieces.append(piece)
         }
@@ -632,14 +669,6 @@ enum SubtitleTextGrouper {
         if ("0"..."9").contains(c) { return 0.55 }
         if ("a"..."z").contains(c) { return 0.52 }
         return 0.55
-    }
-
-    private static func centeredHorizontally(_ alignment: Int) -> Int {
-        switch alignment {
-        case 7, 8, 9: return 8
-        case 4, 5, 6: return 5
-        default: return 2
-        }
     }
 
     private static func joined(_ groups: [[SubtitleTextRun]], separator: String) -> [SubtitleTextRun] {
