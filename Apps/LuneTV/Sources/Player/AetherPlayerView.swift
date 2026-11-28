@@ -33,6 +33,9 @@ struct AetherPlayerView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(\.luneArtworkFetcher) private var artworkFetcher
+    @Environment(\.luneArtworkProvider) private var artworkProvider
+    @Environment(\.displayScale) private var displayScale
 
     @State private var engine: AetherEngine?
     @State private var initError: String?
@@ -62,6 +65,14 @@ struct AetherPlayerView: View {
     @State private var showInfoPanel = false
     @State private var selectedInfoTab: PlayerInfoTab = .info
     @State private var pendingSeekTarget: Double?
+    /// Paused scrub preview: the time being previewed while the video holds its current frame.
+    /// Select commits (seek + play), Menu cancels and stays put. `nil` when not scrubbing.
+    @State private var scrubTarget: Double?
+    @State private var isRemotePanning = false
+    @State private var panIsScrubbing = false
+    @State private var lastPanAt: Date = .distantPast
+    @State private var lastArrowPressAt: Date = .distantPast
+    @State private var trickplay = TrickplayPreviewStore()
     @State private var seekTask: Task<Void, Never>?
     @State private var hudHideTask: Task<Void, Never>?
     @State private var progressSyncTask: Task<Void, Never>?
@@ -132,6 +143,24 @@ struct AetherPlayerView: View {
         return inOutro || inFinal30s
     }
 
+    /// Natural content height of each swipe-down panel tab.
+    private func infoTabHeight(_ tab: PlayerInfoTab) -> CGFloat {
+        switch tab {
+        case .info: return 330
+        case .chapters:
+            return resolvedChapters.contains { $0.thumbnailURL?.isEmpty == false }
+                ? PlayerChaptersTabView.thumbnailTabHeight
+                : PlayerChaptersTabView.textTabHeight
+        case .mediaInfo: return 290
+        }
+    }
+
+    /// Every tab uses the tallest available tab's height, so the panel doesn't resize as
+    /// focus moves between Info, Chapters and Media Info.
+    private var infoPanelContentHeight: CGFloat {
+        availableInfoTabs.map(infoTabHeight).max() ?? 0
+    }
+
     private var availableInfoTabs: [PlayerInfoTab] {
         var tabs: [PlayerInfoTab] = []
         if itemDetail != nil { tabs.append(.info) }
@@ -143,8 +172,10 @@ struct AetherPlayerView: View {
     /// Playhead shown in the HUD: the in-flight skip target while a seek is pending,
     /// so rapid left/right presses accumulate and the timecode responds instantly.
     private var displayTime: Double {
-        pendingSeekTarget ?? currentTime
+        scrubTarget ?? pendingSeekTarget ?? currentTime
     }
+
+    private var isScrubbing: Bool { scrubTarget != nil }
 
     /// Content badges for the focused scrubber: resolution, dynamic range and audio format.
     private var formatPills: [String] {
@@ -201,6 +232,14 @@ struct AetherPlayerView: View {
                     .onTapGesture {
                         showHUDTemporarily()
                     }
+
+                // Raw touch-surface pans and arrow clicks, which `.onMoveCommand` can't tell apart.
+                RemoteInputObserver(
+                    onPan: handleRemotePan,
+                    onArrowPress: { _ in lastArrowPressAt = .now }
+                )
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
 
                 AetherSubtitleOverlayView(
                     cues: subtitleCues,
@@ -307,7 +346,11 @@ struct AetherPlayerView: View {
             }
         }
         .onPlayPauseCommand {
-            togglePlayPause()
+            if isScrubbing {
+                commitScrub()
+            } else {
+                togglePlayPause()
+            }
         }
         .onMoveCommand { direction in
             handleRemoteMove(direction)
@@ -321,6 +364,12 @@ struct AetherPlayerView: View {
         .onDisappear {
             teardownAndStop(resetDisplayCriteria: true)
         }
+        .onChange(of: plan?.trickplay) { _, info in
+            trickplay.configure(info, fetcher: artworkFetcher)
+        }
+        .onChange(of: scrubTarget) { _, target in
+            if let target { trickplay.prepare(aroundSeconds: target) }
+        }
         .onChange(of: playerState) { _, newState in
             if newState == .ended {
                 Task {
@@ -333,6 +382,7 @@ struct AetherPlayerView: View {
                     }
                 }
             } else if newState == .playing {
+                scrubTarget = nil
                 scheduleHUDAutoHide()
             } else if newState == .paused {
                 hudHideTask?.cancel()
@@ -413,7 +463,7 @@ struct AetherPlayerView: View {
 
                         // AVKit-style content badges (4K, Dolby Vision, Atmos…), shown only
                         // while the scrubber is focused, like the native transport bar.
-                        if hudFocus == .timeline && !formatPills.isEmpty {
+                        if hudFocus == .timeline && !isScrubbing && !formatPills.isEmpty {
                             GlassEffectContainer(spacing: 8) {
                                 HStack(spacing: 8) {
                                     ForEach(formatPills, id: \.self) { label in
@@ -461,9 +511,13 @@ struct AetherPlayerView: View {
                     .frame(width: 60, height: 60)
                 }
                 .padding(.bottom, 18)
+                // The scrub preview floats over this row, like AVKit's thumbnail.
+                .opacity(isScrubbing ? 0 : 1)
+                .animation(.easeOut(duration: 0.15), value: isScrubbing)
 
-                // Focusable scrubber: left/right skip ±10 s (repeatable), select toggles
-                // play/pause, swipe down opens the Info / Chapters / Media Info panel.
+                // Focusable scrubber. Playing: left/right clicks skip ±10 s (repeatable).
+                // Paused: swipes / clicks preview a new position, select commits, Menu cancels.
+                // Select otherwise toggles play/pause; swipe down opens the info panel.
                 timelineBar(isFocused: hudFocus == .timeline)
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
@@ -471,7 +525,11 @@ struct AetherPlayerView: View {
                     .focused($hudFocus, equals: .timeline)
                     .focusEffectDisabled()
                     .onTapGesture {
-                        togglePlayPause()
+                        if isScrubbing {
+                            commitScrub()
+                        } else {
+                            togglePlayPause()
+                        }
                     }
 
                 if showInfoPanel && !availableInfoTabs.isEmpty {
@@ -517,6 +575,15 @@ struct AetherPlayerView: View {
                         }
                     }
 
+                    // While previewing, mark where Menu would return to.
+                    if isScrubbing {
+                        let origin = min(max(currentTime / total, 0), 1)
+                        Capsule()
+                            .fill(LuneColor.ink.opacity(0.75))
+                            .frame(width: 4, height: barHeight + 10)
+                            .offset(x: geo.size.width * origin - 2)
+                    }
+
                     if isFocused {
                         Circle()
                             .fill(LuneColor.ink)
@@ -526,8 +593,25 @@ struct AetherPlayerView: View {
                     }
                 }
                 .frame(height: geo.size.height)
+                .overlay(alignment: .bottomLeading) {
+                    if let scrubTarget {
+                        let previewWidth = TrickplayScrubPreview.thumbWidth
+                        let x = min(max(geo.size.width * progress - previewWidth / 2, 0), max(0, geo.size.width - previewWidth))
+                        TrickplayScrubPreview(
+                            tile: trickplay.tile(atSeconds: scrubTarget),
+                            hasTrickplay: trickplay.info != nil,
+                            aspectRatio: trickplay.aspectRatio,
+                            targetTime: scrubTarget,
+                            currentTime: currentTime
+                        )
+                        .frame(width: previewWidth)
+                        .offset(x: x, y: -(geo.size.height + 18))
+                        .transition(.opacity)
+                    }
+                }
             }
             .frame(height: 22)
+            .animation(.easeOut(duration: 0.15), value: isScrubbing)
             .animation(.easeOut(duration: 0.15), value: isFocused)
 
             HStack(spacing: 12) {
@@ -587,13 +671,13 @@ struct AetherPlayerView: View {
                 case .info:
                     if let detail = itemDetail {
                         PlayerInfoTabView(item: detail, plan: plan)
-                            .frame(height: 330)
+                            .frame(height: infoTabHeight(.info))
                     }
                 case .chapters:
                     PlayerChaptersTabView(chapters: resolvedChapters) { startMS in
                         Task { await seek(to: Double(startMS) / 1000.0) }
                     }
-                    .frame(height: resolvedChapters.contains { $0.thumbnailURL?.isEmpty == false } ? 236 : 210)
+                    .frame(height: infoTabHeight(.chapters))
                 case .mediaInfo:
                     if let detail = itemDetail {
                         PlayerMediaInfoTabView(
@@ -605,10 +689,11 @@ struct AetherPlayerView: View {
                             },
                             burnSubtitleStreamIndex: nil
                         )
-                        .frame(height: 290)
+                        .frame(height: infoTabHeight(.mediaInfo))
                     }
                 }
             }
+            .frame(height: infoPanelContentHeight, alignment: .top)
             // The shared tab views carry AVKit's 48pt inset; align them with the scrubber.
             .padding(.horizontal, -48)
         }
@@ -855,7 +940,33 @@ struct AetherPlayerView: View {
         showHUDTemporarily()
     }
 
+    /// `.onMoveCommand` fires for clicks on the clickpad ring and for swipes alike. Only a move
+    /// that follows an arrow press is a click; the rest come from the touch surface, which
+    /// `handleRemotePan` already handles, so they must not also skip.
+    /// A recent arrow press always wins; with no press and no touch activity (an observer that
+    /// isn't installed) the move is treated as a click too, so skips are never dropped.
+    private var moveIsClick: Bool {
+        if Date.now.timeIntervalSince(lastArrowPressAt) < 0.35 { return true }
+        return !(isRemotePanning || Date.now.timeIntervalSince(lastPanAt) < 0.25)
+    }
+
     private func handleRemoteMove(_ direction: MoveCommandDirection) {
+        let horizontal = direction == .left || direction == .right
+        if horizontal && !moveIsClick {
+            // A swipe: never jumps playback. It reveals the HUD; paused scrubbing is driven by the pan.
+            if !isHUDVisible { showHUDTemporarily() } else { scheduleHUDAutoHide() }
+            return
+        }
+
+        // Paused (or already previewing): clicks step the preview instead of seeking.
+        if horizontal && (isScrubbing || (playerState != .playing && hudFocus == .timeline)) {
+            nudgeScrub(by: direction == .left ? -10 : 10)
+            return
+        }
+        if isScrubbing && direction == .down {
+            return
+        }
+
         if !isHUDVisible {
             switch direction {
             case .left:
@@ -907,7 +1018,77 @@ struct AetherPlayerView: View {
         }
     }
 
+    // MARK: - Paused Scrub Preview
+
+    /// Touch-surface pans. Paused with the scrubber focused, a horizontal pan moves the preview
+    /// target; otherwise it only reveals the HUD (playing swipes never seek).
+    private func handleRemotePan(_ phase: RemoteInputObserver.PanPhase) {
+        lastPanAt = .now
+        switch phase {
+        case .began(let horizontal):
+            isRemotePanning = true
+            panIsScrubbing = horizontal
+                && engine != nil
+                && playerState != .playing
+                && playerState != .loading
+                && isHUDVisible
+                && !showInfoPanel
+                && hudFocus == .timeline
+                && effectiveDuration > 0
+            if panIsScrubbing, scrubTarget == nil {
+                scrubTarget = currentTime
+            }
+        case .changed(let deltaX, let velocityX):
+            guard panIsScrubbing, let target = scrubTarget else { return }
+            scrubTarget = clampedTime(target + Double(deltaX) * scrubSecondsPerPoint(velocityX: velocityX))
+        case .ended:
+            isRemotePanning = false
+            panIsScrubbing = false
+        }
+    }
+
+    /// Scrub gain. A slow full-width swipe covers ~12 % of the runtime (at least 90 s), so a few
+    /// slow swipes reach any scene in an episode; faster swipes accelerate up to 5× for films.
+    private func scrubSecondsPerPoint(velocityX: CGFloat) -> Double {
+        let fullSwipePoints = 1500.0
+        let base = max(90, effectiveDuration * 0.12) / fullSwipePoints
+        let speed = Double(abs(velocityX))
+        let acceleration = 1 + min(4, pow(speed / 1800, 1.6))
+        return base * acceleration
+    }
+
+    private func nudgeScrub(by delta: Double) {
+        guard effectiveDuration > 0 else { return }
+        scrubTarget = clampedTime((scrubTarget ?? currentTime) + delta)
+        hudFocus = .timeline
+    }
+
+    private func clampedTime(_ seconds: Double) -> Double {
+        let upper = effectiveDuration > 0 ? effectiveDuration : .greatestFiniteMagnitude
+        return min(max(0, seconds), upper)
+    }
+
+    /// Select / Play on a preview: jump there and resume, like AVKit and Infuse.
+    private func commitScrub() {
+        guard let target = scrubTarget else { return }
+        scrubTarget = nil
+        pendingSeekTarget = target
+        seekTask?.cancel()
+        seekTask = Task {
+            await seek(to: target)
+            if pendingSeekTarget == target {
+                pendingSeekTarget = nil
+            }
+            engine?.play()
+        }
+    }
+
     private func handleExitCommand() {
+        if isScrubbing {
+            // Back out of the preview: stay on the paused frame.
+            scrubTarget = nil
+            return
+        }
         if showInfoPanel {
             withAnimation(.easeOut(duration: 0.25)) { showInfoPanel = false }
             scheduleHUDAutoHide()
@@ -1005,6 +1186,7 @@ struct AetherPlayerView: View {
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
+        scrubTarget = nil
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
 
@@ -1084,6 +1266,9 @@ struct AetherPlayerView: View {
 
         if let loaded = await detailFetch {
             itemDetail = loaded
+            let provider = artworkProvider
+            let scale = displayScale
+            Task { await PlayerInfoTabView.warmPoster(for: loaded, provider: provider, displayScale: scale) }
             if activeTitle == nil {
                 activeTitle = loaded.title
             }

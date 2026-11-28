@@ -11,6 +11,7 @@ public struct LunePlayerView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
+    @Environment(\.luneArtworkProvider) private var artworkProvider
 
     @State private var controller: PlaybackController?
     @State private var activeItemID: String
@@ -48,6 +49,7 @@ public struct LunePlayerView: View {
                     itemDetail: itemDetail,
                     selectedMaxBitrate: selectedMaxBitrate,
                     artworkFetcher: artworkFetcher,
+                    artworkProvider: artworkProvider,
                     onSelectMaxBitrate: { bitrate in
                         selectedMaxBitrate = bitrate
                         let posMS = Int64(controller.currentTimeSec * 1000.0)

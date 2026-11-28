@@ -31,6 +31,10 @@ public struct LuneArtworkImage: View {
     public let alignment: Alignment
     public let fallbackMonogram: String?
     public let fallbackMarkSize: CGFloat
+    /// Point size of a fixed-frame caller. Before the first layout pass the view's size is
+    /// unknown, so without this the RAM-cache lookup misses on frame one and the placeholder
+    /// shows (then the art fades in over it) even for artwork that is already decoded.
+    public let knownSize: CGSize?
 
     @Environment(\.luneArtworkProvider) private var provider
     @Environment(\.luneArtworkFetcher) private var fetcher
@@ -43,13 +47,15 @@ public struct LuneArtworkImage: View {
         contentMode: ContentMode = .fill,
         alignment: Alignment = .top,
         fallbackMonogram: String? = nil,
-        fallbackMarkSize: CGFloat = 44
+        fallbackMarkSize: CGFloat = 44,
+        knownSize: CGSize? = nil
     ) {
         self.path = path
         self.contentMode = contentMode
         self.alignment = alignment
         self.fallbackMonogram = fallbackMonogram
         self.fallbackMarkSize = fallbackMarkSize
+        self.knownSize = knownSize
     }
 
     private struct LoadKey: Hashable {
@@ -60,7 +66,7 @@ public struct LuneArtworkImage: View {
     /// Device-pixel size the artwork is drawn at, bucketed to 64 px so tiny layout
     /// differences don't trigger reloads.
     private var pixelSize: CGSize {
-        Self.pixelSize(forPointSize: pointSize, displayScale: displayScale)
+        Self.pixelSize(forPointSize: pointSize == .zero ? (knownSize ?? .zero) : pointSize, displayScale: displayScale)
     }
 
     /// The decode size (and so the cache key) `LuneArtworkImage` uses for a view laid out at

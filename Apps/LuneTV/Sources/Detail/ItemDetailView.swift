@@ -417,7 +417,8 @@ public struct ItemDetailView: View {
                 .padding(.horizontal, 80)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 24) {
+                // Same gap as the Home / Search shelves, so a focused (lifted) card keeps clear space.
+                LazyHStack(spacing: 36) {
                     ForEach(item.chapters) { chapter in
                         let chapterTitle = chapter.title?.isEmpty == false
                             ? chapter.title!

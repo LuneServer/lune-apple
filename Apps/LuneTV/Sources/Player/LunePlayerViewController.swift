@@ -14,6 +14,9 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
     public let itemDetail: MediaItemDetailDTO?
     public let selectedMaxBitrate: Int64?
     public let artworkFetcher: ArtworkFetcher
+    /// Decoded-image RAM cache. `UIHostingController`s don't inherit the SwiftUI environment,
+    /// so without passing it on the info tabs re-decode (and fade in) on every open.
+    public let artworkProvider: (any LuneArtworkProviding)?
     public let onSelectMaxBitrate: @MainActor (Int64?) -> Void
 
     public init(
@@ -21,12 +24,14 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         itemDetail: MediaItemDetailDTO?,
         selectedMaxBitrate: Int64?,
         artworkFetcher: @escaping ArtworkFetcher,
+        artworkProvider: (any LuneArtworkProviding)?,
         onSelectMaxBitrate: @escaping @MainActor (Int64?) -> Void
     ) {
         self.controller = controller
         self.itemDetail = itemDetail
         self.selectedMaxBitrate = selectedMaxBitrate
         self.artworkFetcher = artworkFetcher
+        self.artworkProvider = artworkProvider
         self.onSelectMaxBitrate = onSelectMaxBitrate
     }
 
@@ -333,15 +338,29 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         }
 
         var tabs: [UIViewController] = []
+        let provider = artworkProvider
+        let scale = playerVC.traitCollection.displayScale
+        Task { await PlayerInfoTabView.warmPoster(for: detail, provider: provider, displayScale: scale) }
+        // AVKit resizes the info panel to each tab's `preferredContentSize`; give every tab the
+        // tallest one (Info) and top-align the shorter ones so the panel doesn't jump on left/right.
+        let infoHeight: CGFloat = 340
+        let chaptersHeight = hasChapterThumbnails
+            ? PlayerChaptersTabView.thumbnailTabHeight
+            : PlayerChaptersTabView.textTabHeight
+        let mediaInfoHeight: CGFloat = 300
+        let panelHeight = max(infoHeight, mediaInfoHeight, resolvedChapters.isEmpty ? 0 : chaptersHeight)
 
         let infoVC = UIHostingController(
             rootView: PlayerInfoTabView(item: detail, plan: controller.plan)
+                .frame(height: infoHeight)
+                .frame(maxHeight: .infinity, alignment: .top)
                 .environment(\.luneArtworkFetcher, artworkFetcher)
+                .environment(\.luneArtworkProvider, artworkProvider)
                 .preferredColorScheme(.dark)
         )
         infoVC.title = "Info"
         infoVC.view.backgroundColor = .clear
-        infoVC.preferredContentSize = CGSize(width: 1920, height: 340)
+        infoVC.preferredContentSize = CGSize(width: 1920, height: panelHeight)
         tabs.append(infoVC)
 
         if !resolvedChapters.isEmpty {
@@ -351,12 +370,15 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
                         await controller.seek(toAbsoluteSeconds: Double(startMS) / 1000.0)
                     }
                 }
+                .frame(height: chaptersHeight)
+                .frame(maxHeight: .infinity, alignment: .top)
                 .environment(\.luneArtworkFetcher, artworkFetcher)
+                .environment(\.luneArtworkProvider, artworkProvider)
                 .preferredColorScheme(.dark)
             )
             chaptersVC.title = "Chapters"
             chaptersVC.view.backgroundColor = .clear
-            chaptersVC.preferredContentSize = CGSize(width: 1920, height: hasChapterThumbnails ? 236 : 210)
+            chaptersVC.preferredContentSize = CGSize(width: 1920, height: panelHeight)
             tabs.append(chaptersVC)
         }
 
@@ -368,11 +390,13 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
                 selectedSubtitleIndex: controller.selectedSubtitleIndex,
                 burnSubtitleStreamIndex: controller.burnSubtitleStreamIndex
             )
+            .frame(height: mediaInfoHeight)
+            .frame(maxHeight: .infinity, alignment: .top)
             .preferredColorScheme(.dark)
         )
         mediaInfoVC.title = "Media Info"
         mediaInfoVC.view.backgroundColor = .clear
-        mediaInfoVC.preferredContentSize = CGSize(width: 1920, height: 300)
+        mediaInfoVC.preferredContentSize = CGSize(width: 1920, height: panelHeight)
         tabs.append(mediaInfoVC)
 
         playerVC.customInfoViewControllers = tabs
@@ -480,14 +504,34 @@ struct PlayerInfoTabView: View {
     let item: MediaItemDetailDTO
     let plan: PlaybackPlan?
 
+    static let posterSize = CGSize(width: 180, height: 270)
+
+    static func posterPath(for item: MediaItemDetailDTO) -> String? {
+        item.posterURL ?? item.backdropURL
+    }
+
+    /// Decodes the poster into the RAM cache at exactly the size this tab draws it, so opening
+    /// the panel shows it on the first frame instead of fading in over the dark placeholder.
+    static func warmPoster(
+        for item: MediaItemDetailDTO,
+        provider: (any LuneArtworkProviding)?,
+        displayScale: CGFloat
+    ) async {
+        guard let provider, let path = posterPath(for: item), !path.isEmpty else { return }
+        let pixelSize = LuneArtworkImage.pixelSize(forPointSize: posterSize, displayScale: displayScale)
+        guard provider.cachedArtwork(for: path, pixelSize: pixelSize, fill: true) == nil else { return }
+        _ = await provider.artwork(for: path, pixelSize: pixelSize, fill: true)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 36) {
             LuneArtworkImage(
-                path: item.posterURL ?? item.backdropURL,
+                path: Self.posterPath(for: item),
                 contentMode: .fill,
-                fallbackMarkSize: 40
+                fallbackMarkSize: 40,
+                knownSize: Self.posterSize
             )
-            .frame(width: 180, height: 270)
+            .frame(width: Self.posterSize.width, height: Self.posterSize.height)
             .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous)
@@ -549,9 +593,18 @@ struct PlayerChaptersTabView: View {
     let chapters: [ChapterInfo]
     let onSelectChapter: (Int64) -> Void
 
+    /// 16:9 still card. Lune's chapter stills are 480 px wide, so on a 4K (@2x) display this
+    /// is upscaled ~1.6×; raise the server's still width if they look soft.
+    static let thumbnailCardSize = CGSize(width: 384, height: 216)
+    /// Tab height for still cards: card + 24 pt vertical padding each side + focus-lift headroom.
+    static let thumbnailTabHeight: CGFloat = 286
+    /// Tab height for the text-only cards used when no chapter has a still.
+    static let textTabHeight: CGFloat = 210
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 22) {
+            // Same gap as the Home / Search shelves, so a focused (lifted) card keeps clear space.
+            LazyHStack(spacing: 36) {
                 ForEach(chapters) { chapter in
                     let chapterTitle = chapter.title?.isEmpty == false
                         ? chapter.title!
@@ -566,9 +619,9 @@ struct PlayerChaptersTabView: View {
                                     path: thumbnailURL,
                                     contentMode: .fill,
                                     alignment: .center,
-                                    fallbackMarkSize: 34
+                                    fallbackMarkSize: 40
                                 )
-                                .frame(width: 296, height: 166)
+                                .frame(width: Self.thumbnailCardSize.width, height: Self.thumbnailCardSize.height)
 
                                 LinearGradient(
                                     stops: [
@@ -608,7 +661,7 @@ struct PlayerChaptersTabView: View {
                                 .padding(.bottom, 14)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .frame(width: 296, height: 166)
+                            .frame(width: Self.thumbnailCardSize.width, height: Self.thumbnailCardSize.height)
                             .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous)

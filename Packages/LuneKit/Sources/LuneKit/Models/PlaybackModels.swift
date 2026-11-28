@@ -166,6 +166,8 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
     public let selectedSubtitleIndex: Int?
     public let burnSubtitleStreamIndex: Int?
     public let chapters: [ChapterInfo]
+    /// Scrubbing-preview sprite sheets, present once the server's maintenance job built them.
+    public let trickplay: TrickplayInfo?
     public let transcodeEnabled: Bool
     public let resumePositionMS: Int64
     public let durationMS: Int64
@@ -188,6 +190,7 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
         selectedSubtitleIndex = try c.decodeIfPresent(Int.self, forKey: .selectedSubtitleIndex)
         burnSubtitleStreamIndex = try c.decodeIfPresent(Int.self, forKey: .burnSubtitleStreamIndex)
         chapters = try c.decodeIfPresent([ChapterInfo].self, forKey: .chapters) ?? []
+        trickplay = try c.decodeIfPresent(TrickplayInfo.self, forKey: .trickplay)
         transcodeEnabled = try c.decodeIfPresent(Bool.self, forKey: .transcodeEnabled) ?? false
         resumePositionMS = try c.decodeIfPresent(Int64.self, forKey: .resumePositionMS) ?? 0
         durationMS = try c.decodeIfPresent(Int64.self, forKey: .durationMS) ?? 0
@@ -206,7 +209,7 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case mode, reason, subtitles, chapters
+        case mode, reason, subtitles, chapters, trickplay
         case sessionID = "session_id"
         case itemID = "item_id"
         case videoCopy = "video_copy"
@@ -222,6 +225,85 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
         case resumePositionMS = "resume_position_ms"
         case durationMS = "duration_ms"
         case expiresAt = "expires_at"
+    }
+}
+
+/// Mirrors `metadata.TrickplayInfo` in `lune`: a grid of `columns` × `rows` thumbnails per
+/// sheet, `thumb_count` in total, one every `interval_ms` (or at `timestamps_ms` when the
+/// sheets were built from keyframes only). Sheet URLs are server-relative and need Bearer auth.
+public struct TrickplayInfo: Codable, Sendable, Hashable {
+    public let format: String
+    public let timestampsMS: [Int64]?
+    public let intervalMS: Int64
+    public let thumbWidth: Int
+    public let thumbHeight: Int
+    public let columns: Int
+    public let rows: Int
+    public let thumbCount: Int
+    public let sheetURLs: [String]
+
+    public init(
+        format: String,
+        timestampsMS: [Int64]?,
+        intervalMS: Int64,
+        thumbWidth: Int,
+        thumbHeight: Int,
+        columns: Int,
+        rows: Int,
+        thumbCount: Int,
+        sheetURLs: [String]
+    ) {
+        self.format = format
+        self.timestampsMS = timestampsMS
+        self.intervalMS = intervalMS
+        self.thumbWidth = thumbWidth
+        self.thumbHeight = thumbHeight
+        self.columns = columns
+        self.rows = rows
+        self.thumbCount = thumbCount
+        self.sheetURLs = sheetURLs
+    }
+
+    /// Index of the thumbnail covering `ms`, like lune-web's `trickplayTileIndex`.
+    public func tileIndex(atMS ms: Int64) -> Int {
+        guard thumbCount > 0 else { return 0 }
+        if let stamps = timestampsMS, stamps.count == thumbCount {
+            var lo = 0
+            var hi = stamps.count - 1
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2
+                if stamps[mid] <= ms { lo = mid } else { hi = mid - 1 }
+            }
+            return lo
+        }
+        guard intervalMS > 0 else { return 0 }
+        return min(thumbCount - 1, max(0, Int(ms / intervalMS)))
+    }
+
+    /// Sheet index and pixel rect of tile `index` inside that sheet.
+    public func tileLocation(_ index: Int) -> (sheet: Int, rect: CGRect)? {
+        let perSheet = columns * rows
+        guard perSheet > 0, index >= 0, index < thumbCount else { return nil }
+        let sheet = index / perSheet
+        guard sheet < sheetURLs.count else { return nil }
+        let cell = index % perSheet
+        let rect = CGRect(
+            x: (cell % columns) * thumbWidth,
+            y: (cell / columns) * thumbHeight,
+            width: thumbWidth,
+            height: thumbHeight
+        )
+        return (sheet, rect)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case format, columns, rows
+        case timestampsMS = "timestamps_ms"
+        case intervalMS = "interval_ms"
+        case thumbWidth = "thumb_width"
+        case thumbHeight = "thumb_height"
+        case thumbCount = "thumb_count"
+        case sheetURLs = "sheet_urls"
     }
 }
 
