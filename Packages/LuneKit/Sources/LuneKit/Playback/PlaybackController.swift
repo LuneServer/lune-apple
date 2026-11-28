@@ -33,7 +33,8 @@ public final class PlaybackController {
     public private(set) var selectedSubtitleIndex: Int?
     public private(set) var burnSubtitleStreamIndex: Int?
     public private(set) var nextEpisode: MediaItemSummaryDTO?
-    public private(set) var shouldShowUpNext: Bool = false
+    /// The closing credits are playing (`UpNextTiming`), so the Up Next screen can take over.
+    public private(set) var isInClosingCredits: Bool = false
     public private(set) var presentationSize: CGSize?
     public var subtitleSyncOffsetSec: TimeInterval = 0
 
@@ -77,7 +78,7 @@ public final class PlaybackController {
         self.didFallbackToTranscode = forceTranscode
         self.status = .loading
         self.nextEpisode = nil
-        self.shouldShowUpNext = false
+        self.isInClosingCredits = false
         self.presentationSize = nil
 
         let requestedStartMS: Int64? = forceTranscode ? 0 : startPositionMS
@@ -532,13 +533,13 @@ public final class PlaybackController {
 
         refreshSkipState()
 
-        if nextEpisode != nil {
-            let inOutro = skipState.endsPlayback
-            let inFinal30s = durationSec > 60 && (durationSec - absoluteSeconds) <= 30
-            shouldShowUpNext = inOutro || inFinal30s
-        } else {
-            shouldShowUpNext = false
-        }
+        let inCredits = nextEpisode != nil && UpNextTiming.phase(
+            positionMS: Int64(absoluteSeconds * 1000.0),
+            durationMS: Int64(durationSec * 1000.0),
+            segments: plan?.segments ?? [],
+            hasEnded: false
+        ) == .credits
+        if inCredits != isInClosingCredits { isInClosingCredits = inCredits }
     }
 
     private func isTimeWithinSeekableRange(_ localSec: TimeInterval) -> Bool {

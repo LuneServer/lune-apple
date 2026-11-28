@@ -23,12 +23,16 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
     /// The synced subtitle look, drawn by the overlay and offered in the Subtitles menu.
     public let subtitleStyle: SubtitleStyle
     public let onSelectSubtitleStyle: @MainActor (SubtitleStyle) -> Void
+    /// The Up Next screen has shrunk the player into its corner card: no transport bar,
+    /// skip pill or subtitles while it shows.
+    public let isUpNextShowing: Bool
 
     public init(
         controller: PlaybackController,
         itemDetail: MediaItemDetailDTO?,
         selectedMaxBitrate: Int64?,
         subtitleStyle: SubtitleStyle,
+        isUpNextShowing: Bool = false,
         artworkFetcher: @escaping ArtworkFetcher,
         artworkProvider: (any LuneArtworkProviding)?,
         onSelectMaxBitrate: @escaping @MainActor (Int64?) -> Void,
@@ -39,6 +43,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         self.itemDetail = itemDetail
         self.selectedMaxBitrate = selectedMaxBitrate
         self.subtitleStyle = subtitleStyle
+        self.isUpNextShowing = isUpNextShowing
         self.onSelectSubtitleStyle = onSelectSubtitleStyle
         self.artworkFetcher = artworkFetcher
         self.artworkProvider = artworkProvider
@@ -53,7 +58,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> AVPlayerViewController {
         let playerVC = AVPlayerViewController()
         playerVC.player = controller.player
-        playerVC.showsPlaybackControls = true
+        playerVC.showsPlaybackControls = !isUpNextShowing
         playerVC.requiresLinearPlayback = false
         playerVC.skippingBehavior = .default
         playerVC.delegate = context.coordinator
@@ -72,6 +77,9 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         }
         if uiViewController.requiresLinearPlayback {
             uiViewController.requiresLinearPlayback = false
+        }
+        if uiViewController.showsPlaybackControls == isUpNextShowing {
+            uiViewController.showsPlaybackControls = !isUpNextShowing
         }
         attachSubtitleOverlay(to: uiViewController, coordinator: context.coordinator)
         updatePlayerVC(uiViewController, coordinator: context.coordinator)
@@ -103,11 +111,13 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
             }
             if existing.rootView.controller !== controller
                 || existing.rootView.fallbackVideoSize != fallbackVideoSize
-                || existing.rootView.style != subtitleStyle {
+                || existing.rootView.style != subtitleStyle
+                || existing.rootView.isHidden != isUpNextShowing {
                 existing.rootView = PlayerSubtitleOverlayHost(
                     controller: controller,
                     fallbackVideoSize: fallbackVideoSize,
-                    style: subtitleStyle
+                    style: subtitleStyle,
+                    isHidden: isUpNextShowing
                 )
             }
             return
@@ -117,7 +127,8 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
             rootView: PlayerSubtitleOverlayHost(
                 controller: controller,
                 fallbackVideoSize: fallbackVideoSize,
-                style: subtitleStyle
+                style: subtitleStyle,
+                isHidden: isUpNextShowing
             )
         )
         hosting.view.backgroundColor = .clear
@@ -185,12 +196,11 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
 
     /// Skip Intro / Recap / Credits pill. While an auto-skip countdown runs it reads
     /// "Skipping Intro in 3" (select skips now) next to a "Watch" action that cancels it.
-    /// Credits that run to the end are left to the Up Next card while it is showing.
+    /// The Up Next screen replaces it while it is showing.
     @MainActor
     private func updateContextualActions(on playerVC: AVPlayerViewController, coordinator: Coordinator) {
         let state = controller.skipState
-        let hiddenForUpNext = state.endsPlayback && controller.shouldShowUpNext
-        let segment = hiddenForUpNext ? nil : state.segment
+        let segment = isUpNextShowing ? nil : state.segment
         let key = segment.map { "\($0.id)-\(state.countdownRemaining.map(String.init) ?? "button")" }
         guard coordinator.lastSkipChapterKey != key else { return }
         coordinator.lastSkipChapterKey = key
@@ -529,13 +539,16 @@ struct PlayerSubtitleOverlayHost: View {
     let controller: PlaybackController
     let fallbackVideoSize: CGSize?
     let style: SubtitleStyle
+    var isHidden = false
 
     var body: some View {
-        SubtitleOverlayView(
-            cues: controller.activeSubtitleCues,
-            videoSize: controller.presentationSize ?? fallbackVideoSize,
-            style: style
-        )
+        if !isHidden {
+            SubtitleOverlayView(
+                cues: controller.activeSubtitleCues,
+                videoSize: controller.presentationSize ?? fallbackVideoSize,
+                style: style
+            )
+        }
     }
 }
 

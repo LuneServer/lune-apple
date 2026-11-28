@@ -85,7 +85,10 @@ struct AetherPlayerView: View {
     @State private var lastSyncedPositionMS: Int64 = -1
     @State private var nextEpisode: MediaItemSummaryDTO?
     @State private var upNextDismissed = false
-    @State private var upNextCountdown: Int = 10
+    /// Seconds left on the Up Next countdown, nil when it isn't running.
+    @State private var upNextCountdown: Int?
+    /// The file played to the end and Up Next is counting down over its last frame.
+    @State private var playbackEnded = false
     @State private var stoppedByAdmin = false
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
@@ -170,10 +173,9 @@ struct AetherPlayerView: View {
         )
     }
 
-    /// The segment the Skip pill offers. Credits that run to the end are left to the Up Next
-    /// card while it is showing.
+    /// The segment the Skip pill offers. The Up Next screen replaces it while it shows.
     private var activeSkipSegment: SkipSegment? {
-        if skipState.endsPlayback && shouldShowUpNext && !upNextDismissed { return nil }
+        if isUpNextVisible { return nil }
         return skipState.segment
     }
 
@@ -182,16 +184,29 @@ struct AetherPlayerView: View {
         return skipState.countdownRemaining.map { segment.countdownLabel($0) } ?? segment.skipLabel
     }
 
-    private var shouldShowUpNext: Bool {
-        guard nextEpisode != nil else { return false }
-        let inOutro = skipState.endsPlayback
-        let inFinal30s = effectiveDuration > 60 && (effectiveDuration - currentTime) <= 30
-        return inOutro || inFinal30s
+    /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
+    /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
+    private var upNextPhase: UpNextPhase? {
+        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        return UpNextTiming.phase(
+            positionMS: Int64(max(0, currentTime) * 1000.0),
+            durationMS: Int64(effectiveDuration * 1000.0),
+            segments: resolvedSegments,
+            hasEnded: playbackEnded
+        )
     }
 
-    /// The Up Next card is on screen.
+    /// The Up Next screen is on screen.
     private var isUpNextVisible: Bool {
-        shouldShowUpNext && !upNextDismissed
+        upNextPhase != nil
+    }
+
+    /// A credits auto-skip countdown (5 s) replaces the slower Up Next one.
+    private var upNextDisplayedCountdown: (seconds: Int?, total: Int) {
+        if skipState.endsPlayback, let remaining = skipState.countdownRemaining {
+            return (remaining, SkipSegmentTracker.countdownSeconds)
+        }
+        return (upNextCountdown, upNextPhase?.countdownSeconds ?? UpNextTiming.creditsCountdownSeconds)
     }
 
     /// Natural content height of each swipe-down panel tab.
@@ -266,7 +281,12 @@ struct AetherPlayerView: View {
             LuneColor.canvas.ignoresSafeArea()
 
             if let engine {
+                if isUpNextVisible, let nextEpisode {
+                    UpNextBackdrop(nextEpisode: nextEpisode)
+                }
+
                 AetherPlayerSurface(engine: engine)
+                    .upNextPicture(isActive: isUpNextVisible, videoSize: videoSize)
                     .ignoresSafeArea()
                     .background(bindEngineObservers(engine))
 
@@ -294,12 +314,14 @@ struct AetherPlayerView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
 
-                AetherSubtitleOverlayView(
-                    cues: subtitleCues,
-                    sourceTime: sourceTime,
-                    videoSize: videoSize,
-                    style: subtitleStyle
-                )
+                if !isUpNextVisible {
+                    AetherSubtitleOverlayView(
+                        cues: subtitleCues,
+                        sourceTime: sourceTime,
+                        videoSize: videoSize,
+                        style: subtitleStyle
+                    )
+                }
 
                 // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
                 // countdown it reads "Skipping Intro in 3"; select skips now, Menu keeps watching.
@@ -336,34 +358,31 @@ struct AetherPlayerView: View {
                         .transition(.opacity)
                 }
 
-                // Up Next countdown card
-                if isUpNextVisible, let nextEpisode {
+                // Up Next: the next episode's details while this one plays on in the corner card.
+                if let phase = upNextPhase, let nextEpisode {
                     UpNextOverlayView(
                         nextEpisode: nextEpisode,
-                        // A credits auto-skip countdown (5 s) replaces the slower Up Next one.
-                        countdownSeconds: skipState.endsPlayback
-                            ? (skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
-                            : (autoplayNextEnabled ? upNextCountdown : nil),
+                        phase: phase,
+                        countdownSeconds: upNextDisplayedCountdown.seconds,
+                        countdownTotal: upNextDisplayedCountdown.total,
                         focus: $upNextFocus,
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode) }
                         },
-                        onCancel: {
-                            upNextDismissed = true
-                            cancelAutoSkip()
+                        onDismiss: {
+                            dismissUpNext(phase)
                         }
                     )
-                    .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {
-                        guard autoplayNextEnabled else { return }
-                        upNextCountdown = 10
-                        while upNextCountdown > 0 && !Task.isCancelled && !upNextDismissed {
+                    .task(id: "\(nextEpisode.id)-\(phase)") {
+                        upNextCountdown = UpNextTiming.startingCountdown(for: phase, current: upNextCountdown)
+                        while let remaining = upNextCountdown, remaining > 0 {
                             try? await Task.sleep(for: .seconds(1))
                             if Task.isCancelled || upNextDismissed { return }
-                            upNextCountdown -= 1
+                            upNextCountdown = remaining - 1
                         }
                         if !Task.isCancelled && !upNextDismissed {
                             // Not awaited here: `playNextEpisode` clears `nextEpisode`, which
-                            // removes this card and cancels its task, and a cancelled task
+                            // removes this screen and cancels its task, and a cancelled task
                             // aborts the next episode's playback request ("cancelled").
                             Task { await playNextEpisode(nextEpisode) }
                         }
@@ -407,7 +426,16 @@ struct AetherPlayerView: View {
         .onChange(of: activeSkipSegment?.id) { _, _ in
             if !isHUDVisible { restoreFocus() }
         }
-        .onChange(of: isUpNextVisible) { _, _ in
+        .onChange(of: isUpNextVisible) { _, isVisible in
+            if isVisible {
+                // The HUD, panel and scrub preview don't show over Up Next (as on lune-web).
+                hudHideTask?.cancel()
+                scrubTarget = nil
+                showInfoPanel = false
+                withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = false }
+            } else {
+                upNextCountdown = nil
+            }
             guard !isHUDVisible else { return }
             restoreFocus()
             // The card (or, once it goes, the remote catcher) only becomes focusable in this
@@ -436,6 +464,8 @@ struct AetherPlayerView: View {
             }
         }
         .onPlayPauseCommand {
+            // Up Next has no transport controls; its buttons take select.
+            if isUpNextVisible { return }
             if isScrubbing {
                 commitScrub()
             } else {
@@ -464,8 +494,9 @@ struct AetherPlayerView: View {
             if newState == .ended {
                 Task {
                     await syncProgressNow(forceCompleted: true)
-                    if let next = nextEpisode, autoplayNextEnabled, !upNextDismissed {
-                        await playNextEpisode(next)
+                    if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+                        // Up Next counts down over the last frame, then plays the next episode.
+                        playbackEnded = true
                     } else {
                         teardownAndStop(resetDisplayCriteria: true)
                         router.dismissPlayback()
@@ -1053,10 +1084,9 @@ struct AetherPlayerView: View {
     }
 
     private func handleRemoteMove(_ direction: MoveCommandDirection) {
-        // On the Up Next card, left/right move between its buttons (the focus engine does
-        // that) rather than skipping; up reveals the HUD.
-        if upNextFocus != nil {
-            if direction == .up { showHUDTemporarily() }
+        // On the Up Next screen, left/right move between its buttons (the focus engine does
+        // that) rather than skipping, and the HUD stays hidden.
+        if isUpNextVisible || upNextFocus != nil {
             return
         }
 
@@ -1193,6 +1223,10 @@ struct AetherPlayerView: View {
     }
 
     private func handleExitCommand() {
+        if let phase = upNextPhase {
+            dismissUpNext(phase)
+            return
+        }
         if isScrubbing {
             // Back out of the preview: stay on the paused frame.
             scrubTarget = nil
@@ -1243,6 +1277,7 @@ struct AetherPlayerView: View {
     }
 
     private func showHUDTemporarily() {
+        guard !isUpNextVisible else { return }
         withAnimation(.easeOut(duration: 0.2)) {
             isHUDVisible = true
         }
@@ -1278,6 +1313,8 @@ struct AetherPlayerView: View {
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
         upNextDismissed = false
+        upNextCountdown = nil
+        playbackEnded = false
         stoppedByAdmin = false
 
         await loadItem(
@@ -1482,9 +1519,22 @@ struct AetherPlayerView: View {
         await syncProgressNow()
     }
 
+    /// Watch credits: the episode goes back full screen and plays on. After the end of the
+    /// file (Cancel) there is nothing left to watch, so the player closes.
+    private func dismissUpNext(_ phase: UpNextPhase) {
+        upNextDismissed = true
+        upNextCountdown = nil
+        cancelAutoSkip()
+        if phase == .ended {
+            teardownAndStop(resetDisplayCriteria: true)
+            router.dismissPlayback()
+        }
+    }
+
     private func playNextEpisode(_ next: MediaItemSummaryDTO) async {
         upNextDismissed = false
-        upNextCountdown = 10
+        upNextCountdown = nil
+        playbackEnded = false
         activeItemID = next.id
         activeTitle = next.title
         itemDetail = nil

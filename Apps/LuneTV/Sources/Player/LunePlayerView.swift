@@ -21,8 +21,11 @@ public struct LunePlayerView: View {
     /// A style picked in the transport bar's Subtitles menu, shown at once while it saves.
     @State private var pickedSubtitleStyle: SubtitleStyle?
     @State private var upNextDismissed = false
-    @State private var upNextCountdown: Int = 10
-    /// Pulled onto the Up Next card's Play Now when it appears, out of the transport bar.
+    /// Seconds left on the Up Next countdown, nil when it isn't running.
+    @State private var upNextCountdown: Int?
+    /// The file played to the end and Up Next is counting down over its last frame.
+    @State private var playbackEnded = false
+    /// Pulled onto Up Next's Play next when it appears, out of the transport bar.
     @FocusState private var upNextFocus: UpNextOverlayView.Focus?
 
     public init(request: PlaybackLaunchRequest) {
@@ -45,6 +48,37 @@ public struct LunePlayerView: View {
             isEpisode: itemDetail?.kind == "episode" || controller.nextEpisode != nil,
             canAdvanceToNext: controller.nextEpisode != nil && autoplayNextEnabled && !upNextDismissed
         )
+    }
+
+    /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
+    /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
+    private func upNextPhase(for controller: PlaybackController) -> UpNextPhase? {
+        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        if playbackEnded { return .ended }
+        return controller.isInClosingCredits ? .credits : nil
+    }
+
+    /// A credits auto-skip countdown (5 s) replaces the slower Up Next one.
+    private func upNextDisplayedCountdown(
+        for controller: PlaybackController,
+        phase: UpNextPhase
+    ) -> (seconds: Int?, total: Int) {
+        if controller.skipState.endsPlayback, let remaining = controller.skipState.countdownRemaining {
+            return (remaining, SkipSegmentTracker.countdownSeconds)
+        }
+        return (upNextCountdown, phase.countdownSeconds)
+    }
+
+    /// Watch credits: the episode goes back full screen and plays on. After the end of the
+    /// file (Cancel) there is nothing left to watch, so the player closes.
+    private func dismissUpNext(_ phase: UpNextPhase, with controller: PlaybackController) {
+        upNextDismissed = true
+        upNextCountdown = nil
+        controller.cancelAutoSkip()
+        if phase == .ended {
+            controller.stop()
+            router.dismissPlayback()
+        }
     }
 
     /// Credits that run to the end were skipped (by the viewer or by auto-skip).
@@ -71,11 +105,18 @@ public struct LunePlayerView: View {
             LuneColor.canvas.ignoresSafeArea()
 
             if let controller {
+                let upNextPhase = upNextPhase(for: controller)
+
+                if upNextPhase != nil, let nextEpisode = controller.nextEpisode {
+                    UpNextBackdrop(nextEpisode: nextEpisode)
+                }
+
                 LunePlayerViewController(
                     controller: controller,
                     itemDetail: itemDetail,
                     selectedMaxBitrate: selectedMaxBitrate,
                     subtitleStyle: subtitleStyle,
+                    isUpNextShowing: upNextPhase != nil,
                     artworkFetcher: artworkFetcher,
                     artworkProvider: artworkProvider,
                     onSelectMaxBitrate: { bitrate in
@@ -100,6 +141,7 @@ public struct LunePlayerView: View {
                         Task { await session.saveSubtitleStyle(style) }
                     }
                 )
+                .upNextPicture(isActive: upNextPhase != nil, videoSize: controller.presentationSize)
                 .ignoresSafeArea()
                 .onChange(of: autoSkipPolicy(for: controller), initial: true) { _, policy in
                     controller.autoSkipPolicy = policy
@@ -112,39 +154,39 @@ public struct LunePlayerView: View {
                     }
                 }
 
-                if controller.shouldShowUpNext,
-                   !upNextDismissed,
-                   let nextEpisode = controller.nextEpisode {
+                // Up Next: the next episode's details while this one plays on in the corner card.
+                if let upNextPhase, let nextEpisode = controller.nextEpisode {
+                    let countdown = upNextDisplayedCountdown(for: controller, phase: upNextPhase)
                     UpNextOverlayView(
                         nextEpisode: nextEpisode,
-                        // A credits auto-skip countdown (5 s) replaces the slower Up Next one.
-                        countdownSeconds: controller.skipState.endsPlayback
-                            ? (controller.skipState.countdownRemaining ?? (autoplayNextEnabled ? upNextCountdown : nil))
-                            : (autoplayNextEnabled ? upNextCountdown : nil),
+                        phase: upNextPhase,
+                        countdownSeconds: countdown.seconds,
+                        countdownTotal: countdown.total,
                         focus: $upNextFocus,
                         onPlayNow: {
                             Task { await playNextEpisode(nextEpisode, with: controller) }
                         },
-                        onCancel: {
-                            upNextDismissed = true
-                            controller.cancelAutoSkip()
+                        onDismiss: {
+                            dismissUpNext(upNextPhase, with: controller)
                         }
                     )
                     .onAppear {
-                        // Focus is in AVPlayerViewController; move it once the card is in place.
+                        // Focus is in AVPlayerViewController; move it once the screen is in place.
                         Task { @MainActor in upNextFocus = .playNow }
                     }
-                    .task(id: "\(nextEpisode.id)-\(autoplayNextEnabled)") {
-                        guard autoplayNextEnabled else { return }
-                        upNextCountdown = 10
-                        while upNextCountdown > 0 && !Task.isCancelled && !upNextDismissed {
+                    .onDisappear {
+                        upNextCountdown = nil
+                    }
+                    .task(id: "\(nextEpisode.id)-\(upNextPhase)") {
+                        upNextCountdown = UpNextTiming.startingCountdown(for: upNextPhase, current: upNextCountdown)
+                        while let remaining = upNextCountdown, remaining > 0 {
                             try? await Task.sleep(for: .seconds(1))
                             if Task.isCancelled || upNextDismissed { return }
-                            upNextCountdown -= 1
+                            upNextCountdown = remaining - 1
                         }
                         if !Task.isCancelled && !upNextDismissed {
                             // Not awaited here: loading the next episode clears
-                            // `controller.nextEpisode`, which removes this card and cancels its
+                            // `controller.nextEpisode`, which removes this screen and cancels its
                             // task, and a cancelled task aborts the playback request ("cancelled").
                             Task { await playNextEpisode(nextEpisode, with: controller) }
                         }
@@ -166,8 +208,9 @@ public struct LunePlayerView: View {
         .onChange(of: controller?.status) { _, newStatus in
             guard let newStatus, let controller else { return }
             if newStatus == .ended {
-                if let next = controller.nextEpisode, autoplayNextEnabled, !upNextDismissed {
-                    Task { await playNextEpisode(next, with: controller) }
+                if controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+                    // Up Next counts down over the last frame, then plays the next episode.
+                    playbackEnded = true
                 } else {
                     router.dismissPlayback()
                 }
@@ -285,6 +328,8 @@ public struct LunePlayerView: View {
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
         upNextDismissed = false
+        upNextCountdown = nil
+        playbackEnded = false
 
         let parsedSubIndex = request.subtitleID.flatMap(Int.init)
 
@@ -311,7 +356,8 @@ public struct LunePlayerView: View {
 
     private func playNextEpisode(_ next: MediaItemSummaryDTO, with controller: PlaybackController) async {
         upNextDismissed = false
-        upNextCountdown = 10
+        upNextCountdown = nil
+        playbackEnded = false
         activeItemID = next.id
         activeTitle = next.title
         itemDetail = nil
