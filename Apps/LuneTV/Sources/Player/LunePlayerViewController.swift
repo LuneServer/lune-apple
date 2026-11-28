@@ -20,19 +20,26 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
     public let onSelectMaxBitrate: @MainActor (Int64?) -> Void
     /// Skipping credits that run to the end of the media: the host plays the next episode or finishes.
     public let onSkipToEnd: @MainActor (SkipSegment) -> Void
+    /// The synced subtitle look, drawn by the overlay and offered in the Subtitles menu.
+    public let subtitleStyle: SubtitleStyle
+    public let onSelectSubtitleStyle: @MainActor (SubtitleStyle) -> Void
 
     public init(
         controller: PlaybackController,
         itemDetail: MediaItemDetailDTO?,
         selectedMaxBitrate: Int64?,
+        subtitleStyle: SubtitleStyle,
         artworkFetcher: @escaping ArtworkFetcher,
         artworkProvider: (any LuneArtworkProviding)?,
         onSelectMaxBitrate: @escaping @MainActor (Int64?) -> Void,
-        onSkipToEnd: @escaping @MainActor (SkipSegment) -> Void
+        onSkipToEnd: @escaping @MainActor (SkipSegment) -> Void,
+        onSelectSubtitleStyle: @escaping @MainActor (SubtitleStyle) -> Void
     ) {
         self.controller = controller
         self.itemDetail = itemDetail
         self.selectedMaxBitrate = selectedMaxBitrate
+        self.subtitleStyle = subtitleStyle
+        self.onSelectSubtitleStyle = onSelectSubtitleStyle
         self.artworkFetcher = artworkFetcher
         self.artworkProvider = artworkProvider
         self.onSelectMaxBitrate = onSelectMaxBitrate
@@ -94,10 +101,13 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
                 existing.view.removeFromSuperview()
                 pinOverlayView(existing.view, in: overlayContainer)
             }
-            if existing.rootView.controller !== controller || existing.rootView.fallbackVideoSize != fallbackVideoSize {
+            if existing.rootView.controller !== controller
+                || existing.rootView.fallbackVideoSize != fallbackVideoSize
+                || existing.rootView.style != subtitleStyle {
                 existing.rootView = PlayerSubtitleOverlayHost(
                     controller: controller,
-                    fallbackVideoSize: fallbackVideoSize
+                    fallbackVideoSize: fallbackVideoSize,
+                    style: subtitleStyle
                 )
             }
             return
@@ -106,7 +116,8 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         let hosting = UIHostingController(
             rootView: PlayerSubtitleOverlayHost(
                 controller: controller,
-                fallbackVideoSize: fallbackVideoSize
+                fallbackVideoSize: fallbackVideoSize,
+                style: subtitleStyle
             )
         )
         hosting.view.backgroundColor = .clear
@@ -232,7 +243,8 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
             audioIndex: controller.selectedAudioIndex,
             subtitleIndex: controller.selectedSubtitleIndex,
             burnIndex: controller.burnSubtitleStreamIndex,
-            maxBitrate: selectedMaxBitrate
+            maxBitrate: selectedMaxBitrate,
+            subtitleStyle: subtitleStyle
         )
         guard coordinator.lastMenuSignature != signature else { return }
         coordinator.lastMenuSignature = signature
@@ -292,7 +304,10 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
                     title: "Subtitles",
                     image: UIImage(systemName: "captions.bubble"),
                     identifier: UIMenu.Identifier("lune.transport.subtitles"),
-                    children: subActions
+                    children: [
+                        UIMenu(options: .displayInline, children: subActions),
+                        subtitleStyleMenu(current: subtitleStyle, onSelect: onSelectSubtitleStyle),
+                    ]
                 )
             )
         }
@@ -494,6 +509,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         let subtitleIndex: Int?
         let burnIndex: Int?
         let maxBitrate: Int64?
+        let subtitleStyle: SubtitleStyle
     }
 
     struct InfoTabsSignature: Equatable {
@@ -512,11 +528,13 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
 struct PlayerSubtitleOverlayHost: View {
     let controller: PlaybackController
     let fallbackVideoSize: CGSize?
+    let style: SubtitleStyle
 
     var body: some View {
         SubtitleOverlayView(
             cues: controller.activeSubtitleCues,
-            videoSize: controller.presentationSize ?? fallbackVideoSize
+            videoSize: controller.presentationSize ?? fallbackVideoSize,
+            style: style
         )
     }
 }

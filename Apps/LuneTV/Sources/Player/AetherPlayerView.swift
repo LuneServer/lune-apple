@@ -45,6 +45,8 @@ struct AetherPlayerView: View {
     @State private var itemDetail: MediaItemDetailDTO?
     @State private var plan: PlaybackPlan?
     @State private var selectedMaxBitrate: Int64?
+    /// A style picked in the player's Subtitles menu, shown at once while it saves.
+    @State private var pickedSubtitleStyle: SubtitleStyle?
 
     // Engine state mirrored via Combine `.onReceive`
     @State private var playerState: PlaybackState = .idle
@@ -141,6 +143,16 @@ struct AetherPlayerView: View {
 
     private var skipTrackerKey: String {
         "\(activeItemID)|" + resolvedSegments.map(\.id).joined(separator: ",")
+    }
+
+    private var subtitleStyle: SubtitleStyle {
+        pickedSubtitleStyle ?? session.currentUser?.preferences.effectiveSubtitleStyle ?? .default
+    }
+
+    private func selectSubtitleStyle(_ style: SubtitleStyle) {
+        pickedSubtitleStyle = style
+        scheduleHUDAutoHide()
+        Task { await session.saveSubtitleStyle(style) }
     }
 
     private var autoSkipPolicy: AutoSkipPolicy {
@@ -271,7 +283,8 @@ struct AetherPlayerView: View {
                 AetherSubtitleOverlayView(
                     cues: subtitleCues,
                     sourceTime: sourceTime,
-                    videoSize: videoSize
+                    videoSize: videoSize,
+                    style: subtitleStyle
                 )
 
                 // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
@@ -549,7 +562,9 @@ struct AetherPlayerView: View {
                         AetherTrackMenuButton(
                             title: "Subtitles",
                             systemImage: "captions.bubble",
-                            items: subtitleMenuItems(engine: engine)
+                            items: subtitleMenuItems(engine: engine),
+                            trailingMenu: subtitleStyleMenu(current: subtitleStyle, onSelect: selectSubtitleStyle),
+                            trailingKey: subtitleStyle
                         )
                         .frame(width: 60, height: 60)
                     }
@@ -1493,6 +1508,10 @@ private struct AetherTrackMenuButton: UIViewRepresentable {
     let title: String
     let systemImage: String
     let items: [AetherMenuItem]
+    /// Extra submenu below the items (the Subtitles menu's "Subtitle Style").
+    var trailingMenu: UIMenu? = nil
+    /// Rebuilds the menu when the trailing submenu's state changes.
+    var trailingKey: SubtitleStyle? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -1509,13 +1528,16 @@ private struct AetherTrackMenuButton: UIViewRepresentable {
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = title
         context.coordinator.currentItems = items
+        context.coordinator.currentTrailingKey = trailingKey
         button.menu = buildMenu(from: items)
         return button
     }
 
     func updateUIView(_ button: UIButton, context: Context) {
-        guard context.coordinator.currentItems != items else { return }
+        guard context.coordinator.currentItems != items
+            || context.coordinator.currentTrailingKey != trailingKey else { return }
         context.coordinator.currentItems = items
+        context.coordinator.currentTrailingKey = trailingKey
         button.menu = buildMenu(from: items)
     }
 
@@ -1527,11 +1549,18 @@ private struct AetherTrackMenuButton: UIViewRepresentable {
                 }
             }
         }
-        return UIMenu(title: title, children: actions)
+        guard let trailingMenu else {
+            return UIMenu(title: title, children: actions)
+        }
+        return UIMenu(title: title, children: [
+            UIMenu(options: .displayInline, children: actions),
+            trailingMenu,
+        ])
     }
 
     final class Coordinator {
         var currentItems: [AetherMenuItem] = []
+        var currentTrailingKey: SubtitleStyle?
     }
 }
 

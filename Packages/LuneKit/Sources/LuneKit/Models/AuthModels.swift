@@ -23,6 +23,9 @@ public struct UserPreferences: Codable, Sendable, Hashable {
     public var autoSkipIntro: AutoSkipMode
     public var autoSkipRecap: AutoSkipMode
     public var autoSkipCredits: AutoSkipMode
+    /// Synced subtitle appearance; nil until first saved (render `SubtitleStyle.default`).
+    /// Encoded only when set, and the server keeps the stored value when it is omitted.
+    public var subtitleStyle: SubtitleStyle?
 
     public init(
         audioLanguage: String? = nil,
@@ -35,7 +38,8 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         showChapterMarkers: Bool = true,
         autoSkipIntro: AutoSkipMode = AutoSkipMode.defaultIntro,
         autoSkipRecap: AutoSkipMode = AutoSkipMode.defaultRecap,
-        autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits
+        autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits,
+        subtitleStyle: SubtitleStyle? = nil
     ) {
         self.audioLanguage = audioLanguage
         self.subtitleLanguage = subtitleLanguage
@@ -48,6 +52,12 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipIntro = autoSkipIntro
         self.autoSkipRecap = autoSkipRecap
         self.autoSkipCredits = autoSkipCredits
+        self.subtitleStyle = subtitleStyle
+    }
+
+    /// The style to render: the stored one, or the default look.
+    public var effectiveSubtitleStyle: SubtitleStyle {
+        subtitleStyle ?? .default
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,6 +73,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipIntro = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipIntro)) ?? .defaultIntro
         self.autoSkipRecap = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipRecap)) ?? .defaultRecap
         self.autoSkipCredits = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipCredits)) ?? .defaultCredits
+        self.subtitleStyle = try container.decodeIfPresent(SubtitleStyle.self, forKey: .subtitleStyle)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -77,6 +88,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         case autoSkipIntro = "auto_skip_intro"
         case autoSkipRecap = "auto_skip_recap"
         case autoSkipCredits = "auto_skip_credits"
+        case subtitleStyle = "subtitle_style"
     }
 
     public static var animeSubbedPreset: UserPreferences {

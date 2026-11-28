@@ -1,15 +1,18 @@
 import AetherEngine
 import SwiftUI
 import UIKit
+import LuneKit
 import LuneUI
 
 /// Renders `AetherEngine` subtitle cues (`.text`, styled ASS/SRT `.richText` with `\an`/`\pos`
 /// placement, and PGS/DVB/DVD `.image` bitmaps) directly inside the active rendered video frame
-/// so cues never stretch across letterbox bars or shift when HUD controls appear.
+/// so cues never stretch across letterbox bars or shift when HUD controls appear. Text cues use
+/// the user's synced `SubtitleStyle`; source (ASS) colours that stay legible are kept.
 struct AetherSubtitleOverlayView: View {
     let cues: [SubtitleCue]
     let sourceTime: Double
     let videoSize: CGSize?
+    var style: SubtitleStyle = .default
 
     private var activeCues: [SubtitleCue] {
         cues.filter { sourceTime >= $0.startTime && sourceTime <= $0.endTime }
@@ -101,13 +104,10 @@ struct AetherSubtitleOverlayView: View {
         let label = Text(attributed)
             .multilineTextAlignment(textAlignment)
             .lineSpacing(6)
-            .shadow(color: .black.opacity(0.95), radius: 4, x: 0, y: 2)
+            .subtitleGlyphEffects(style, shadowOpacity: 0.95)
             .padding(.horizontal, 22)
             .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous)
-                    .fill(Color.black.opacity(0.62))
-            )
+            .subtitleBox(style, opacity: 0.62)
             .frame(maxWidth: min(videoRect.width - 140, 1440))
 
         if let pos = placement?.position {
@@ -145,17 +145,18 @@ struct AetherSubtitleOverlayView: View {
             let pointSize: CGFloat
             if let fs = run.fontSize, fs > 0 {
                 // ASS play-res font sizes typically range ~20–72; map smoothly onto tvOS 10-foot scale.
-                pointSize = min(max(CGFloat(fs) * 1.15, 26), 60)
+                pointSize = min(max(CGFloat(fs) * 1.15, 26), 60) * style.fontScale
             } else {
-                pointSize = 40
+                pointSize = 40 * style.fontScale
             }
             var font = Font.system(size: pointSize, weight: run.isBold ? .bold : .medium)
             if run.isItalic {
                 font = font.italic()
             }
             segment.font = font
-            // Every cue sits on a dark translucent box, so only keep source colours that stay legible
-            // on it: dark sign colours (typeset for a light background) fall back to the default.
+            // Cues sit on a dark translucent box (or, with it off, on video behind a drop shadow), so
+            // only keep source colours that stay legible there: dark sign colours (typeset for a
+            // light background) fall back to the user's subtitle colour.
             if let c = run.color, SubtitleTextGrouper.isLegibleOnDarkBox(c) {
                 segment.foregroundColor = Color(
                     .sRGB,
@@ -165,7 +166,7 @@ struct AetherSubtitleOverlayView: View {
                     opacity: 1
                 )
             } else {
-                segment.foregroundColor = LuneColor.accent
+                segment.foregroundColor = style.textColor
             }
             if run.isUnderlined {
                 segment.underlineStyle = .single

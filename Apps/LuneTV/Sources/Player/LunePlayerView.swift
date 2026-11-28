@@ -18,6 +18,8 @@ public struct LunePlayerView: View {
     @State private var activeTitle: String?
     @State private var itemDetail: MediaItemDetailDTO?
     @State private var selectedMaxBitrate: Int64?
+    /// A style picked in the transport bar's Subtitles menu, shown at once while it saves.
+    @State private var pickedSubtitleStyle: SubtitleStyle?
     @State private var upNextDismissed = false
     @State private var upNextCountdown: Int = 10
 
@@ -29,6 +31,10 @@ public struct LunePlayerView: View {
 
     private var autoplayNextEnabled: Bool {
         session.currentUser?.preferences.autoplayNext ?? true
+    }
+
+    private var subtitleStyle: SubtitleStyle {
+        pickedSubtitleStyle ?? session.currentUser?.preferences.effectiveSubtitleStyle ?? .default
     }
 
     private func autoSkipPolicy(for controller: PlaybackController) -> AutoSkipPolicy {
@@ -67,6 +73,7 @@ public struct LunePlayerView: View {
                     controller: controller,
                     itemDetail: itemDetail,
                     selectedMaxBitrate: selectedMaxBitrate,
+                    subtitleStyle: subtitleStyle,
                     artworkFetcher: artworkFetcher,
                     artworkProvider: artworkProvider,
                     onSelectMaxBitrate: { bitrate in
@@ -85,6 +92,10 @@ public struct LunePlayerView: View {
                     },
                     onSkipToEnd: { segment in
                         Task { await skipToEnd(segment, with: controller) }
+                    },
+                    onSelectSubtitleStyle: { style in
+                        pickedSubtitleStyle = style
+                        Task { await session.saveSubtitleStyle(style) }
                     }
                 )
                 .ignoresSafeArea()

@@ -5,15 +5,19 @@ import LuneUI
 /// Renders active WebVTT subtitle cues cleanly inside the active picture frame
 /// (above bottom letterbox bars for scope films, matching `lune-web`'s positioning)
 /// with crisp living-room legibility, styled spans (`bold`, `italic`, `underline`),
-/// and subtle dark pill backing.
+/// drawn in the user's synced `SubtitleStyle` (size, colour, dark box, outline).
 public struct SubtitleOverlayView: View {
     public let cues: [WebVTTCue]
     public let videoSize: CGSize?
+    public let style: SubtitleStyle
 
-    public init(cues: [WebVTTCue], videoSize: CGSize? = nil) {
+    public init(cues: [WebVTTCue], videoSize: CGSize? = nil, style: SubtitleStyle = .default) {
         self.cues = cues
         self.videoSize = videoSize
+        self.style = style
     }
+
+    private var fontSize: CGFloat { 40 * style.fontScale }
 
     public var body: some View {
         GeometryReader { proxy in
@@ -28,14 +32,11 @@ public struct SubtitleOverlayView: View {
                             Text(attributedText(for: cue))
                                 .multilineTextAlignment(.center)
                                 .lineSpacing(6)
-                                .foregroundStyle(LuneColor.accent)
-                                .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 2)
+                                .foregroundStyle(style.textColor)
+                                .subtitleGlyphEffects(style, shadowOpacity: 0.9)
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 10)
-                                .background(
-                                    RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous)
-                                        .fill(Color.black.opacity(0.68))
-                                )
+                                .subtitleBox(style, opacity: 0.68)
                                 .frame(maxWidth: 1440)
                         }
                     }
@@ -70,14 +71,14 @@ public struct SubtitleOverlayView: View {
     private func attributedText(for cue: WebVTTCue) -> AttributedString {
         guard !cue.spans.isEmpty else {
             var fallback = AttributedString(cue.plainText)
-            fallback.font = .system(size: 40, weight: .medium)
+            fallback.font = .system(size: fontSize, weight: .medium)
             return fallback
         }
 
         var result = AttributedString()
         for span in cue.spans {
             var segment = AttributedString(span.text)
-            var font = Font.system(size: 40, weight: span.isBold ? .bold : .medium)
+            var font = Font.system(size: fontSize, weight: span.isBold ? .bold : .medium)
             if span.isItalic {
                 font = font.italic()
             }

@@ -61,6 +61,8 @@ struct SettingsView: View {
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
     @State private var autoSkipDialog: AutoSkipSetting?
+    @State private var showSubtitleSizeDialog = false
+    @State private var showSubtitleColorDialog = false
     @FocusState private var isSignOutFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -321,6 +323,75 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsSectionHeader("Subtitle Style")
+                SubtitleStylePreviewRow(style: prefs.effectiveSubtitleStyle)
+
+                Button {
+                    showSubtitleSizeDialog = true
+                } label: {
+                    HStack {
+                        Text("Size")
+                        Spacer()
+                        Text(prefs.effectiveSubtitleStyle.size.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Subtitle Size",
+                    isPresented: $showSubtitleSizeDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(SubtitleStyle.Size.allCases) { size in
+                        Button(size.displayName) {
+                            updateSubtitleStyle { $0.size = size }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+
+                Button {
+                    showSubtitleColorDialog = true
+                } label: {
+                    HStack {
+                        Text("Colour")
+                        Spacer()
+                        Text(prefs.effectiveSubtitleStyle.color.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Subtitle Colour",
+                    isPresented: $showSubtitleColorDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(SubtitleStyle.Color.allCases) { color in
+                        Button(color.displayName) {
+                            updateSubtitleStyle { $0.color = color }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
+
+                Toggle(
+                    "Background",
+                    isOn: Binding(
+                        get: { prefs.effectiveSubtitleStyle.background },
+                        set: { newValue in updateSubtitleStyle { $0.background = newValue } }
+                    )
+                )
+
+                Toggle(
+                    "Outline",
+                    isOn: Binding(
+                        get: { prefs.effectiveSubtitleStyle.outline },
+                        set: { newValue in updateSubtitleStyle { $0.outline = newValue } }
+                    )
+                )
+
+                SettingsSectionFooter("Applies to text subtitles in both players and on every device you use. Picture-based subtitles (PGS, DVD) keep their own look.")
+            }
+
+            Section {
                 SettingsSectionHeader("Skip Intros & Credits")
                 ForEach(AutoSkipSetting.allCases) { setting in
                     Button {
@@ -422,6 +493,14 @@ struct SettingsView: View {
         savePreferences()
     }
 
+    private func updateSubtitleStyle(_ change: (inout SubtitleStyle) -> Void) {
+        var style = prefs.effectiveSubtitleStyle
+        change(&style)
+        guard style != prefs.subtitleStyle else { return }
+        prefs.subtitleStyle = style
+        savePreferences()
+    }
+
     private func toggleBadge(_ badge: PosterBadge, enabled: Bool) {
         var current = prefs.posterBadges ?? []
         if enabled {
@@ -449,6 +528,35 @@ struct SettingsView: View {
             }
             isSaving = false
         }
+    }
+}
+
+/// Non-focusable sample cue on a dark, video-like strip, so the chosen subtitle style is visible
+/// as it changes (lune-web's Preferences shows the same live sample).
+private struct SubtitleStylePreviewRow: View {
+    let style: SubtitleStyle
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(white: 0.22), Color(white: 0.08)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text("Subtitles will look like this.")
+                .font(.system(size: 40 * style.fontScale, weight: .medium))
+                .foregroundStyle(style.textColor)
+                .subtitleGlyphEffects(style, shadowOpacity: 0.9)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .subtitleBox(style, opacity: 0.68)
+        }
+        .frame(height: 150)
+        .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+        .listRowBackground(Color.clear)
+        .accessibilityHidden(true)
     }
 }
 
