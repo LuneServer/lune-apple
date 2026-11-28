@@ -50,6 +50,10 @@ struct AetherPlayerView: View {
 
     // Engine state mirrored via Combine `.onReceive`
     @State private var playerState: PlaybackState = .idle
+    /// The last settled play/pause state. A seek passes through `.seeking` (and buffering through
+    /// `.loading`), so scrub-vs-skip decisions use this instead of `playerState`: a second skip
+    /// click while playing must not land mid-seek and open the paused preview for a split second.
+    @State private var isUserPaused = false
     @State private var isBuffering = false
     @State private var currentTime: Double = 0
     @State private var sourceTime: Double = 0
@@ -459,7 +463,14 @@ struct AetherPlayerView: View {
     private func bindEngineObservers(_ engine: AetherEngine) -> some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .onReceive(engine.$state) { playerState = $0 }
+            .onReceive(engine.$state) { state in
+                playerState = state
+                switch state {
+                case .playing: isUserPaused = false
+                case .paused: isUserPaused = true
+                default: break
+                }
+            }
             .onReceive(engine.$isBuffering) { isBuffering = $0 }
             .onReceive(engine.clock.$currentTime) { currentTime = $0 }
             .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
@@ -1027,7 +1038,7 @@ struct AetherPlayerView: View {
         }
 
         // Paused (or already previewing): clicks step the preview instead of seeking.
-        if horizontal && (isScrubbing || (playerState != .playing && hudFocus == .timeline)) {
+        if horizontal && (isScrubbing || (isUserPaused && hudFocus == .timeline)) {
             nudgeScrub(by: direction == .left ? -10 : 10)
             return
         }
@@ -1097,7 +1108,7 @@ struct AetherPlayerView: View {
             isRemotePanning = true
             panIsScrubbing = horizontal
                 && engine != nil
-                && playerState != .playing
+                && isUserPaused
                 && playerState != .loading
                 && isHUDVisible
                 && !showInfoPanel
@@ -1259,6 +1270,7 @@ struct AetherPlayerView: View {
         seekTask?.cancel()
         pendingSeekTarget = nil
         scrubTarget = nil
+        isUserPaused = false
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
 

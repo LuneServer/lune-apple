@@ -305,9 +305,10 @@ struct HomeView: View {
             episode: item.episodeNumber,
             absolute: item.absoluteEpisodeNumber
         )
-        let cardSub: String? = item.kind == "episode"
-            ? item.title
-            : LuneShellFormat.formatDuration(ms: item.durationMS)
+        // Continue Watching shows the time left rather than the full runtime.
+        let timeLabel = LuneShellFormat.formatRemaining(progress: entry.progress, itemDurationMS: item.durationMS)
+            ?? LuneShellFormat.formatDuration(ms: item.durationMS)
+        let cardSub: String? = item.kind == "episode" ? item.title : timeLabel
 
         LuneBackdropCard(
             title: cardTitle,
@@ -315,7 +316,7 @@ struct HomeView: View {
             episodeCode: epCode,
             artworkPath: item.backdropURL ?? item.posterURL,
             progress: entry.progress?.fractionCompleted,
-            trailingBadge: entry.isNextUp ? "NEXT UP" : LuneShellFormat.formatDuration(ms: item.durationMS),
+            trailingBadge: entry.isNextUp ? "NEXT UP" : timeLabel,
             onFocusChange: { focused in
                 if focused {
                     focusedUpNextKey = key
@@ -404,7 +405,8 @@ struct HomeView: View {
         } else if let year = item.year, year > 0 {
             subtitleParts.append(String(year))
         }
-        if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) {
+        if let duration = LuneShellFormat.formatRemaining(progress: entry.progress, itemDurationMS: item.durationMS)
+            ?? LuneShellFormat.formatDuration(ms: item.durationMS) {
             subtitleParts.append(duration)
         }
         if let rating = item.contentRating, !rating.isEmpty {

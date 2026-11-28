@@ -34,6 +34,15 @@ enum LuneShellFormat {
         return "\(minutes)m"
     }
 
+    /// "42m left" for a partly watched item, from its saved progress (the progress duration wins,
+    /// the item's runtime is the fallback). `nil` when nothing has been watched yet.
+    static func formatRemaining(progress: ProgressDTO?, itemDurationMS: Int64) -> String? {
+        guard let progress, progress.positionMS > 0, !progress.completed else { return nil }
+        let total = progress.durationMS > 0 ? progress.durationMS : itemDurationMS
+        guard total > progress.positionMS, let left = formatDuration(ms: total - progress.positionMS) else { return nil }
+        return "\(left) left"
+    }
+
     static func formatResolution(width: Int?, height: Int?) -> String? {
         let w = width ?? 0
         let h = height ?? 0
