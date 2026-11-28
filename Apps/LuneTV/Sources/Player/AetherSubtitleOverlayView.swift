@@ -101,14 +101,18 @@ struct AetherSubtitleOverlayView: View {
     ) -> some View {
         let alignmentNum = placement?.alignment ?? 2 // ASS default: bottom-center
         let textAlignment = horizontalTextAlignment(for: alignmentNum)
-        let label = Text(attributed)
-            .multilineTextAlignment(textAlignment)
-            .lineSpacing(6)
-            .subtitleGlyphEffects(style, shadowOpacity: 0.95)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 8)
-            .subtitleBox(style, opacity: 0.62)
-            .frame(maxWidth: min(videoRect.width - 140, 1440))
+        // Cap the width without `.frame(maxWidth:)`: that frame grows to whatever width it is
+        // offered, so every box measured ~1440 pt wide and `\an1`/`\an3` signs were drawn ~720 pt
+        // away from their anchor (a right-aligned title card landed mid-screen).
+        let label = SubtitleWidthCap(maxWidth: min(videoRect.width - 140, 1440)) {
+            Text(attributed)
+                .multilineTextAlignment(textAlignment)
+                .lineSpacing(6)
+                .subtitleGlyphEffects(style, shadowOpacity: 0.95)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 8)
+                .subtitleBox(style, opacity: 0.62)
+        }
 
         if let pos = placement?.position {
             // `\pos` names the point the numpad alignment anchors to (e.g. \an9 = top-right corner),
@@ -249,6 +253,33 @@ private enum OverlayItem: Identifiable {
         case .bitmap(let id, _): return "b\(id)"
         case .text(let block): return "t\(block.id)"
         }
+    }
+}
+
+// MARK: - Width Cap
+
+/// Offers its subview at most `maxWidth` and then takes the subview's own size, so a short caption
+/// stays as wide as its text (unlike `.frame(maxWidth:)`, which expands to the width offered).
+private struct SubtitleWidthCap: Layout {
+    let maxWidth: CGFloat
+
+    private func childProposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        let cap = max(1, maxWidth)
+        return ProposedViewSize(width: min(proposal.width ?? cap, cap), height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let size = view.sizeThatFits(childProposal(proposal))
+        return CGSize(width: min(size.width, max(1, maxWidth)), height: size.height)
+    }
+
+    func placeSubviews(in rect: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: rect.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: rect.width, height: rect.height)
+        )
     }
 }
 
