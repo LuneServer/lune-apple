@@ -551,7 +551,7 @@ private struct RequestDiscoverSheet: View {
                     Text(item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE"))
                         .font(LuneFont.pill)
                         .tracking(1.6)
-                        .foregroundStyle(LuneColor.telemetry)
+                        .foregroundStyle(LuneColor.inkSecondary)
 
                     Text(item.title)
                         .font(.system(size: 52, weight: .semibold))

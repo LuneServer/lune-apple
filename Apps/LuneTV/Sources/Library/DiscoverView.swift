@@ -110,7 +110,7 @@ struct DiscoverView: View {
                                 Text(kind.label.uppercased())
                                     .font(.system(size: 16, weight: .semibold))
                                     .tracking(1.4)
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.inkSecondary)
 
                                 Text(value)
                                     .font(LuneFont.heroTitle)

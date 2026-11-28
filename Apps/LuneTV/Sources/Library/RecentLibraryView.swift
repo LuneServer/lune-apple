@@ -70,7 +70,7 @@ struct RecentLibraryView: View {
                             Text("RECENTLY ADDED")
                                 .font(.system(size: 16, weight: .semibold))
                                 .tracking(1.4)
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(LuneColor.inkSecondary)
 
                             Text(libraryName)
                                 .font(LuneFont.heroTitle)

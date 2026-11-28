@@ -133,7 +133,7 @@ public struct MediaInfoSheet: View {
                 Text("MEDIA INFO")
                     .font(LuneFont.pill)
                     .tracking(1.4)
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.inkSecondary)
 
                 Text(item.title)
                     .font(LuneFont.sectionTitle)
@@ -255,7 +255,7 @@ public struct MediaInfoSheet: View {
                     HStack(alignment: .center, spacing: 14) {
                         Text("#\(stream.index)")
                             .font(LuneFont.pill)
-                            .foregroundStyle(LuneColor.telemetry)
+                            .foregroundStyle(LuneColor.inkSecondary)
                             .luneTabular()
                             .frame(width: 44, alignment: .leading)
 
@@ -338,7 +338,7 @@ public struct MediaInfoSheet: View {
                         HStack(spacing: 14) {
                             Text("#\(stream.index)")
                                 .font(LuneFont.pill)
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(LuneColor.inkSecondary)
                                 .luneTabular()
                                 .frame(width: 44, alignment: .leading)
                             Text(streamPrimaryLabel(stream))

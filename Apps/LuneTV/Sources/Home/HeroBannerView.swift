@@ -55,7 +55,7 @@ struct HeroBannerView: View {
             Text(content.eyebrow.uppercased())
                 .font(.system(size: 18, weight: .semibold))
                 .tracking(1.6)
-                .foregroundStyle(LuneColor.telemetry)
+                .foregroundStyle(LuneColor.inkSecondary)
 
             Text(content.title)
                 .font(LuneFont.heroTitle)

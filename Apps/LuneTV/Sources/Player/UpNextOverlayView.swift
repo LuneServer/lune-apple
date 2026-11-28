@@ -183,7 +183,7 @@ struct UpNextOverlayView: View {
                 Text(eyebrowLabel)
                     .font(LuneFont.pill)
                     .tracking(1.0)
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.accent.opacity(0.7))
                     .luneTabular()
 
                 Text(nextEpisode.title)

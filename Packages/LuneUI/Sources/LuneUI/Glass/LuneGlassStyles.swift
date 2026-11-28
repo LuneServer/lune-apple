@@ -115,7 +115,7 @@ public struct LuneSecondaryGlassButton: View {
                         }
                     }
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.telemetry : LuneColor.ink))
+                    .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
                     .luneTabular()
                     .padding(.horizontal, 26)
                     .frame(minHeight: minHeight)
@@ -135,7 +135,7 @@ public struct LuneSecondaryGlassButton: View {
                     .fill(
                         isFocused
                             ? Color.white
-                            : (isActive ? LuneColor.telemetry.opacity(0.20) : LuneColor.tone.opacity(0.12))
+                            : (isActive ? LuneColor.tone.opacity(0.22) : LuneColor.tone.opacity(0.12))
                     )
             )
             .overlay(
@@ -143,7 +143,7 @@ public struct LuneSecondaryGlassButton: View {
                     .strokeBorder(
                         isFocused
                             ? Color.clear
-                            : (isActive ? LuneColor.telemetry.opacity(0.48) : LuneColor.tone.opacity(0.18)),
+                            : (isActive ? LuneColor.tone.opacity(0.42) : LuneColor.tone.opacity(0.18)),
                         lineWidth: 1
                     )
             )
@@ -253,7 +253,7 @@ public struct LuneGlassPillLabel: View {
         if isFocused {
             return LuneColor.onAccent
         }
-        return isActive ? LuneColor.telemetry : LuneColor.ink
+        return isActive ? LuneColor.inkStrong : LuneColor.ink
     }
 
     public var body: some View {
@@ -298,7 +298,7 @@ public struct LuneGlassMenuLabel: View {
         if isFocused {
             return LuneColor.onAccent
         }
-        return isActive ? LuneColor.telemetry : LuneColor.ink
+        return isActive ? LuneColor.inkStrong : LuneColor.ink
     }
 
     public var body: some View {
@@ -359,7 +359,7 @@ public struct LuneGlassMenu<Content: View>: View {
             )
         }
         .buttonStyle(.glass)
-        .tint(isActive ? LuneColor.telemetry.opacity(0.30) : nil)
+        .tint(isActive ? LuneColor.tone.opacity(0.24) : nil)
         .buttonBorderShape(.capsule)
         .focused($isFocused)
         .animation(.easeOut(duration: 0.15), value: isFocused)
@@ -397,7 +397,7 @@ public struct LuneGlassNavPill<Destination: Hashable>: View {
             )
         }
         .buttonStyle(.glass)
-        .tint(isActive ? LuneColor.telemetry.opacity(0.30) : nil)
+        .tint(isActive ? LuneColor.tone.opacity(0.24) : nil)
         .buttonBorderShape(.capsule)
         .focused($isFocused)
         .animation(.easeOut(duration: 0.15), value: isFocused)
@@ -447,7 +447,7 @@ public struct LuneGlassPill: View {
 // MARK: - Telemetry Pill
 
 /// Restrained Lunar Blue (`#64D2FF`) Liquid Glass pill for `DUAL AUDIO`, live indicators,
-/// Series eyebrows, and watched counts.
+/// request status and hardware telemetry. Eyebrows, watched counts and chapter kinds are neutral.
 public struct LuneTelemetryPill: View {
     private let text: String
     private let systemImage: String?

@@ -50,7 +50,7 @@ public enum LuneColor {
     public static let inkMuted = adaptive(dark: 0x7C7C82, light: 0x6E6E73)
 
     // MARK: - Telemetry & Status (adaptive)
-    /// `#64D2FF` / light `#0071E3` — Restrained telemetry, `DUAL` audio pills, eyebrows, and watched counts.
+    /// `#64D2FF` / light `#0071E3` — Restrained telemetry only: `DUAL` audio, request status, live / hardware status. Never eyebrows, watched counts or active toggles.
     public static let telemetry = adaptive(dark: 0x64D2FF, light: 0x0071E3)
 
     /// `#30D158` / light `#1D8F44` — Healthy / connected / Direct Play / available status tone.

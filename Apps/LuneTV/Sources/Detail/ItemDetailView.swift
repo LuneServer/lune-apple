@@ -208,7 +208,7 @@ public struct ItemDetailView: View {
             Text(item.kind == "movie" ? "MOVIE" : item.kind.uppercased())
                 .font(LuneFont.pill)
                 .tracking(1.6)
-                .foregroundStyle(LuneColor.telemetry)
+                .foregroundStyle(LuneColor.inkSecondary)
         }
     }
 
@@ -277,8 +277,8 @@ public struct ItemDetailView: View {
                 LuneIconGlassButton(
                     systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
                     accessibilityLabel: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
-                    tintColor: inWatchlist ? LuneColor.telemetry.opacity(0.24) : nil,
-                    foregroundColor: inWatchlist ? LuneColor.telemetry : LuneColor.ink
+                    tintColor: inWatchlist ? LuneColor.tone.opacity(0.18) : nil,
+                    foregroundColor: inWatchlist ? LuneColor.inkStrong : LuneColor.ink
                 ) {
                     Task { await toggleWatchlist() }
                 }
@@ -297,8 +297,8 @@ public struct ItemDetailView: View {
                 LuneIconGlassButton(
                     systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle",
                     accessibilityLabel: isWatched ? "Mark Unwatched" : "Mark Watched",
-                    tintColor: isWatched ? LuneColor.healthy.opacity(0.22) : nil,
-                    foregroundColor: isWatched ? LuneColor.healthy : LuneColor.ink
+                    tintColor: isWatched ? LuneColor.tone.opacity(0.18) : nil,
+                    foregroundColor: isWatched ? LuneColor.inkStrong : LuneColor.ink
                 ) {
                     Task { await toggleWatched(item) }
                 }
@@ -309,8 +309,8 @@ public struct ItemDetailView: View {
                     LuneIconGlassButton(
                         systemImage: isTracksOpen ? "captions.bubble.fill" : "captions.bubble",
                         accessibilityLabel: "Audio & Subtitles",
-                        tintColor: isTracksOpen ? LuneColor.telemetry.opacity(0.24) : nil,
-                        foregroundColor: isTracksOpen ? LuneColor.telemetry : LuneColor.ink
+                        tintColor: isTracksOpen ? LuneColor.tone.opacity(0.18) : nil,
+                        foregroundColor: isTracksOpen ? LuneColor.inkStrong : LuneColor.ink
                     ) {
                         withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
                             expandedPanel = isTracksOpen ? nil : .tracks
@@ -323,8 +323,8 @@ public struct ItemDetailView: View {
                 LuneIconGlassButton(
                     systemImage: isInfoOpen ? "info.circle.fill" : "info.circle",
                     accessibilityLabel: "Media Info",
-                    tintColor: isInfoOpen ? LuneColor.telemetry.opacity(0.24) : nil,
-                    foregroundColor: isInfoOpen ? LuneColor.telemetry : LuneColor.ink
+                    tintColor: isInfoOpen ? LuneColor.tone.opacity(0.18) : nil,
+                    foregroundColor: isInfoOpen ? LuneColor.inkStrong : LuneColor.ink
                 ) {
                     withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
                         expandedPanel = isInfoOpen ? nil : .mediaInfo
@@ -452,7 +452,7 @@ public struct ItemDetailView: View {
                                         VStack {
                                             HStack {
                                                 Spacer(minLength: 0)
-                                                LuneTelemetryPill(chapter.kind.capitalized)
+                                                LuneGlassPill(chapter.kind.capitalized)
                                             }
                                             .padding(14)
                                             Spacer(minLength: 0)
@@ -463,7 +463,7 @@ public struct ItemDetailView: View {
                                         HStack(spacing: 8) {
                                             Text(DetailFormatting.timecode(ms: chapter.startMS))
                                                 .font(LuneFont.pill)
-                                                .foregroundStyle(LuneColor.telemetry)
+                                                .foregroundStyle(LuneColor.inkSecondary)
                                                 .monospacedDigit()
 
                                             if chapter.endMS > chapter.startMS,
@@ -496,13 +496,13 @@ public struct ItemDetailView: View {
                                     HStack(spacing: 10) {
                                         Text(DetailFormatting.timecode(ms: chapter.startMS))
                                             .font(LuneFont.pill)
-                                            .foregroundStyle(LuneColor.telemetry)
+                                            .foregroundStyle(LuneColor.inkSecondary)
                                             .luneTabular()
 
                                         Spacer(minLength: 0)
 
                                         if chapter.isSkippable {
-                                            LuneTelemetryPill(chapter.kind.capitalized)
+                                            LuneGlassPill(chapter.kind.capitalized)
                                         }
                                     }
 
@@ -809,12 +809,12 @@ private struct SeriesBreadcrumbLink: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
             }
-            .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.telemetry)
+            .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.ink)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
         }
         .buttonStyle(.glass)
-        .tint(LuneColor.telemetry.opacity(0.22))
+        .tint(LuneColor.tone.opacity(0.12))
         .buttonBorderShape(.capsule)
         .focused($isFocused)
     }

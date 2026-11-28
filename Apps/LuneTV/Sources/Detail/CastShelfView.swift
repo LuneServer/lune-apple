@@ -349,7 +349,7 @@ struct DetailEpisodeNavCard: View {
                     VStack {
                         HStack(spacing: 8) {
                             if isCurrentEpisode {
-                                LunePosterBadge("Current", style: .telemetry)
+                                LunePosterBadge("Current", style: .standard)
                             }
                             Spacer(minLength: 0)
                             if let durationText {

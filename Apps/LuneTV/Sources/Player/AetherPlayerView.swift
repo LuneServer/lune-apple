@@ -580,7 +580,7 @@ struct AetherPlayerView: View {
                             Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
                                 .font(LuneFont.pill)
                                 .tracking(1.4)
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(LuneColor.accent.opacity(0.7))
                                 .luneTabular()
                         }
 
@@ -700,7 +700,7 @@ struct AetherPlayerView: View {
                         let frac = min(max((Double(chapter.startMS) / 1000.0) / total, 0), 1)
                         if frac > 0.01 && frac < 0.99 {
                             Rectangle()
-                                .fill(chapter.isSkippable ? LuneColor.telemetry : Color.black.opacity(0.65))
+                                .fill(Color.black.opacity(0.65))
                                 .frame(width: 3, height: barHeight + 2)
                                 .offset(x: geo.size.width * frac)
                         }

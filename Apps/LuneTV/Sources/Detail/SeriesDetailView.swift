@@ -149,7 +149,7 @@ public struct SeriesDetailView: View {
                 Text(detail.libraryKind == "anime" ? "ANIME SERIES" : "SERIES")
                     .font(LuneFont.pill)
                     .tracking(1.6)
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.inkSecondary)
 
                 // Title + optional originalTitle
                 VStack(alignment: .leading, spacing: 6) {
@@ -221,7 +221,7 @@ public struct SeriesDetailView: View {
                 .luneTabular()
 
             if detail.episodeCount > 0 {
-                LuneTelemetryPill("\(detail.watchedCount)/\(detail.episodeCount) Watched")
+                LuneGlassPill("\(detail.watchedCount)/\(detail.episodeCount) Watched")
             }
 
             if detail.dualAudio == true {
@@ -256,8 +256,8 @@ public struct SeriesDetailView: View {
                     LuneIconGlassButton(
                         systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
                         accessibilityLabel: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
-                        tintColor: inWatchlist ? LuneColor.telemetry.opacity(0.24) : nil,
-                        foregroundColor: inWatchlist ? LuneColor.telemetry : LuneColor.ink
+                        tintColor: inWatchlist ? LuneColor.tone.opacity(0.18) : nil,
+                        foregroundColor: inWatchlist ? LuneColor.inkStrong : LuneColor.ink
                     ) {
                         Task { await toggleWatchlist(detail) }
                     }
@@ -277,8 +277,8 @@ public struct SeriesDetailView: View {
                 LuneIconGlassButton(
                     systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle",
                     accessibilityLabel: allWatched ? "Mark Series Unwatched" : "Mark Series Watched",
-                    tintColor: allWatched ? LuneColor.healthy.opacity(0.22) : nil,
-                    foregroundColor: allWatched ? LuneColor.healthy : LuneColor.ink
+                    tintColor: allWatched ? LuneColor.tone.opacity(0.18) : nil,
+                    foregroundColor: allWatched ? LuneColor.inkStrong : LuneColor.ink
                 ) {
                     Task { await toggleSeriesWatched(detail, seasonNumber: nil, completed: !allWatched) }
                 }

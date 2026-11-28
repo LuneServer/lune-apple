@@ -601,7 +601,7 @@ struct PlayerInfoTabView: View {
                     )
                     Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · "))
                         .font(LuneFont.pill)
-                        .foregroundStyle(LuneColor.telemetry)
+                        .foregroundStyle(LuneColor.inkSecondary)
                         .luneTabular()
                 }
 
@@ -692,7 +692,7 @@ struct PlayerChaptersTabView: View {
                                     VStack {
                                         HStack {
                                             Spacer(minLength: 0)
-                                            LuneTelemetryPill(chapter.kind.capitalized)
+                                            LuneGlassPill(chapter.kind.capitalized)
                                         }
                                         .padding(12)
                                         Spacer(minLength: 0)
@@ -702,7 +702,7 @@ struct PlayerChaptersTabView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(DetailFormatting.timecode(ms: chapter.startMS))
                                         .font(LuneFont.pill)
-                                        .foregroundStyle(LuneColor.telemetry)
+                                        .foregroundStyle(LuneColor.inkSecondary)
                                         .monospacedDigit()
 
                                     Text(chapterTitle)
@@ -726,11 +726,11 @@ struct PlayerChaptersTabView: View {
                                 HStack {
                                     Text(DetailFormatting.timecode(ms: chapter.startMS))
                                         .font(LuneFont.pill)
-                                        .foregroundStyle(LuneColor.telemetry)
+                                        .foregroundStyle(LuneColor.inkSecondary)
                                         .luneTabular()
                                     Spacer(minLength: 0)
                                     if chapter.isSkippable {
-                                        LuneTelemetryPill(chapter.kind.capitalized)
+                                        LuneGlassPill(chapter.kind.capitalized)
                                     }
                                 }
                                 Text(chapterTitle)
@@ -908,7 +908,7 @@ struct PlayerMediaInfoTabView: View {
             Text(eyebrow)
                 .font(LuneFont.pill)
                 .tracking(1.2)
-                .foregroundStyle(LuneColor.telemetry)
+                .foregroundStyle(LuneColor.inkSecondary)
 
             content()
 

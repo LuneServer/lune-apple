@@ -130,7 +130,7 @@ struct SearchView: View {
                     Text("BROWSE BY GENRE")
                         .font(.system(size: 16, weight: .semibold))
                         .tracking(1.4)
-                        .foregroundStyle(LuneColor.telemetry)
+                        .foregroundStyle(LuneColor.inkSecondary)
 
                     Text("Explore Your Library")
                         .font(LuneFont.sectionTitle)
