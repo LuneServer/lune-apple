@@ -287,6 +287,10 @@ public struct LunePlayerView: View {
             burnSubtitleStreamIndex: request.burnSubtitleStreamIndex,
             maxBitrate: selectedMaxBitrate
         )
+        // A nil index means "the server's pick", so an explicit Off is applied after load.
+        if request.subtitleID == PlaybackLaunchRequest.subtitlesOffID {
+            await activeController.selectSubtitle(index: nil)
+        }
         if let loaded = await detailFetch {
             itemDetail = loaded
             if activeTitle == nil {

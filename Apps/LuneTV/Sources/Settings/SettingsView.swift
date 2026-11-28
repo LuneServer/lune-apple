@@ -2,22 +2,6 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-private enum AnimeLanguagePreset: String, CaseIterable, Identifiable {
-    case subbed
-    case dubbed
-    case custom
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .subbed: return "Subbed (Japanese · English Subs)"
-        case .dubbed: return "Dubbed (English · Signs/Songs)"
-        case .custom: return "Custom"
-        }
-    }
-}
-
 /// The three synced auto-skip preferences (`auto_skip_intro` / `_recap` / `_credits`).
 private enum AutoSkipSetting: String, CaseIterable, Identifiable {
     case intro
@@ -84,39 +68,6 @@ struct SettingsView: View {
         default:
             return "Lune for Apple TV"
         }
-    }
-
-    private var animePresetSelection: Binding<AnimeLanguagePreset> {
-        Binding(
-            get: {
-                if prefs.audioLanguage?.lowercased() == "ja",
-                   prefs.subtitleLanguage?.lowercased() == "en",
-                   prefs.subtitlesEnabled {
-                    return .subbed
-                }
-                if prefs.audioLanguage?.lowercased() == "en",
-                   !prefs.subtitlesEnabled {
-                    return .dubbed
-                }
-                return .custom
-            },
-            set: { newValue in
-                switch newValue {
-                case .subbed:
-                    prefs.audioLanguage = "ja"
-                    prefs.subtitleLanguage = "en"
-                    prefs.subtitlesEnabled = true
-                    savePreferences()
-                case .dubbed:
-                    prefs.audioLanguage = "en"
-                    prefs.subtitleLanguage = "en"
-                    prefs.subtitlesEnabled = false
-                    savePreferences()
-                case .custom:
-                    break
-                }
-            }
-        )
     }
 
     var body: some View {
@@ -270,7 +221,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Anime Audio & Subtitles")
                         Spacer()
-                        Text(animePresetSelection.wrappedValue.label)
+                        Text((prefs.animeAudio ?? .auto).displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -279,13 +230,12 @@ struct SettingsView: View {
                     isPresented: $showAnimePresetDialog,
                     titleVisibility: .visible
                 ) {
-                    Button(AnimeLanguagePreset.subbed.label) {
-                        animePresetSelection.wrappedValue = .subbed
-                    }
-                    Button(AnimeLanguagePreset.dubbed.label) {
-                        animePresetSelection.wrappedValue = .dubbed
+                    ForEach(AnimeAudioMode.allCases) { mode in
+                        Button(mode.displayName) { setAnimeAudio(mode) }
                     }
                     Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Only for anime libraries. Movies, TV and everything else follow Subtitles by Default.")
                 }
 
                 Toggle(
@@ -319,6 +269,11 @@ struct SettingsView: View {
                             savePreferences()
                         }
                     )
+                )
+                SettingsSectionFooter(
+                    (prefs.animeAudio ?? .auto) == .auto
+                        ? "Subtitles by Default applies to everything. Anime in Japanese still turns on subtitles."
+                        : "Subtitles by Default applies to movies, TV and other media. Anime follows Anime Audio & Subtitles."
                 )
             }
 
@@ -511,6 +466,16 @@ struct SettingsView: View {
             current.removeAll { $0 == badge }
         }
         prefs.posterBadges = current
+        savePreferences()
+    }
+
+    /// Saves the anime-only choice. The old presets stored "ja" as the global audio language,
+    /// which this setting replaces, so that leftover is cleared too.
+    private func setAnimeAudio(_ mode: AnimeAudioMode) {
+        prefs.animeAudio = mode
+        if prefs.audioLanguage?.lowercased() == "ja" {
+            prefs.audioLanguage = nil
+        }
         savePreferences()
     }
 

@@ -32,6 +32,9 @@ public struct PlaybackLaunchRequest: Identifiable, Hashable, Sendable {
     public let subtitleID: String?
     public let burnSubtitleStreamIndex: Int?
 
+    /// `subtitleID` for "the viewer chose no subtitles". nil means "use the server's pick".
+    public static let subtitlesOffID = "off"
+
     public init(
         id: UUID = UUID(),
         itemID: String,

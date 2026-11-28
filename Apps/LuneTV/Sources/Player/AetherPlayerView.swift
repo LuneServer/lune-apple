@@ -842,7 +842,7 @@ struct AetherPlayerView: View {
                                             ? Int64(currentTime * 1000.0)
                                             : request.startPositionMs,
                                         preferredAudioStreamIndex: request.audioStreamIndex,
-                                        preferredSubtitleIndex: request.subtitleID.flatMap(Int.init),
+                                        subtitleStart: SubtitleStart(requestID: request.subtitleID),
                                         maxBitrate: selectedMaxBitrate
                                     )
                                 }
@@ -998,7 +998,7 @@ struct AetherPlayerView: View {
                         itemID: activeItemID,
                         startPositionMS: posMS,
                         preferredAudioStreamIndex: activeAudioTrackIndex,
-                        preferredSubtitleIndex: nil,
+                        subtitleStart: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off,
                         maxBitrate: preset.bitrate
                     )
                 }
@@ -1248,12 +1248,11 @@ struct AetherPlayerView: View {
         upNextDismissed = false
         stoppedByAdmin = false
 
-        let parsedSubIndex = request.subtitleID.flatMap(Int.init)
         await loadItem(
             itemID: request.itemID,
             startPositionMS: request.startPositionMs,
             preferredAudioStreamIndex: request.audioStreamIndex,
-            preferredSubtitleIndex: parsedSubIndex,
+            subtitleStart: SubtitleStart(requestID: request.subtitleID),
             maxBitrate: selectedMaxBitrate
         )
     }
@@ -1262,7 +1261,7 @@ struct AetherPlayerView: View {
         itemID: String,
         startPositionMS: Int64?,
         preferredAudioStreamIndex: Int?,
-        preferredSubtitleIndex: Int?,
+        subtitleStart: SubtitleStart,
         maxBitrate: Int64?
     ) async {
         guard let engine else { return }
@@ -1302,8 +1301,10 @@ struct AetherPlayerView: View {
 
             // Register sidecar subtitles from Lune so they appear alongside embedded MKV tracks.
             var externalSubs: [ExternalSubtitleTrack] = []
+            var sidecarPositions: [Int: Int] = [:] // catalog index -> position in externalSubs
             for sub in negotiated.subtitles where sub.source == "sidecar" {
                 if let subURL = await session.client.resolveURL(sub.url) {
+                    sidecarPositions[sub.index] = externalSubs.count
                     externalSubs.append(
                         ExternalSubtitleTrack(
                             url: subURL,
@@ -1318,28 +1319,24 @@ struct AetherPlayerView: View {
 
             var options = LoadOptions()
             options.externalSubtitles = externalSubs
-            if let audioLang = session.currentUser?.preferences.audioLanguage, !audioLang.isEmpty {
-                options.preferredAudioLanguages = [audioLang]
-            }
-            if session.currentUser?.preferences.subtitlesEnabled == true,
-               let subLang = session.currentUser?.preferences.subtitleLanguage, !subLang.isEmpty {
-                options.preferredSubtitleLanguages = [subLang]
+            // Start on the tracks the server picked from the user's preferences (it applies the
+            // anime Sub/Dub choice to anime only), unless the viewer chose one explicitly.
+            options.initialSubtitleTrackID = Self.initialSubtitleTrackID(
+                subtitleStart,
+                plan: negotiated,
+                sidecarPositions: sidecarPositions
+            )
+            var audioStream = preferredAudioStreamIndex
+            if audioStream == nil, negotiated.mode == "direct" {
+                audioStream = negotiated.selectedAudioIndex
             }
 
-            let explicitAudioStream: Int32? = preferredAudioStreamIndex.map(Int32.init)
             try await engine.load(
                 url: streamURL,
                 startPosition: negotiated.mode == "direct" ? resumeSec : nil,
                 options: options,
-                audioSourceStreamIndex: explicitAudioStream
+                audioSourceStreamIndex: audioStream.map(Int32.init)
             )
-
-            // Apply explicit pre-play subtitle pick if provided
-            if let preferredSubtitleIndex,
-               let chosen = negotiated.subtitles.first(where: { $0.index == preferredSubtitleIndex }),
-               let streamIdx = chosen.streamIndex {
-                engine.selectSubtitleTrack(index: streamIdx)
-            }
 
             startPeriodicProgressSync()
             prefetchNextEpisode(itemID: itemID)
@@ -1359,6 +1356,53 @@ struct AetherPlayerView: View {
                 activeTitle = loaded.title
             }
         }
+    }
+
+    /// Which subtitle track a load starts on.
+    enum SubtitleStart: Equatable {
+        /// The server's `selected_subtitle_index` (none means off).
+        case serverDefault
+        case off
+        /// An entry of `PlaybackPlan.subtitles`, by its `index`.
+        case catalog(Int)
+        /// An AetherEngine `TrackInfo.id`, to keep the current track across a reload.
+        case engineTrack(Int)
+
+        /// From `PlaybackLaunchRequest.subtitleID`: "off", a catalog index, or nil for the server's pick.
+        init(requestID: String?) {
+            if requestID == PlaybackLaunchRequest.subtitlesOffID {
+                self = .off
+            } else if let index = requestID.flatMap(Int.init) {
+                self = .catalog(index)
+            } else {
+                self = .serverDefault
+            }
+        }
+    }
+
+    /// Maps a `SubtitleStart` to the engine track id to activate at load: an embedded track's
+    /// stream index (AetherEngine draws bitmap tracks itself), or `externalSubtitleTrackIDBase` +
+    /// position for a registered sidecar.
+    static func initialSubtitleTrackID(
+        _ start: SubtitleStart,
+        plan: PlaybackPlan,
+        sidecarPositions: [Int: Int]
+    ) -> Int? {
+        let catalogIndex: Int
+        switch start {
+        case .off: return nil
+        case .engineTrack(let id): return id
+        case .catalog(let index): catalogIndex = index
+        case .serverDefault:
+            guard let index = plan.selectedSubtitleIndex else { return nil }
+            catalogIndex = index
+        }
+        guard let sub = plan.subtitles.first(where: { $0.index == catalogIndex }) else { return nil }
+        if sub.source == "sidecar" {
+            guard let position = sidecarPositions[sub.index] else { return nil }
+            return AetherEngine.externalSubtitleTrackIDBase + position
+        }
+        return sub.streamIndex
     }
 
     // MARK: - Skip Segments
@@ -1421,7 +1465,7 @@ struct AetherPlayerView: View {
             itemID: next.id,
             startPositionMS: 0,
             preferredAudioStreamIndex: nil,
-            preferredSubtitleIndex: nil,
+            subtitleStart: .serverDefault,
             maxBitrate: selectedMaxBitrate
         )
     }

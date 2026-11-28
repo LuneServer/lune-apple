@@ -8,6 +8,34 @@ public enum PosterBadge: String, Codable, Sendable, Hashable, CaseIterable {
     case rating
 }
 
+/// Anime-library audio/subtitle choice (`anime_audio`). The server applies it to anime items only,
+/// in place of `audio_language` / `subtitles_enabled`, which stay the defaults for other media.
+public enum AnimeAudioMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Older automatic rules. Sent as "auto" to clear a stored choice; the server then omits it.
+    case auto
+    /// Japanese audio with full subtitles.
+    case subbed
+    /// Audio in the viewer's language with Signs & Songs only.
+    case dubbed
+
+    public var id: String { rawValue }
+
+    /// Parses a server value; nil for missing or unknown values.
+    public init?(serverValue: String?) {
+        guard let raw = serverValue?.trimmingCharacters(in: .whitespaces).lowercased(),
+              let mode = AnimeAudioMode(rawValue: raw) else { return nil }
+        self = mode
+    }
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Automatic"
+        case .subbed: return "Subbed (Japanese · Subtitles)"
+        case .dubbed: return "Dubbed (Your Language · Signs/Songs)"
+        }
+    }
+}
+
 public struct UserPreferences: Codable, Sendable, Hashable {
     public var audioLanguage: String?
     public var subtitleLanguage: String?
@@ -26,6 +54,9 @@ public struct UserPreferences: Codable, Sendable, Hashable {
     /// Synced subtitle appearance; nil until first saved (render `SubtitleStyle.default`).
     /// Encoded only when set, and the server keeps the stored value when it is omitted.
     public var subtitleStyle: SubtitleStyle?
+    /// Anime Sub/Dub choice; nil when none is stored (automatic). Encoded only when set, and the
+    /// server keeps the stored value when it is omitted, so set `.auto` to clear it.
+    public var animeAudio: AnimeAudioMode?
 
     public init(
         audioLanguage: String? = nil,
@@ -39,7 +70,8 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         autoSkipIntro: AutoSkipMode = AutoSkipMode.defaultIntro,
         autoSkipRecap: AutoSkipMode = AutoSkipMode.defaultRecap,
         autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits,
-        subtitleStyle: SubtitleStyle? = nil
+        subtitleStyle: SubtitleStyle? = nil,
+        animeAudio: AnimeAudioMode? = nil
     ) {
         self.audioLanguage = audioLanguage
         self.subtitleLanguage = subtitleLanguage
@@ -53,6 +85,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipRecap = autoSkipRecap
         self.autoSkipCredits = autoSkipCredits
         self.subtitleStyle = subtitleStyle
+        self.animeAudio = animeAudio
     }
 
     /// The style to render: the stored one, or the default look.
@@ -74,6 +107,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipRecap = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipRecap)) ?? .defaultRecap
         self.autoSkipCredits = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipCredits)) ?? .defaultCredits
         self.subtitleStyle = try container.decodeIfPresent(SubtitleStyle.self, forKey: .subtitleStyle)
+        self.animeAudio = AnimeAudioMode(serverValue: try container.decodeIfPresent(String.self, forKey: .animeAudio))
     }
 
     enum CodingKeys: String, CodingKey {
@@ -89,26 +123,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         case autoSkipRecap = "auto_skip_recap"
         case autoSkipCredits = "auto_skip_credits"
         case subtitleStyle = "subtitle_style"
-    }
-
-    public static var animeSubbedPreset: UserPreferences {
-        UserPreferences(
-            audioLanguage: "ja",
-            subtitleLanguage: "en",
-            subtitlesEnabled: true,
-            autoplayNext: true,
-            combineNextUp: true
-        )
-    }
-
-    public static var animeDubbedPreset: UserPreferences {
-        UserPreferences(
-            audioLanguage: "en",
-            subtitleLanguage: "en",
-            subtitlesEnabled: false,
-            autoplayNext: true,
-            combineNextUp: true
-        )
+        case animeAudio = "anime_audio"
     }
 }
 

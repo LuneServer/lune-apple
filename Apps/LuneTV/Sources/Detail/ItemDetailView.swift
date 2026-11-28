@@ -662,7 +662,8 @@ public struct ItemDetailView: View {
     private func launchPlayback(item: MediaItemDetailDTO, startPositionMS: Int64?) {
         let subTrack = selectedSubtitleTrack
         let burnIndex = (subTrack?.requiresBurnIn == true) ? subTrack?.streamIndex : nil
-        let subtitleID = selectedSubtitleIndex.map(String.init)
+        // The picker starts on the server's pick, so nil here means the viewer has subtitles off.
+        let subtitleID = selectedSubtitleIndex.map(String.init) ?? PlaybackLaunchRequest.subtitlesOffID
         router.play(
             itemID: item.id,
             title: item.title,
