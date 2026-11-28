@@ -145,7 +145,9 @@ private struct SignedInShellView: View {
                 if newTab == .home || newTab == selectedTab {
                     tabResetTokens[newTab, default: 0] &+= 1
                 }
-                if newTab != selectedTab {
+                // Picking Home always means "back to the start", so it refreshes even
+                // from a page pushed inside Home; other tabs refresh only when switched to.
+                if newTab != selectedTab || newTab == .home {
                     router.refreshIfStale(minimumInterval: Self.tabSwitchRefreshInterval)
                 }
                 selectedTab = newTab
