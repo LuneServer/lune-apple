@@ -57,6 +57,9 @@ public final class AppRouter {
     public var activePlayback: PlaybackLaunchRequest?
     public var libraryRefreshEpoch: Int = 0
 
+    /// When `libraryRefreshEpoch` last moved (or the app first loaded), for `refreshIfStale`.
+    private var lastRefreshAt = Date()
+
     public init() {}
 
     public func play(
@@ -79,10 +82,26 @@ public final class AppRouter {
 
     public func dismissPlayback() {
         activePlayback = nil
-        libraryRefreshEpoch &+= 1
+        bumpRefreshEpoch()
     }
 
     public func notifyLibraryMutation() {
+        bumpRefreshEpoch()
+    }
+
+    /// Refetches libraries, Home (Continue Watching, Next Up, Recently Added) and every
+    /// visible list when the data is older than `minimumInterval`. Called when the app
+    /// returns to the foreground and when the user switches tabs, so changes made on the
+    /// server or another client (a new library, progress from lune-web) show up without
+    /// relaunching. Skipped during playback.
+    public func refreshIfStale(minimumInterval: TimeInterval) {
+        guard activePlayback == nil,
+              Date().timeIntervalSince(lastRefreshAt) >= minimumInterval else { return }
+        bumpRefreshEpoch()
+    }
+
+    private func bumpRefreshEpoch() {
+        lastRefreshAt = Date()
         libraryRefreshEpoch &+= 1
     }
 }

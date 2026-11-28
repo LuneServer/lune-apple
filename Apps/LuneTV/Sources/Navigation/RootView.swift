@@ -114,6 +114,7 @@ private struct SignedInShellView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab
     @State private var tabResetTokens: [AppTab: Int] = [:]
@@ -143,6 +144,9 @@ private struct SignedInShellView: View {
                 // and pop any other tab to root when re-selecting the already active tab.
                 if newTab == .home || newTab == selectedTab {
                     tabResetTokens[newTab, default: 0] &+= 1
+                }
+                if newTab != selectedTab {
+                    router.refreshIfStale(minimumInterval: Self.tabSwitchRefreshInterval)
                 }
                 selectedTab = newTab
             }
@@ -277,7 +281,18 @@ private struct SignedInShellView: View {
         .task(id: router.libraryRefreshEpoch) {
             await loadLibraries()
         }
+        .onChange(of: scenePhase) { oldPhase, newPhase in
+            // tvOS keeps the app suspended for days; coming back to it must refetch
+            // libraries, Continue Watching and Recently Added rather than show the old data.
+            guard isReady, newPhase == .active, oldPhase != .active else { return }
+            router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
+        }
     }
+
+    /// Coming back from the background (or the screen saver) refreshes after this long.
+    private static let foregroundRefreshInterval: TimeInterval = 5
+    /// Switching tabs refreshes at most this often, so flicking through tabs stays cheap.
+    private static let tabSwitchRefreshInterval: TimeInterval = 30
 
     private func backToHome() {
         tabResetTokens[.home, default: 0] &+= 1
