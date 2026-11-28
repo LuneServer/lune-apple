@@ -235,11 +235,11 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Only for anime libraries. Movies, TV and everything else follow Subtitles by Default.")
+                    Text("Only for anime libraries. Movies, TV and everything else follow Always Show Subtitles.")
                 }
 
                 Toggle(
-                    "Subtitles by Default",
+                    "Always Show Subtitles",
                     isOn: Binding(
                         get: { prefs.subtitlesEnabled },
                         set: { newValue in
@@ -272,8 +272,8 @@ struct SettingsView: View {
                 )
                 SettingsSectionFooter(
                     (prefs.animeAudio ?? .auto) == .auto
-                        ? "Subtitles by Default applies to everything. Anime in Japanese still turns on subtitles."
-                        : "Subtitles by Default applies to movies, TV and other media. Anime follows Anime Audio & Subtitles."
+                        ? "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language."
+                        : "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
                 )
             }
 
