@@ -359,7 +359,8 @@ private struct LuneTabNavigationStack<Content: View>: View {
     let resetToken: Int
     let onBackToHome: () -> Void
 
-    @State private var path = NavigationPath()
+    /// Typed (every push is an `AppDestination`) so `luneNavigate` can see what's already open.
+    @State private var path: [AppDestination] = []
     @ViewBuilder let content: () -> Content
 
     private var exitCommandHandler: (() -> Void)? {
@@ -391,10 +392,16 @@ private struct LuneTabNavigationStack<Content: View>: View {
         }
         .onChange(of: resetToken) { _, _ in
             if !path.isEmpty {
-                path = NavigationPath()
+                path = []
             }
         }
         .environment(\.luneNavigate) { destination in
+            // Already open further back (series → episode → its series breadcrumb): go back to
+            // it instead of stacking another copy that takes an extra Menu press per loop.
+            if let index = path.lastIndex(of: destination) {
+                path.removeSubrange((index + 1)...)
+                return
+            }
             if isSearchTab && path.isEmpty {
                 // Pushing a `.toolbar(.hidden, for: .tabBar)` destination from the `.searchable`
                 // root widens the container mid-transition, visibly stretching the search bar

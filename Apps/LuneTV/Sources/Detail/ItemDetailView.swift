@@ -792,10 +792,15 @@ private struct SeriesBreadcrumbLink: View {
     let destination: AppDestination
     let label: String
 
+    @Environment(\.luneNavigate) private var navigate
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        NavigationLink(value: destination) {
+        // Through `luneNavigate`, not a `NavigationLink`, so a series page already open behind
+        // this episode is gone back to rather than pushed again.
+        Button {
+            navigate(destination)
+        } label: {
             HStack(spacing: 8) {
                 Text(label)
                     .font(LuneFont.pill)
