@@ -352,12 +352,13 @@ struct HomeView: View {
                 }
             }
 
-            if !entry.isNextUp {
-                Button(role: .destructive) {
-                    Task { await removeFromContinueWatching(itemID: item.id) }
-                } label: {
-                    Label("Remove from Continue Watching", systemImage: "xmark.circle")
-                }
+            Button(role: .destructive) {
+                Task { await removeFromUpNext(entry) }
+            } label: {
+                Label(
+                    entry.isNextUp ? "Remove from Next Up" : "Remove from Continue Watching",
+                    systemImage: "xmark.circle"
+                )
             }
         }
     }
@@ -615,10 +616,29 @@ struct HomeView: View {
 
     // MARK: - Context Menu Mutations
 
-    private func removeFromContinueWatching(itemID: String) async {
+    /// Removes a Continue Watching / Next Up card. Clearing an episode's progress alone would
+    /// bring its series straight back as Next Up, so episodes also hide the series from Next Up
+    /// until the user plays one of its episodes again (matches lune-web).
+    private func removeFromUpNext(_ entry: HomeUpNextItem) async {
+        let item = entry.item
+        let seriesKey = item.kind == "episode" ? item.seriesTitle?.lowercased() : nil
+        let hasSeries = !(seriesKey ?? "").isEmpty
+        let hadProgress = continueItems.contains { $0.item.id == item.id }
         do {
-            try await session.client.clearProgress(itemID: itemID)
-            continueItems.removeAll { $0.item.id == itemID }
+            if hadProgress {
+                try await session.client.clearProgress(itemID: item.id)
+            }
+            if hasSeries {
+                try await session.client.hideNextUp(itemID: item.id)
+            }
+            continueItems.removeAll { $0.item.id == item.id }
+            nextUpItems.removeAll { other in
+                other.item.id == item.id
+                    || (hasSeries
+                        && other.item.kind == "episode"
+                        && other.item.libraryID == item.libraryID
+                        && other.item.seriesTitle?.lowercased() == seriesKey)
+            }
             router.notifyLibraryMutation()
         } catch {
             // Keep UI consistent on transient failure

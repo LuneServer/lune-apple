@@ -632,6 +632,16 @@ public actor LuneClient {
         )
     }
 
+    /// Hides the episode's series from Next Up until the user plays one of its episodes again
+    /// (`DELETE /api/v1/playback/next-up/{id}`; a no-op for non-episodes).
+    public func hideNextUp(itemID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/playback/next-up/\(encodePathSegment(itemID))",
+            authenticated: true
+        )
+    }
+
     public func nextEpisode(itemID: String) async throws -> MediaItemSummaryDTO? {
         let response: NextEpisodeResponse = try await send(
             method: "GET",
