@@ -306,7 +306,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Anime Audio & Subtitles")
                         Spacer()
-                        Text((prefs.animeAudio ?? .auto).displayName)
+                        Text(prefs.animeAudio.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -320,7 +320,7 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Only for anime libraries. Automatic plays Japanese with subtitles when the file has subtitles, otherwise the file's default track.")
+                    Text("Only for anime libraries. Movies, TV and everything else follow your audio and subtitle languages.")
                 }
 
                 Toggle(
@@ -356,9 +356,7 @@ struct SettingsView: View {
                     )
                 )
                 SettingsSectionFooter(
-                    (prefs.animeAudio ?? .auto) == .auto
-                        ? "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language."
-                        : "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
+                    "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
                 )
             }
 
