@@ -66,6 +66,22 @@ struct SkipSegmentTests {
         #expect(state.countdownRemaining == 5)
     }
 
+    @Test("Several spans of one kind (TheIntroDB) each skip once")
+    func severalIntros() throws {
+        let segs = try LuneDateCoding.makeDecoder().decode([SkipSegment].self, from: Data("""
+        [{"kind":"intro","start_ms":0,"end_ms":23000,"source":"theintrodb"},
+         {"kind":"intro","start_ms":228000,"end_ms":246000,"source":"theintrodb"}]
+        """.utf8))
+        #expect(segs.allSatisfy { $0.source == "theintrodb" } && segs[0].id != segs[1].id)
+        var tracker = SkipSegmentTracker(segments: segs)
+        let instant = AutoSkipPolicy(intro: .instant)
+        let first = tracker.update(positionMS: 1_000, durationMS: duration, policy: instant)
+        #expect(first.segment == segs[0] && first.shouldSkipNow)
+        tracker.markHandled(segs[0])
+        let second = tracker.update(positionMS: 229_000, durationMS: duration, policy: instant)
+        #expect(second.segment == segs[1] && second.shouldSkipNow)
+    }
+
     @Test("Instant, off, and too little left")
     func modes() {
         var tracker = SkipSegmentTracker(segments: [intro])

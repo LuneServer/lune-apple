@@ -145,7 +145,7 @@ struct AetherPlayerView: View {
         return itemDetail?.chapters ?? []
     }
 
-    /// Skip segments from the plan (chapters + IntroDB), else the item's skippable chapters.
+    /// Skip segments from the plan (chapters + TheIntroDB / IntroDB), else the item's skippable chapters.
     private var resolvedSegments: [SkipSegment] {
         if let segments = plan?.segments, !segments.isEmpty { return segments }
         return SkipSegment.fromChapters(resolvedChapters)

@@ -168,7 +168,7 @@ public struct PlaybackPlan: Codable, Sendable, Hashable {
     public let chapters: [ChapterInfo]
     /// Scrubbing-preview sprite sheets, present once the server's maintenance job built them.
     public let trickplay: TrickplayInfo?
-    /// Skippable spans (chapter markers + IntroDB). Older servers omit it, so it falls back to
+    /// Skippable spans (chapter markers + TheIntroDB / IntroDB). Older servers omit it, so it falls back to
     /// the skippable chapters.
     public let segments: [SkipSegment]
     public let transcodeEnabled: Bool

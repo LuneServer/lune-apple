@@ -80,7 +80,7 @@
 - **Made for the living room.** Liquid Glass sidebar navigation, focus-driven Home hero, parallax cards, and System / Light / Dark appearance. Playback always stays cinema-dark.
 - **Plays almost anything, directly.** The default [AetherEngine](https://github.com/superuser404notfound/AetherEngine) player uses FFmpeg + VideoToolbox to Direct Play MKV, WebM, TS and MP4, including Hi10P anime, HDR10 / HDR10+ / Dolby Vision with display switching, and E-AC-3 Atmos passthrough. Apple's native `AVPlayerViewController` is available as a fallback in Settings.
 - **Subtitles done properly.** Styled ASS/SSA signs anchored where the typesetter put them, PGS / DVB / DVD bitmap subtitles, and a subtitle style (size, colour, background, outline) synced with lune-web.
-- **Skip the boring bits.** Skip Intro, Recap and Credits from container chapters and IntroDB timestamps, with per-segment auto-skip (off, countdown or instant). Up Next takes over when the credits start.
+- **Skip the boring bits.** Skip Intro, Recap and Credits from container chapters and TheIntroDB / IntroDB community timestamps, with per-segment auto-skip (off, countdown or instant). Up Next takes over when the credits start.
 - **Remote that feels right.** Clicks skip ±10 s and swipes reveal the HUD. While paused, the scrubber shows trickplay previews before you commit to a seek.
 - **Easy sign-in.** RFC 8628 device pairing with a QR code, or username / password with TOTP 2FA. Tokens live in the Keychain and refresh automatically.
 - **Your whole Lune.** Home, Movies, TV Shows and Anime libraries, My List, Search with genre discovery, cast pages, and Media Requests. Anime Sub/Dub and language preferences sync with the server.
