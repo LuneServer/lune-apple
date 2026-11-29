@@ -6,7 +6,8 @@ public struct SkipSegment: Codable, Sendable, Hashable, Identifiable {
     public let kind: String
     public let startMS: Int64
     public let endMS: Int64
-    /// `chapter` (container chapter marker) or `introdb` (introdb.app community timestamps).
+    /// `chapter` (container chapter marker), `theintrodb` (theintrodb.org community timestamps) or
+    /// `introdb` (introdb.app community timestamps). Kept a `String` so future sources still decode.
     public let source: String
 
     public var id: String { "\(kind)-\(startMS)" }

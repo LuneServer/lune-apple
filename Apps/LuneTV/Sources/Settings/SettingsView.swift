@@ -462,7 +462,7 @@ struct SettingsView: View {
                     Text(setting.dialogMessage)
                 }
 
-                SettingsSectionFooter("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from IntroDB's community timestamps.")
+                SettingsSectionFooter("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB.")
             }
 
             Section {
