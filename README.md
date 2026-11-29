@@ -36,36 +36,36 @@
 
 <table>
   <tr>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/series.jpg"><img src="docs/screenshots/series.jpg" alt="Series page" width="100%" /></a>
       <br />
       <sub><strong>Series</strong>: full-bleed backdrop, seasons, episodes, My List, Favourite and Mark Season Watched</sub>
     </td>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/episode.jpg"><img src="docs/screenshots/episode.jpg" alt="Episode detail page" width="100%" /></a>
       <br />
       <sub><strong>Episodes</strong>: Resume / Start Over, the series breadcrumb and the rest of the season</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/library.jpg"><img src="docs/screenshots/library.jpg" alt="Movies library grid" width="100%" /></a>
       <br />
       <sub><strong>Libraries</strong>: infinite-scrolling poster grid with sort, genre, rating, year and watched filters</sub>
     </td>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/player.jpg"><img src="docs/screenshots/player.jpg" alt="AetherEngine player with the Info panel open" width="100%" /></a>
       <br />
       <sub><strong>Player</strong>: Liquid Glass HUD with Info, Chapters and Media Info panels</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/pairing.jpg"><img src="docs/screenshots/pairing.jpg" alt="Device pairing screen with QR code" width="100%" /></a>
       <br />
       <sub><strong>Sign-In</strong>: scan the QR code or enter the code on any signed-in device</sub>
     </td>
-    <td width="50%" align="center">
+    <td width="50%" align="center" valign="top">
       <a href="docs/screenshots/settings.jpg"><img src="docs/screenshots/settings.jpg" alt="Settings" width="100%" /></a>
       <br />
       <sub><strong>Settings</strong>: appearance, player engine, languages, anime Sub/Dub, auto-skip and subtitle style</sub>
