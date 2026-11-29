@@ -41,7 +41,11 @@ This document describes the architecture, conventions, Liquid Glass design invar
 ```text
 lune-apple/
 ├── AGENTS.md                           # Architecture, invariants & maintenance rules (this file)
-├── README.md                           # Project overview and build instructions
+├── README.md                           # Project overview, screenshots and build instructions
+├── LICENSE                             # AGPL-3.0 (same as lune and lune-web)
+├── THIRD_PARTY_LICENSES.md             # Swift package licences (AetherEngine, FFmpegBuild, LibDovi, SMBClient); update when dependencies change
+├── docs/
+│   └── screenshots/                    # README screenshots (1920px JPEG, Dark appearance, tvOS Simulator); fictional demo library only, never real titles or TMDB artwork
 ├── project.yml                         # XcodeGen manifest (LuneTV target, tvOS 26+, Swift 6, local packages)
 ├── .gitignore                          # Xcode / SwiftPM / macOS ignores
 ├── Scripts/
