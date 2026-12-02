@@ -283,8 +283,9 @@ struct DetailPosterNavCard: View {
     }
 }
 
-/// 16:9 Episode `NavigationLink` card visually matching `LuneBackdropCard`,
-/// supporting context menu actions without nested buttons on tvOS.
+/// 16:9 Episode card visually matching `LuneBackdropCard`, supporting context menu
+/// actions without nested buttons on tvOS. Navigates via `NavigationLink` by default,
+/// or invokes `onSelect` as a `Button` when used for in-place episode switching.
 struct DetailEpisodeNavCard: View {
     let episode: SeriesEpisodeDTO
     let fallbackBackdropPath: String?
@@ -292,6 +293,8 @@ struct DetailEpisodeNavCard: View {
     let onPlay: () -> Void
     let onStartOver: () -> Void
     let onToggleWatched: () -> Void
+    var onSelect: (() -> Void)? = nil
+    var onFocusChange: ((Bool) -> Void)? = nil
 
     @FocusState private var isFocused: Bool
 
@@ -327,93 +330,32 @@ struct DetailEpisodeNavCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            NavigationLink(value: AppDestination.item(id: episode.item.id)) {
-                ZStack(alignment: .bottom) {
-                    LuneArtworkImage(
-                        path: episode.item.backdropURL ?? episode.item.posterURL ?? fallbackBackdropPath,
-                        alignment: .top,
-                        fallbackMarkSize: 56
-                    )
-                    .frame(width: 460, height: 259)
-
-                    if progressFraction != nil {
-                        LinearGradient(
-                            colors: [.clear, Color.black.opacity(0.45)],
-                            startPoint: .top,
-                            endPoint: .bottom
+            cardTrigger
+                .buttonStyle(.card)
+                .buttonBorderShape(.roundedRectangle(radius: LuneRadius.lg))
+                .focused($isFocused)
+                .onChange(of: isFocused) { _, focused in
+                    onFocusChange?(focused)
+                }
+                .contextMenu {
+                    Button(action: onPlay) {
+                        Label(
+                            progressFraction != nil ? "Resume Episode" : "Play Episode",
+                            systemImage: "play.fill"
                         )
-                        .frame(height: 56)
-                        .allowsHitTesting(false)
                     }
-
-                    VStack {
-                        HStack(spacing: 8) {
-                            if isCurrentEpisode {
-                                LunePosterBadge("Current", style: .standard)
-                            }
-                            Spacer(minLength: 0)
-                            if let durationText {
-                                LunePosterBadge(durationText)
-                            }
-                            if isWatched {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .bold))
-                                    Text("Watched")
-                                        .font(.system(size: 13, weight: .semibold))
-                                }
-                                .foregroundStyle(LuneColor.ink)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color.black.opacity(0.62), in: Capsule())
-                                .glassEffect(.clear, in: Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
-                                )
-                            }
+                    if progressFraction != nil {
+                        Button(action: onStartOver) {
+                            Label("Start Over", systemImage: "arrow.counterclockwise")
                         }
-                        .padding(14)
-                        Spacer(minLength: 0)
                     }
-
-                    if let progressFraction {
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(Color.black.opacity(0.65))
-                                Rectangle()
-                                    .fill(LuneColor.accent)
-                                    .frame(width: proxy.size.width * progressFraction)
-                            }
-                        }
-                        .frame(height: 4)
+                    Button(action: onToggleWatched) {
+                        Label(
+                            isWatched ? "Mark Unwatched" : "Mark Watched",
+                            systemImage: isWatched ? "eye.slash" : "checkmark.circle"
+                        )
                     }
                 }
-                .frame(width: 460, height: 259)
-                .clipped()
-            }
-            .buttonStyle(.card)
-            .buttonBorderShape(.roundedRectangle(radius: LuneRadius.lg))
-            .focused($isFocused)
-            .contextMenu {
-                Button(action: onPlay) {
-                    Label(
-                        progressFraction != nil ? "Resume Episode" : "Play Episode",
-                        systemImage: "play.fill"
-                    )
-                }
-                if progressFraction != nil {
-                    Button(action: onStartOver) {
-                        Label("Start Over", systemImage: "arrow.counterclockwise")
-                    }
-                }
-                Button(action: onToggleWatched) {
-                    Label(
-                        isWatched ? "Mark Unwatched" : "Mark Watched",
-                        systemImage: isWatched ? "eye.slash" : "checkmark.circle"
-                    )
-                }
-            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.item.title)
@@ -434,6 +376,85 @@ struct DetailEpisodeNavCard: View {
             .frame(width: 460, alignment: .leading)
         }
         .frame(width: 460, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var cardTrigger: some View {
+        if let onSelect {
+            Button(action: onSelect) {
+                cardArtwork
+            }
+        } else {
+            NavigationLink(value: AppDestination.item(id: episode.item.id)) {
+                cardArtwork
+            }
+        }
+    }
+
+    private var cardArtwork: some View {
+        ZStack(alignment: .bottom) {
+            LuneArtworkImage(
+                path: episode.item.backdropURL ?? episode.item.posterURL ?? fallbackBackdropPath,
+                alignment: .top,
+                fallbackMarkSize: 56
+            )
+            .frame(width: 460, height: 259)
+
+            if progressFraction != nil {
+                LinearGradient(
+                    colors: [.clear, Color.black.opacity(0.45)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 56)
+                .allowsHitTesting(false)
+            }
+
+            VStack {
+                HStack(spacing: 8) {
+                    if isCurrentEpisode {
+                        LunePosterBadge("Current", style: .standard)
+                    }
+                    Spacer(minLength: 0)
+                    if let durationText {
+                        LunePosterBadge(durationText)
+                    }
+                    if isWatched {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("Watched")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(LuneColor.ink)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .glassEffect(.clear, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+                        )
+                    }
+                }
+                .padding(14)
+                Spacer(minLength: 0)
+            }
+
+            if let progressFraction {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color.black.opacity(0.65))
+                        Rectangle()
+                            .fill(LuneColor.accent)
+                            .frame(width: proxy.size.width * progressFraction)
+                    }
+                }
+                .frame(height: 4)
+            }
+        }
+        .frame(width: 460, height: 259)
+        .clipped()
     }
 }
 

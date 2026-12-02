@@ -14,6 +14,9 @@ public struct SeriesDetailView: View {
     @State private var detail: SeriesDetailDTO?
     @State private var similar: SimilarItemsResponse?
     @State private var selectedSeasonNumber: Int?
+    @State private var focusedEpisodeID: String?
+    @State private var featuredEpisodeID: String?
+    @State private var didSetInitialFocus = false
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var inWatchlist = false
@@ -59,8 +62,26 @@ public struct SeriesDetailView: View {
             ?? detail.seasons.first?.episodes.first
     }
 
+    private var featuredEpisode: SeriesEpisodeDTO? {
+        guard let featuredEpisodeID else { return nil }
+        if let match = selectedSeason?.episodes.first(where: { $0.item.id == featuredEpisodeID }) {
+            return match
+        }
+        guard let detail else { return nil }
+        for season in detail.seasons {
+            if let match = season.episodes.first(where: { $0.item.id == featuredEpisodeID }) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    private var heroEpisode: SeriesEpisodeDTO? {
+        featuredEpisode ?? primaryEpisode
+    }
+
     private var primaryPlayTitle: String {
-        guard let ep = primaryEpisode else { return "Play" }
+        guard let ep = heroEpisode else { return "Play" }
         let code = DetailFormatting.episodeCode(
             season: ep.item.seasonNumber,
             episode: ep.item.episodeNumber,
@@ -91,7 +112,10 @@ public struct SeriesDetailView: View {
                 detailContent(detail)
                     .defaultFocus($defaultFocusTarget, .play)
                     .onAppear {
-                        defaultFocusTarget = .play
+                        if !didSetInitialFocus {
+                            didSetInitialFocus = true
+                            defaultFocusTarget = .play
+                        }
                     }
             } else if isLoading {
                 loadingState
@@ -100,6 +124,14 @@ public struct SeriesDetailView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: focusedEpisodeID) {
+            // Debounce so sweeping across the season shelf doesn't flicker the hero.
+            guard let targetID = focusedEpisodeID, targetID != featuredEpisodeID else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            featuredEpisodeID = targetID
+        }
         .task(id: "\(libraryID)::\(seriesTitle)::\(router.libraryRefreshEpoch)") {
             await loadData()
         }
@@ -134,7 +166,26 @@ public struct SeriesDetailView: View {
     }
 
     private func heroHeader(_ detail: SeriesDetailDTO) -> some View {
-        HStack(alignment: .bottom, spacing: 48) {
+        let preview = featuredEpisode
+        let eyebrowText: String = {
+            if let preview {
+                let code = DetailFormatting.episodeCode(
+                    season: preview.item.seasonNumber,
+                    episode: preview.item.episodeNumber,
+                    absolute: preview.item.absoluteEpisodeNumber
+                )
+                return [code, detail.title].compactMap { $0 }.joined(separator: " · ")
+            }
+            return detail.libraryKind == "anime" ? "ANIME SERIES" : "SERIES"
+        }()
+        let displayTitle = preview?.item.title ?? detail.title
+        let displayOriginalTitle = preview == nil ? detail.originalTitle : preview?.item.originalTitle
+        let displayOverview = (preview?.item.overview?.isEmpty == false)
+            ? preview?.item.overview
+            : detail.overview
+        let backdropPath = preview?.item.backdropURL ?? detail.backdropURL ?? detail.posterURL
+
+        return HStack(alignment: .bottom, spacing: 48) {
             LuneArtworkImage(path: detail.posterURL, alignment: .top, fallbackMarkSize: 56)
                 .frame(width: 260, height: 390)
                 .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
@@ -146,22 +197,24 @@ public struct SeriesDetailView: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 // Eyebrow
-                Text(detail.libraryKind == "anime" ? "ANIME SERIES" : "SERIES")
+                Text(eyebrowText)
                     .font(LuneFont.pill)
-                    .tracking(1.6)
+                    .tracking(preview == nil ? 1.6 : 0.6)
                     .foregroundStyle(LuneColor.inkSecondary)
+                    .luneTabular()
+                    .lineLimit(1)
 
                 // Title + optional originalTitle
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(detail.title)
+                    Text(displayTitle)
                         .font(LuneFont.heroTitle)
                         .tracking(LuneFont.Tracking.heroTitle)
                         .foregroundStyle(LuneColor.ink)
                         .lineLimit(2)
 
-                    if let original = detail.originalTitle,
+                    if let original = displayOriginalTitle,
                        !original.isEmpty,
-                       original.caseInsensitiveCompare(detail.title) != .orderedSame {
+                       original.caseInsensitiveCompare(displayTitle) != .orderedSame {
                         Text(original)
                             .font(.system(size: 24, weight: .regular))
                             .foregroundStyle(LuneColor.inkSecondary)
@@ -170,10 +223,14 @@ public struct SeriesDetailView: View {
                 }
 
                 // Tabular metadata strip
-                metadataStrip(detail)
+                if let preview {
+                    episodeMetadataStrip(preview.item)
+                } else {
+                    metadataStrip(detail)
+                }
 
                 // 3-line inline expandable Liquid Glass synopsis
-                if let overview = detail.overview, !overview.isEmpty {
+                if let overview = displayOverview, !overview.isEmpty {
                     ExpandableSynopsisButton(text: overview)
                 }
 
@@ -189,7 +246,7 @@ public struct SeriesDetailView: View {
         .frame(maxWidth: .infinity, minHeight: 760, alignment: .bottomLeading)
         .background(alignment: .top) {
             LuneArtworkImage(
-                path: detail.backdropURL ?? detail.posterURL,
+                path: backdropPath,
                 contentMode: .fill,
                 alignment: .top,
                 fallbackMarkSize: 80
@@ -200,6 +257,52 @@ public struct SeriesDetailView: View {
         }
         .clipped()
         .focusSection()
+    }
+
+    private func episodeMetadataStrip(_ item: MediaItemSummaryDTO) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let contentRating = item.contentRating, !contentRating.isEmpty {
+                LuneGlassPill(contentRating)
+            }
+
+            if let year = item.year {
+                Text(String(year))
+                    .font(LuneFont.cardSubtitle)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .luneTabular()
+            }
+
+            if let duration = DetailFormatting.durationLabel(ms: item.durationMS) {
+                Text(duration)
+                    .font(LuneFont.cardSubtitle)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .luneTabular()
+            }
+
+            if let rating = item.rating, rating > 0 {
+                LuneGlassPill(
+                    String(format: "%.1f", rating),
+                    systemImage: "star.fill",
+                    foregroundColor: LuneColor.warning
+                )
+            }
+
+            if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
+                LuneGlassPill(res)
+            }
+
+            if let hdr = DetailFormatting.hdrLabel(item.videoHDR) {
+                LuneGlassPill(hdr)
+            }
+
+            if let ch = DetailFormatting.audioChannelsLabel(item.audioChannels) {
+                LuneGlassPill(ch)
+            }
+
+            if item.dualAudio == true {
+                LuneTelemetryPill("DUAL AUDIO")
+            }
+        }
     }
 
     private func metadataStrip(_ detail: SeriesDetailDTO) -> some View {
@@ -239,7 +342,7 @@ public struct SeriesDetailView: View {
     private func actionBar(_ detail: SeriesDetailDTO) -> some View {
         GlassEffectContainer(spacing: 20) {
             HStack(spacing: 20) {
-                if let ep = primaryEpisode {
+                if let ep = heroEpisode {
                     LunePrimaryButton(primaryPlayTitle, systemImage: "play.fill") {
                         let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
                         router.play(
@@ -299,6 +402,8 @@ public struct SeriesDetailView: View {
                             let isSelected = selectedSeason?.seasonNumber == season.seasonNumber
                             LuneSecondaryGlassButton(label, isActive: isSelected) {
                                 selectedSeasonNumber = season.seasonNumber
+                                focusedEpisodeID = nil
+                                featuredEpisodeID = nil
                             }
                         }
 
@@ -333,7 +438,7 @@ public struct SeriesDetailView: View {
                             DetailEpisodeNavCard(
                                 episode: episode,
                                 fallbackBackdropPath: detail.backdropURL ?? detail.posterURL,
-                                isCurrentEpisode: false,
+                                isCurrentEpisode: featuredEpisode?.item.id == episode.item.id,
                                 onPlay: {
                                     let startMS = (episode.progress?.completed == true) ? 0 : episode.progress?.positionMS
                                     router.play(
@@ -351,6 +456,13 @@ public struct SeriesDetailView: View {
                                 },
                                 onToggleWatched: {
                                     Task { await toggleEpisodeWatched(episode) }
+                                },
+                                onFocusChange: { focused in
+                                    if focused {
+                                        focusedEpisodeID = episode.item.id
+                                    } else if focusedEpisodeID == episode.item.id {
+                                        focusedEpisodeID = nil
+                                    }
                                 }
                             )
                         }

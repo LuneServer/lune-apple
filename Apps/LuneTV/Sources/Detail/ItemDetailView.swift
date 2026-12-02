@@ -11,6 +11,10 @@ public struct ItemDetailView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
 
+    @State private var currentItemID: String
+    @State private var focusedSeasonEpisodeID: String?
+    @State private var loadedSeasonKey: String?
+    @State private var didSetInitialFocus = false
     @State private var item: MediaItemDetailDTO?
     @State private var seasonEpisodes: [SeriesEpisodeDTO] = []
     @State private var seasonNumberLabel: String?
@@ -41,6 +45,7 @@ public struct ItemDetailView: View {
 
     public init(itemID: String) {
         self.itemID = itemID
+        _currentItemID = State(initialValue: itemID)
     }
 
     private var enabledPosterBadges: [String] {
@@ -72,7 +77,10 @@ public struct ItemDetailView: View {
                 detailContent(item)
                     .defaultFocus($defaultFocusTarget, .play)
                     .onAppear {
-                        defaultFocusTarget = .play
+                        if !didSetInitialFocus {
+                            didSetInitialFocus = true
+                            defaultFocusTarget = .play
+                        }
                     }
             } else if isLoading {
                 loadingState
@@ -81,7 +89,18 @@ public struct ItemDetailView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-        .task(id: "\(itemID)::\(router.libraryRefreshEpoch)") {
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: itemID) { _, newValue in
+            currentItemID = newValue
+        }
+        .task(id: focusedSeasonEpisodeID) {
+            // Debounce so sweeping across the season shelf doesn't thrash episode detail loads.
+            guard let targetID = focusedSeasonEpisodeID, targetID != currentItemID else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            currentItemID = targetID
+        }
+        .task(id: "\(currentItemID)::\(router.libraryRefreshEpoch)") {
             await loadData()
         }
     }
@@ -119,7 +138,10 @@ public struct ItemDetailView: View {
     }
 
     private func heroHeader(_ item: MediaItemDetailDTO) -> some View {
-        HStack(alignment: .bottom, spacing: 48) {
+        let hasLeadingChapterThumbnails = seasonEpisodes.isEmpty
+            && item.chapters.contains { $0.thumbnailURL?.isEmpty == false }
+
+        return HStack(alignment: .bottom, spacing: 48) {
             LuneArtworkImage(path: item.posterURL ?? item.backdropURL, alignment: .top, fallbackMarkSize: 56)
                 .frame(width: 260, height: 390)
                 .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
@@ -173,8 +195,8 @@ public struct ItemDetailView: View {
         }
         .padding(.horizontal, 80)
         .padding(.bottom, 40)
-        .padding(.top, 180)
-        .frame(maxWidth: .infinity, minHeight: 760, alignment: .bottomLeading)
+        .padding(.top, hasLeadingChapterThumbnails ? 140 : 180)
+        .frame(maxWidth: .infinity, minHeight: hasLeadingChapterThumbnails ? 716 : 760, alignment: .bottomLeading)
         .background(alignment: .top) {
             LuneArtworkImage(
                 path: item.backdropURL ?? item.posterURL,
@@ -396,6 +418,27 @@ public struct ItemDetailView: View {
                             },
                             onToggleWatched: {
                                 Task { await toggleSeasonEpisodeWatched(ep) }
+                            },
+                            onSelect: {
+                                currentItemID = ep.item.id
+                                if ep.item.id == item.id {
+                                    let startMS = (item.progress?.completed == true) ? 0 : item.progress?.positionMS
+                                    launchPlayback(item: item, startPositionMS: startMS)
+                                } else {
+                                    let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
+                                    router.play(
+                                        itemID: ep.item.id,
+                                        title: ep.item.title,
+                                        startPositionMs: startMS
+                                    )
+                                }
+                            },
+                            onFocusChange: { focused in
+                                if focused {
+                                    focusedSeasonEpisodeID = ep.item.id
+                                } else if focusedSeasonEpisodeID == ep.item.id {
+                                    focusedSeasonEpisodeID = nil
+                                }
                             }
                         )
                     }
@@ -675,42 +718,65 @@ public struct ItemDetailView: View {
     }
 
     private func loadData() async {
+        let targetID = currentItemID
         if item == nil {
             isLoading = true
         }
         errorMessage = nil
         do {
-            let loaded = try await session.client.itemDetail(id: itemID)
+            let loaded = try await session.client.itemDetail(id: targetID)
+            guard !Task.isCancelled, targetID == currentItemID else { return }
+
+            let isNewItem = item?.id != loaded.id
             item = loaded
             inWatchlist = loaded.inWatchlist
             isFavorite = loaded.isFavorite
             isWatched = loaded.progress?.completed == true
-            if selectedAudioIndex == nil {
+            if isNewItem {
                 selectedAudioIndex = loaded.selectedAudioIndex
-            }
-            if selectedSubtitleIndex == nil {
                 selectedSubtitleIndex = loaded.selectedSubtitleIndex
+                expandedPanel = nil
+            } else {
+                if selectedAudioIndex == nil {
+                    selectedAudioIndex = loaded.selectedAudioIndex
+                }
+                if selectedSubtitleIndex == nil {
+                    selectedSubtitleIndex = loaded.selectedSubtitleIndex
+                }
             }
             isLoading = false
 
-            async let similarTask = try? session.client.similarItems(id: itemID, limit: 12)
             if loaded.kind == "episode", let seriesTitle = loaded.seriesTitle, !seriesTitle.isEmpty {
-                async let seriesTask = try? session.client.seriesDetail(libraryID: loaded.libraryID, title: seriesTitle)
-                let (sim, seriesDetail) = await (similarTask, seriesTask)
-                similar = sim
-                if let seriesDetail {
-                    let targetSeason = loaded.seasonNumber ?? 1
-                    if let season = seriesDetail.seasons.first(where: { $0.seasonNumber == targetSeason }) {
+                let targetSeason = loaded.seasonNumber ?? 1
+                let seasonKey = "\(loaded.libraryID)::\(seriesTitle)::\(targetSeason)::\(router.libraryRefreshEpoch)"
+                let needsSeasonRefresh = loadedSeasonKey != seasonKey || seasonEpisodes.isEmpty
+
+                if needsSeasonRefresh {
+                    async let similarTask = try? session.client.similarItems(id: targetID, limit: 12)
+                    async let seriesTask = try? session.client.seriesDetail(libraryID: loaded.libraryID, title: seriesTitle)
+                    let (sim, seriesDetail) = await (similarTask, seriesTask)
+                    guard !Task.isCancelled, targetID == currentItemID else { return }
+                    similar = sim
+                    if let seriesDetail,
+                       let season = seriesDetail.seasons.first(where: { $0.seasonNumber == targetSeason }) {
                         seasonEpisodes = season.episodes
                         seasonNumberLabel = season.isSpecials ? "More from Specials" : "More from Season \(season.seasonNumber)"
+                        loadedSeasonKey = seasonKey
                     }
+                } else if similar == nil {
+                    let sim = try? await session.client.similarItems(id: targetID, limit: 12)
+                    guard !Task.isCancelled, targetID == currentItemID else { return }
+                    similar = sim
                 }
             } else {
-                similar = await similarTask
+                let sim = try? await session.client.similarItems(id: targetID, limit: 12)
+                guard !Task.isCancelled, targetID == currentItemID else { return }
+                similar = sim
             }
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, targetID == currentItemID else { return }
             errorMessage = error.localizedDescription
             isLoading = false
         }
@@ -719,13 +785,15 @@ public struct ItemDetailView: View {
     private func toggleWatchlist() async {
         isMutating = true
         defer { isMutating = false }
+        let targetID = currentItemID
         let target = !inWatchlist
         do {
             if target {
-                _ = try await session.client.addToWatchlist(itemID: itemID)
+                _ = try await session.client.addToWatchlist(itemID: targetID)
             } else {
-                try await session.client.removeFromWatchlist(itemID: itemID)
+                try await session.client.removeFromWatchlist(itemID: targetID)
             }
+            guard targetID == currentItemID else { return }
             inWatchlist = target
             router.notifyLibraryMutation()
         } catch {}
@@ -734,13 +802,15 @@ public struct ItemDetailView: View {
     private func toggleFavorite() async {
         isMutating = true
         defer { isMutating = false }
+        let targetID = currentItemID
         let target = !isFavorite
         do {
             if target {
-                _ = try await session.client.addToFavorites(itemID: itemID)
+                _ = try await session.client.addToFavorites(itemID: targetID)
             } else {
-                try await session.client.removeFromFavorites(itemID: itemID)
+                try await session.client.removeFromFavorites(itemID: targetID)
             }
+            guard targetID == currentItemID else { return }
             isFavorite = target
             router.notifyLibraryMutation()
         } catch {}
@@ -809,13 +879,24 @@ private struct SeriesBreadcrumbLink: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
             }
-            .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.ink)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .foregroundStyle(LuneColor.ink)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(
+                Capsule()
+                    .fill(LuneColor.tone.opacity(isFocused ? 0.22 : 0.12))
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        LuneColor.tone.opacity(isFocused ? 0.48 : 0.18),
+                        lineWidth: 1
+                    )
+            )
+            .scaleEffect(isFocused ? 1.05 : 1.0)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
         }
-        .buttonStyle(.glass)
-        .tint(LuneColor.tone.opacity(0.12))
-        .buttonBorderShape(.capsule)
+        .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
     }
 }
