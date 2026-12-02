@@ -74,23 +74,15 @@ public enum AppleTVCapabilities {
         #endif
     }
 
-    /// Probes runtime hardware & display capabilities for Apple TV 4K / Apple platforms.
+    /// Shared display, HDR, and device-name probe used by both playback engines without touching `AVAudioSession`.
     @MainActor
-    public static func probe(
-        maxBitrate: Int64? = nil,
-        audioStreamIndex: Int? = nil,
-        burnSubtitleStreamIndex: Int? = nil,
-        startPositionMS: Int64? = nil,
-        forceTranscode: Bool? = nil,
-        clientName: String? = nil
-    ) async -> ClientCapabilities {
-        let outputChannels = await configureAudioSessionForPlayback()
-
-        var videoCodecs = ["h264", "hevc"]
-        if VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) {
-            videoCodecs.append("av1")
-        }
-
+    private static func probeDeviceDisplay(clientName: String?) -> (
+        supportsHDR: Bool,
+        supportsDoVi: Bool,
+        maxWidth: Int,
+        maxHeight: Int,
+        clientName: String
+    ) {
         let supportsHDR: Bool
         let supportsDoVi: Bool
         #if os(tvOS) || os(iOS)
@@ -100,14 +92,6 @@ public enum AppleTVCapabilities {
         #else
         supportsHDR = true
         supportsDoVi = false
-        #endif
-
-        let maxAudioChannels: Int
-        #if os(tvOS) || os(iOS)
-        maxAudioChannels = max(2, min(8, outputChannels))
-        #else
-        _ = outputChannels
-        maxAudioChannels = 6
         #endif
 
         let maxWidth: Int
@@ -138,29 +122,64 @@ public enum AppleTVCapabilities {
             #endif
         }
 
+        return (supportsHDR, supportsDoVi, maxWidth, maxHeight, resolvedClientName)
+    }
+
+    /// Probes runtime hardware & display capabilities for Apple TV 4K / Apple platforms.
+    @MainActor
+    public static func probe(
+        maxBitrate: Int64? = nil,
+        audioStreamIndex: Int? = nil,
+        burnSubtitleStreamIndex: Int? = nil,
+        startPositionMS: Int64? = nil,
+        forceTranscode: Bool? = nil,
+        clientName: String? = nil
+    ) async -> ClientCapabilities {
+        let outputChannels = await configureAudioSessionForPlayback()
+        let display = probeDeviceDisplay(clientName: clientName)
+
+        var videoCodecs = ["h264", "hevc"]
+        if VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) {
+            videoCodecs.append("av1")
+        }
+
+        let maxAudioChannels: Int
+        #if os(tvOS) || os(iOS)
+        maxAudioChannels = max(2, min(8, outputChannels))
+        #else
+        _ = outputChannels
+        maxAudioChannels = 6
+        #endif
+
         return ClientCapabilities(
             containers: ["mp4", "m4v", "mov"],
             videoCodecs: videoCodecs,
             audioCodecs: ["aac", "ac3", "eac3", "flac", "mp3"],
             supports10BitH264: false,
             supports10BitHEVC: true,
-            supportsHDR: supportsHDR,
-            supportsDoVi: supportsDoVi,
+            supportsHDR: display.supportsHDR,
+            supportsDoVi: display.supportsDoVi,
             maxAudioChannels: maxAudioChannels,
             maxBitrate: maxBitrate,
-            maxWidth: maxWidth,
-            maxHeight: maxHeight,
+            maxWidth: display.maxWidth,
+            maxHeight: display.maxHeight,
             audioStreamIndex: audioStreamIndex,
             burnSubtitleStreamIndex: burnSubtitleStreamIndex,
             startPositionMS: startPositionMS,
             forceTranscode: forceTranscode,
-            clientName: resolvedClientName
+            clientName: display.clientName
         )
     }
 
     /// Probes capabilities when using `AetherEngine` (FFmpeg demux + VideoToolbox/dav1d + libass/PGS):
     /// enables Direct Play for MKV/WebM/TS/MP4, 10-bit H.264 (Hi10P anime), FLAC/Opus/DTS/TrueHD,
     /// and client-side audio/subtitle track switching without server remuxing or burn-in.
+    ///
+    /// Deliberately does **not** touch `AVAudioSession`: `AetherEngine` configures `.playback` /
+    /// `.moviePlayback` itself, activates the session after its display-mode play gate so HDMI/Atmos
+    /// negotiation doesn't race with HDR/frame-rate switching, and matches output channels per track
+    /// instead of forcing `preferredOutputNumberOfChannels = maximumOutputNumberOfChannels` on stereo
+    /// or 5.1 content.
     @MainActor
     public static func probeForAether(
         maxBitrate: Int64? = nil,
@@ -168,14 +187,7 @@ public enum AppleTVCapabilities {
         forceTranscode: Bool? = nil,
         clientName: String? = nil
     ) async -> ClientCapabilities {
-        let base = await probe(
-            maxBitrate: maxBitrate,
-            audioStreamIndex: nil,
-            burnSubtitleStreamIndex: nil,
-            startPositionMS: startPositionMS,
-            forceTranscode: forceTranscode,
-            clientName: clientName
-        )
+        let display = probeDeviceDisplay(clientName: clientName)
 
         return ClientCapabilities(
             containers: ["mkv", "mp4", "m4v", "mov", "webm", "ts", "m2ts", "avi", "wmv"],
@@ -183,17 +195,17 @@ public enum AppleTVCapabilities {
             audioCodecs: ["aac", "ac3", "eac3", "flac", "alac", "mp3", "opus", "vorbis", "dts", "truehd", "pcm_s16le", "pcm_s24le"],
             supports10BitH264: true,
             supports10BitHEVC: true,
-            supportsHDR: base.supportsHDR,
-            supportsDoVi: base.supportsDoVi,
-            maxAudioChannels: max(6, base.maxAudioChannels ?? 8),
+            supportsHDR: display.supportsHDR,
+            supportsDoVi: display.supportsDoVi,
+            maxAudioChannels: 8,
             maxBitrate: maxBitrate,
-            maxWidth: base.maxWidth,
-            maxHeight: base.maxHeight,
+            maxWidth: display.maxWidth,
+            maxHeight: display.maxHeight,
             audioStreamIndex: nil,
             burnSubtitleStreamIndex: nil,
             startPositionMS: startPositionMS,
             forceTranscode: forceTranscode,
-            clientName: base.clientName
+            clientName: display.clientName
         )
     }
 }
