@@ -373,21 +373,35 @@ private struct LuneTabNavigationStack<Content: View>: View {
         return nil
     }
 
+    private func navigate(to destination: AppDestination) {
+        // Already open further back (series → episode → its series breadcrumb): go back to
+        // it instead of stacking another copy that takes an extra Menu press per loop.
+        if let index = path.lastIndex(of: destination) {
+            path.removeSubrange((index + 1)...)
+            return
+        }
+        if isSearchTab && path.isEmpty {
+            // Pushing a `.toolbar(.hidden, for: .tabBar)` destination from the `.searchable`
+            // root widens the container mid-transition, visibly stretching the search bar
+            // divider and content underneath during the crossfade.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                path.append(destination)
+            }
+        } else {
+            path.append(destination)
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             content()
                 .onExitCommand(perform: exitCommandHandler)
+                .environment(\.luneNavigate, navigate(to:))
                 .navigationDestination(for: AppDestination.self) { destination in
-                    switch destination {
-                    case let .item(id):
-                        ItemDetailView(itemID: id)
-                    case let .series(libraryID, title):
-                        SeriesDetailView(libraryID: libraryID, seriesTitle: title)
-                    case let .discover(kind, value):
-                        DiscoverView(kind: kind, value: value)
-                    case let .recent(libraryID, name):
-                        RecentLibraryView(libraryID: libraryID, libraryName: name)
-                    }
+                    destinationView(for: destination)
+                        .environment(\.luneNavigate, navigate(to:))
                 }
         }
         .onChange(of: resetToken) { _, _ in
@@ -395,25 +409,20 @@ private struct LuneTabNavigationStack<Content: View>: View {
                 path = []
             }
         }
-        .environment(\.luneNavigate) { destination in
-            // Already open further back (series → episode → its series breadcrumb): go back to
-            // it instead of stacking another copy that takes an extra Menu press per loop.
-            if let index = path.lastIndex(of: destination) {
-                path.removeSubrange((index + 1)...)
-                return
-            }
-            if isSearchTab && path.isEmpty {
-                // Pushing a `.toolbar(.hidden, for: .tabBar)` destination from the `.searchable`
-                // root widens the container mid-transition, visibly stretching the search bar
-                // divider and content underneath during the crossfade.
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    path.append(destination)
-                }
-            } else {
-                path.append(destination)
-            }
+        .environment(\.luneNavigate, navigate(to:))
+    }
+
+    @ViewBuilder
+    private func destinationView(for destination: AppDestination) -> some View {
+        switch destination {
+        case let .item(id):
+            ItemDetailView(itemID: id)
+        case let .series(libraryID, title):
+            SeriesDetailView(libraryID: libraryID, seriesTitle: title)
+        case let .discover(kind, value):
+            DiscoverView(kind: kind, value: value)
+        case let .recent(libraryID, name):
+            RecentLibraryView(libraryID: libraryID, libraryName: name)
         }
     }
 }

@@ -28,7 +28,6 @@ struct RecentLibraryView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
-    @Environment(\.luneNavigate) private var navigate
 
     @State private var entries: [RecentEntry] = []
     @State private var isLoading = true
@@ -77,35 +76,34 @@ struct RecentLibraryView: View {
                                 .tracking(LuneFont.Tracking.heroTitle)
                                 .foregroundStyle(LuneColor.ink)
                         }
-                        .padding(.horizontal, 80)
+                        .padding(.horizontal, LuneSpacing.tabRootGridInset)
                         .padding(.top, 48)
 
                         LazyVGrid(columns: columns, spacing: 56) {
                             ForEach(entries) { entry in
                                 switch entry {
                                 case let .series(series):
-                                    LunePosterCard(
+                                    DetailPosterNavCard(
+                                        destination: .series(libraryID: series.libraryID, title: series.title),
                                         title: series.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: series),
                                         artworkPath: series.posterURL,
                                         badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
-                                    ) {
-                                        navigate(.series(libraryID: series.libraryID, title: series.title))
-                                    }
+                                    )
 
                                 case let .item(item):
-                                    LunePosterCard(
+                                    DetailPosterNavCard(
+                                        destination: .item(id: item.id),
                                         title: item.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: item),
                                         artworkPath: item.posterURL,
                                         badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
-                                    ) {
-                                        navigate(.item(id: item.id))
-                                    }
+                                    )
                                 }
                             }
                         }
-                        .padding(.horizontal, 80)
+                        // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
+                        .padding(.horizontal, LuneSpacing.tabRootGridInset)
                     }
                     .padding(.bottom, 80)
                 }
@@ -113,6 +111,7 @@ struct RecentLibraryView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(libraryID)|\(router.libraryRefreshEpoch)") {
             await loadRecent()
         }
