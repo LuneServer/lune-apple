@@ -796,17 +796,33 @@ private struct AboutSheet: View {
                         .luneTabular()
                 }
 
-                VStack(alignment: .leading, spacing: 14) {
-                    Image("tmdb_logo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 22)
-                        .accessibilityLabel("The Movie Database (TMDB)")
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Image("tmdb_logo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 22)
+                            .accessibilityLabel("The Movie Database (TMDB)")
 
-                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(LuneColor.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Divider()
+                        .overlay(LuneColor.hairline)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("IMDb")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(LuneColor.ink)
+
+                        Text("Information courtesy of IMDb (https://www.imdb.com). Used with permission.")
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(36)
