@@ -391,9 +391,6 @@ struct HomeView: View {
             ?? LuneShellFormat.formatDuration(ms: item.durationMS) {
             subtitleParts.append(duration)
         }
-        if let rating = item.contentRating, !rating.isEmpty {
-            subtitleParts.append(rating)
-        }
 
         var pills: [String] = []
         if let res = LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight) {
@@ -413,6 +410,7 @@ struct HomeView: View {
                 externalRatings: item.externalRatings,
                 activeSources: session.activeRatingSources
             ),
+            contentRating: item.contentRating,
             technicalPills: pills,
             isDualAudio: item.dualAudio ?? false,
             overview: item.overview,
@@ -436,7 +434,6 @@ struct HomeView: View {
             if series.seasonCount > 0 {
                 subtitleParts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
             }
-            if let rating = series.contentRating, !rating.isEmpty { subtitleParts.append(rating) }
 
             var pills: [String] = []
             if let res = LuneShellFormat.formatResolution(width: series.videoWidth, height: series.videoHeight) {
@@ -455,6 +452,7 @@ struct HomeView: View {
                     externalRatings: series.externalRatings,
                     activeSources: session.activeRatingSources
                 ),
+                contentRating: series.contentRating,
                 technicalPills: pills,
                 isDualAudio: series.dualAudio ?? false,
                 overview: series.overview,
@@ -473,7 +471,6 @@ struct HomeView: View {
                 subtitleParts.append(String(year))
             }
             if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) { subtitleParts.append(duration) }
-            if let rating = item.contentRating, !rating.isEmpty { subtitleParts.append(rating) }
 
             var pills: [String] = []
             if let res = LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight) {
@@ -492,6 +489,7 @@ struct HomeView: View {
                     externalRatings: item.externalRatings,
                     activeSources: session.activeRatingSources
                 ),
+                contentRating: item.contentRating,
                 technicalPills: pills,
                 isDualAudio: item.dualAudio ?? false,
                 overview: item.overview,

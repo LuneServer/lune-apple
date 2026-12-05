@@ -261,6 +261,15 @@ public struct SeriesDetailView: View {
 
     private func episodeMetadataStrip(_ item: MediaItemSummaryDTO) -> some View {
         HStack(alignment: .center, spacing: 12) {
+            let badges = LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                externalRatings: item.externalRatings,
+                activeSources: session.activeRatingSources
+            )
+            if !badges.isEmpty {
+                LuneRatingBadgesView(items: badges)
+            }
+
             if let contentRating = item.contentRating, !contentRating.isEmpty {
                 LuneGlassPill(contentRating)
             }
@@ -277,15 +286,6 @@ public struct SeriesDetailView: View {
                     .font(LuneFont.cardSubtitle)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .luneTabular()
-            }
-
-            let badges = LuneShellFormat.ratingBadges(
-                rating: item.rating,
-                externalRatings: item.externalRatings,
-                activeSources: session.activeRatingSources
-            )
-            if !badges.isEmpty {
-                LuneRatingBadgesView(items: badges)
             }
 
             if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
@@ -308,6 +308,15 @@ public struct SeriesDetailView: View {
 
     private func metadataStrip(_ detail: SeriesDetailDTO) -> some View {
         HStack(alignment: .center, spacing: 12) {
+            let badges = LuneShellFormat.ratingBadges(
+                rating: detail.rating,
+                externalRatings: detail.externalRatings,
+                activeSources: session.activeRatingSources
+            )
+            if !badges.isEmpty {
+                LuneRatingBadgesView(items: badges)
+            }
+
             if let contentRating = detail.contentRating, !contentRating.isEmpty {
                 LuneGlassPill(contentRating)
             }
@@ -317,15 +326,6 @@ public struct SeriesDetailView: View {
                     .font(LuneFont.cardSubtitle)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .luneTabular()
-            }
-
-            let badges = LuneShellFormat.ratingBadges(
-                rating: detail.rating,
-                externalRatings: detail.externalRatings,
-                activeSources: session.activeRatingSources
-            )
-            if !badges.isEmpty {
-                LuneRatingBadgesView(items: badges)
             }
 
             Text(seasonEpisodeSummary(detail))

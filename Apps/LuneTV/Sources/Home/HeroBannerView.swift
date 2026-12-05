@@ -8,6 +8,7 @@ struct HeroBannerContent: Sendable, Hashable {
     let title: String
     let subtitleParts: [String]
     let ratingBadges: [LuneRatingBadgeItem]
+    var contentRating: String? = nil
     let technicalPills: [String]
     let isDualAudio: Bool
     let overview: String?
@@ -69,6 +70,10 @@ struct HeroBannerView: View {
             HStack(spacing: 12) {
                 if !content.ratingBadges.isEmpty {
                     LuneRatingBadgesView(items: content.ratingBadges)
+                }
+
+                if let contentRating = content.contentRating, !contentRating.isEmpty {
+                    LuneGlassPill(contentRating)
                 }
 
                 if !content.subtitleParts.isEmpty {
