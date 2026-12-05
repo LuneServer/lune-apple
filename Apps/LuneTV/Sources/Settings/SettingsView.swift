@@ -657,7 +657,7 @@ private struct SubtitleStylePreviewRow: View {
 }
 
 /// Applies explicit `LuneColor.ink` to Settings form rows only in Light mode (see `rightSettingsForm`).
-private struct LightModeFormInk: ViewModifier {
+struct LightModeFormInk: ViewModifier {
     let isLight: Bool
 
     func body(content: Content) -> some View {
@@ -676,7 +676,7 @@ private struct LightModeFormInk: ViewModifier {
 /// tvOS hides a grouped `Form`'s `Section` header slot while focus is outside the form (e.g. in the
 /// `.sidebarAdaptable` tab bar) and fades it in when focus enters, so headers seemed to "pop up".
 /// A regular row is always laid out, so the headers are present from the first frame.
-private struct SettingsSectionHeader: View {
+struct SettingsSectionHeader: View {
     let title: String
 
     init(_ title: String) {
@@ -698,7 +698,7 @@ private struct SettingsSectionHeader: View {
 }
 
 /// Settings section footer drawn as a plain, non-focusable form row (see `SettingsSectionHeader`).
-private struct SettingsSectionFooter: View {
+struct SettingsSectionFooter: View {
     let text: String
 
     init(_ text: String) {
