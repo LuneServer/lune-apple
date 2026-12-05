@@ -39,6 +39,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
     public let setupRequired: Bool
     public let requestsEnabled: Bool
     public let collectionsEnabled: Bool
+    public let availableRatingSources: [RatingSource]
     public let authMethods: [String]
 
     public init(
@@ -50,6 +51,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         setupRequired: Bool,
         requestsEnabled: Bool,
         collectionsEnabled: Bool = false,
+        availableRatingSources: [RatingSource] = RatingSource.defaultAvailableSources,
         authMethods: [String]
     ) {
         self.brand = brand
@@ -60,6 +62,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         self.setupRequired = setupRequired
         self.requestsEnabled = requestsEnabled
         self.collectionsEnabled = collectionsEnabled
+        self.availableRatingSources = availableRatingSources
         self.authMethods = authMethods
     }
 
@@ -73,6 +76,11 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         self.setupRequired = try container.decode(Bool.self, forKey: .setupRequired)
         self.requestsEnabled = try container.decodeIfPresent(Bool.self, forKey: .requestsEnabled) ?? false
         self.collectionsEnabled = try container.decodeIfPresent(Bool.self, forKey: .collectionsEnabled) ?? false
+        if let rawSources = try container.decodeIfPresent([String].self, forKey: .availableRatingSources) {
+            self.availableRatingSources = rawSources.compactMap { RatingSource(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) }
+        } else {
+            self.availableRatingSources = RatingSource.defaultAvailableSources
+        }
         self.authMethods = try container.decodeIfPresent([String].self, forKey: .authMethods) ?? []
     }
 
@@ -85,6 +93,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         case setupRequired = "setup_required"
         case requestsEnabled = "requests_enabled"
         case collectionsEnabled = "collections_enabled"
+        case availableRatingSources = "available_rating_sources"
         case authMethods = "auth_methods"
     }
 

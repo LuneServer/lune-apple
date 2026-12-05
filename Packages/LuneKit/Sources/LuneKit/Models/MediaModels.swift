@@ -173,6 +173,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let backdropURL: String?
     public let overview: String?
     public let rating: Double?
+    public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]?
     public let createdAt: Date
@@ -206,6 +207,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         backdropURL: String? = nil,
         overview: String? = nil,
         rating: Double? = nil,
+        externalRatings: ExternalRatingsDTO? = nil,
         contentRating: String? = nil,
         genres: [String]? = nil,
         createdAt: Date
@@ -238,6 +240,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.backdropURL = backdropURL
         self.overview = overview
         self.rating = rating
+        self.externalRatings = externalRatings
         self.contentRating = contentRating
         self.genres = genres
         self.createdAt = createdAt
@@ -265,6 +268,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case dualAudio = "dual_audio"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case createdAt = "created_at"
     }
@@ -485,6 +489,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let backdropURL: String?
     public let overview: String?
     public let rating: Double?
+    public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let createdAt: Date
 
@@ -542,6 +547,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         backdropURL = try c.decodeIfPresent(String.self, forKey: .backdropURL)
         overview = try c.decodeIfPresent(String.self, forKey: .overview)
         rating = try c.decodeIfPresent(Double.self, forKey: .rating)
+        externalRatings = try c.decodeIfPresent(ExternalRatingsDTO.self, forKey: .externalRatings)
         contentRating = try c.decodeIfPresent(String.self, forKey: .contentRating)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
 
@@ -600,6 +606,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
             backdropURL: backdropURL,
             overview: overview,
             rating: rating,
+            externalRatings: externalRatings,
             contentRating: contentRating,
             genres: genres,
             createdAt: createdAt
@@ -630,6 +637,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         case dualAudio = "dual_audio"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case createdAt = "created_at"
         case releaseDate = "release_date"

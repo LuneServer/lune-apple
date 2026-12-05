@@ -489,6 +489,23 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsSectionHeader("Ratings")
+                ForEach(session.availableRatingSources, id: \.self) { source in
+                    Toggle(
+                        source.displayName,
+                        isOn: Binding(
+                            get: { prefs.effectiveRatingSources.contains(source) },
+                            set: { enabled in
+                                toggleRatingSource(source, enabled: enabled)
+                            }
+                        )
+                    )
+                }
+
+                SettingsSectionFooter("Choose which ratings appear on the Home banner and media pages.")
+            }
+
+            Section {
                 SettingsSectionHeader("Poster Badges")
                 ForEach(PosterBadge.allCases, id: \.self) { badge in
                     Toggle(
@@ -610,6 +627,19 @@ struct SettingsView: View {
         change(&style)
         guard style != prefs.subtitleStyle else { return }
         prefs.subtitleStyle = style
+        savePreferences()
+    }
+
+    private func toggleRatingSource(_ source: RatingSource, enabled: Bool) {
+        var current = prefs.effectiveRatingSources
+        if enabled {
+            if !current.contains(source) {
+                current.append(source)
+            }
+        } else {
+            current.removeAll { $0 == source }
+        }
+        prefs.ratingSources = current
         savePreferences()
     }
 

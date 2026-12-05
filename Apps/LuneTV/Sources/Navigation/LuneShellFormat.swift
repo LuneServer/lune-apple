@@ -171,6 +171,39 @@ enum LuneShellFormat {
         }
     }
 
+    static func ratingBadges(
+        rating: Double?,
+        externalRatings: ExternalRatingsDTO?,
+        activeSources: [RatingSource]
+    ) -> [LuneRatingBadgeItem] {
+        var out: [LuneRatingBadgeItem] = []
+        for source in activeSources {
+            switch source {
+            case .imdb:
+                if let imdb = externalRatings?.imdb, imdb > 0 {
+                    out.append(LuneRatingBadgeItem(id: "imdb", kind: .imdb, value: String(format: "%.1f", imdb)))
+                }
+            case .rtCritic:
+                if let score = externalRatings?.rtCritic, score > 0 {
+                    out.append(LuneRatingBadgeItem(id: "rt_critic", kind: .rtCritic(fresh: score >= 60), value: "\(score)%"))
+                }
+            case .rtAudience:
+                if let score = externalRatings?.rtAudience, score > 0 {
+                    out.append(LuneRatingBadgeItem(id: "rt_audience", kind: .rtAudience(positive: score >= 60), value: "\(score)%"))
+                }
+            case .metacritic:
+                if let score = externalRatings?.metacritic, score > 0 {
+                    out.append(LuneRatingBadgeItem(id: "metacritic", kind: .metacritic(score: score), value: "\(score)"))
+                }
+            case .tmdb:
+                if let tmdb = rating, tmdb > 0 {
+                    out.append(LuneRatingBadgeItem(id: "tmdb", kind: .tmdb, value: String(format: "%.1f", tmdb)))
+                }
+            }
+        }
+        return out
+    }
+
     static func formatCountdown(seconds: Int) -> String {
         let clamped = max(0, seconds)
         let mins = clamped / 60
