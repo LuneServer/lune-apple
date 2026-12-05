@@ -172,7 +172,7 @@ struct HomeView: View {
                                         title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: item),
                                         artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                     ) {
                                         navigate(.item(id: item.id))
                                     }
@@ -203,7 +203,7 @@ struct HomeView: View {
                                                 title: series.title,
                                                 subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                                 artworkPath: series.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
                                             ) {
                                                 navigate(.series(libraryID: series.libraryID, title: series.title))
                                             }
@@ -212,7 +212,7 @@ struct HomeView: View {
                                                 title: LuneShellFormat.cardTitle(for: item),
                                                 subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                                 artworkPath: item.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                             ) {
                                                 navigate(.item(id: item.id))
                                             }

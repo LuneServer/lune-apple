@@ -27,10 +27,11 @@ private enum LibraryGridEntry: Identifiable, Sendable, Hashable {
         }
     }
 
-    var sortRating: Double {
+    /// Titles without a score from `source` sort last, as on the server.
+    func sortRating(_ source: RatingSource) -> Double {
         switch self {
-        case let .series(s): return s.rating ?? 0
-        case let .item(i): return i.rating ?? 0
+        case let .series(s): return source.score(rating: s.rating, externalRatings: s.externalRatings) ?? 0
+        case let .item(i): return source.score(rating: i.rating, externalRatings: i.externalRatings) ?? 0
         }
     }
 
@@ -121,6 +122,7 @@ struct LibraryBrowseView: View {
                     LibraryFilterBar(
                         libraryKind: library.kind,
                         facets: facets,
+                        ratingSource: session.primaryRatingSource,
                         state: $filterState
                     )
                     .padding(.top, 12)
@@ -156,6 +158,7 @@ struct LibraryBrowseView: View {
                         LibraryFilterBar(
                             libraryKind: library.kind,
                             facets: facets,
+                            ratingSource: session.primaryRatingSource,
                             state: $filterState
                         )
                         .padding(.top, 12)
@@ -198,8 +201,8 @@ struct LibraryBrowseView: View {
         .task(id: library.id) {
             await loadFacets()
         }
-        .task(id: "\(library.id)|\(filterState.hashValue)|\(router.libraryRefreshEpoch)") {
-            let queryKey = "\(library.id)|\(filterState.hashValue)"
+        .task(id: "\(library.id)|\(filterState.hashValue)|\(session.primaryRatingSource.rawValue)|\(router.libraryRefreshEpoch)") {
+            let queryKey = "\(library.id)|\(filterState.hashValue)|\(session.primaryRatingSource.rawValue)"
             let isSoftRefresh = queryKey == lastQueryKey && !entries.isEmpty
             lastQueryKey = queryKey
             await reload(firstPageLimit: isSoftRefresh ? min(maxPageSize, max(pageSize, nextOffset)) : pageSize)
@@ -214,7 +217,7 @@ struct LibraryBrowseView: View {
                 title: series.title,
                 subtitle: LuneShellFormat.cardSubtitle(for: series),
                 artworkPath: series.posterURL,
-                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
             ) {
                 navigate(.series(libraryID: series.libraryID, title: series.title))
             }
@@ -224,7 +227,7 @@ struct LibraryBrowseView: View {
                 title: item.title,
                 subtitle: LuneShellFormat.cardSubtitle(for: item),
                 artworkPath: item.posterURL,
-                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
             ) {
                 navigate(.item(id: item.id))
             }
@@ -244,6 +247,7 @@ struct LibraryBrowseView: View {
             libraryID: library.id,
             genre: filterState.genre,
             contentRating: filterState.contentRating,
+            minRating: filterState.minRating.map(Double.init),
             year: filterState.year,
             watched: filterState.watched == .all ? nil : filterState.watched.rawValue,
             sort: filterState.sort.rawValue
@@ -255,6 +259,7 @@ struct LibraryBrowseView: View {
             libraryID: library.id,
             genre: filterState.genre,
             contentRating: filterState.contentRating,
+            minRating: filterState.minRating.map(Double.init),
             year: filterState.year,
             watched: filterState.watched == .all ? nil : filterState.watched.rawValue,
             sort: filterState.sort.rawValue,
@@ -389,7 +394,8 @@ struct LibraryBrowseView: View {
         case .year:
             return list.sorted { $0.sortYear > $1.sortYear }
         case .rating:
-            return list.sorted { $0.sortRating > $1.sortRating }
+            let source = session.primaryRatingSource
+            return list.sorted { $0.sortRating(source) > $1.sortRating(source) }
         }
     }
 }

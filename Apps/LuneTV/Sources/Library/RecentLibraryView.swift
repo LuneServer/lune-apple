@@ -70,7 +70,7 @@ struct RecentLibraryView: View {
                                         title: series.title,
                                         subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                         artworkPath: series.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
                                     )
 
                                 case let .item(item, _):
@@ -79,7 +79,7 @@ struct RecentLibraryView: View {
                                         title: LuneShellFormat.cardTitle(for: item),
                                         subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                         artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                     )
                                 }
                             }

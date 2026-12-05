@@ -122,7 +122,7 @@ struct CollectionDetailView: View {
                                     title: item.title,
                                     subtitle: LuneShellFormat.cardSubtitle(for: item),
                                     artworkPath: item.posterURL,
-                                    badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                    badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                 )
                             }
                         }

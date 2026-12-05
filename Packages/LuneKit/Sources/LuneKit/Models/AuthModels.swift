@@ -45,6 +45,33 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable, Ide
     }
 }
 
+extension RatingSource {
+    /// A title's score from this source on a 0–10 scale, as the server's filter and sort read it.
+    public func score(rating: Double?, externalRatings: ExternalRatingsDTO?) -> Double? {
+        let value: Double?
+        switch self {
+        case .imdb: value = externalRatings?.imdb
+        case .rtCritic: value = externalRatings?.rtCritic.map { Double($0) / 10 }
+        case .rtAudience: value = externalRatings?.rtAudience.map { Double($0) / 10 }
+        case .metacritic: value = externalRatings?.metacritic.map { Double($0) / 10 }
+        case .tmdb: value = rating
+        }
+        guard let value, value > 0 else { return nil }
+        return value
+    }
+
+    /// A minimum-score choice (0–10) worded in this source's own scale.
+    public func minimumScoreLabel(_ minimum: Int) -> String {
+        switch self {
+        case .imdb: return "IMDb \(minimum).0+"
+        case .rtCritic: return "RT \(minimum * 10)%+"
+        case .rtAudience: return "Audience \(minimum * 10)%+"
+        case .metacritic: return "Metacritic \(minimum * 10)+"
+        case .tmdb: return "TMDB \(minimum).0+"
+        }
+    }
+}
+
 /// Cached third-party ratings returned on movies, series, Continue Watching, and Next Up DTOs.
 public struct ExternalRatingsDTO: Codable, Sendable, Hashable {
     public let imdb: Double?
