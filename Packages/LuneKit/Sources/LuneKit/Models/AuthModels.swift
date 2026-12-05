@@ -330,6 +330,16 @@ public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let isManaged: Bool
     public let maxContentRating: String?
     public let current: Bool
+    /// What switching to this profile needs from the caller, as the server reports it for the
+    /// current profile: `.pin` (its own PIN), `.ownerPIN` (the household owner's PIN) or
+    /// `.ownerPassword` (the owner's password). `nil` means nothing.
+    public let switchRequires: ProfileSwitchRequirement?
+
+    /// The prompt to show before switching: the server's `switch_requires`, or the profile's own
+    /// PIN for servers that do not report it.
+    public var effectiveSwitchRequirement: ProfileSwitchRequirement? {
+        switchRequires ?? (hasPin ? .pin : nil)
+    }
 
     public init(
         id: String,
@@ -340,7 +350,8 @@ public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         hasPin: Bool = false,
         isManaged: Bool = false,
         maxContentRating: String? = nil,
-        current: Bool = false
+        current: Bool = false,
+        switchRequires: ProfileSwitchRequirement? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -351,6 +362,7 @@ public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.isManaged = isManaged
         self.maxContentRating = maxContentRating
         self.current = current
+        self.switchRequires = switchRequires
     }
 
     public init(from decoder: Decoder) throws {
@@ -364,6 +376,10 @@ public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         isManaged = try c.decodeIfPresent(Bool.self, forKey: .isManaged) ?? false
         maxContentRating = try c.decodeIfPresent(String.self, forKey: .maxContentRating)
         current = try c.decodeIfPresent(Bool.self, forKey: .current) ?? false
+        // Unknown future values decode as nil rather than failing the whole profile list.
+        switchRequires = (try? c.decodeIfPresent(String.self, forKey: .switchRequires))
+            .flatMap { $0 }
+            .flatMap(ProfileSwitchRequirement.init(rawValue:))
     }
 
     enum CodingKeys: String, CodingKey {
@@ -375,7 +391,19 @@ public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case hasPin = "has_pin"
         case isManaged = "is_managed"
         case maxContentRating = "max_content_rating"
+        case switchRequires = "switch_requires"
     }
+}
+
+/// What a profile switch needs (`ProfileSummaryDTO.switch_requires`).
+public enum ProfileSwitchRequirement: String, Codable, Sendable, Hashable {
+    /// The target profile's own PIN, sent as `pin`.
+    case pin
+    /// The household owner's PIN, sent as `pin`: a managed profile is switching to a less
+    /// restricted profile that has no PIN of its own.
+    case ownerPIN = "owner_pin"
+    /// The household owner's password, sent as `password` (the owner has no PIN).
+    case ownerPassword = "owner_password"
 }
 
 public struct CreateProfileRequest: Codable, Sendable, Hashable {
@@ -470,23 +498,27 @@ public struct ProfilesListResponse: Codable, Sendable, Hashable {
 public struct SwitchProfileRequest: Codable, Sendable, Hashable {
     public let profileID: String
     public let pin: String?
+    /// The household owner's password, when the profile's `switchRequires` is `.ownerPassword`.
+    public let password: String?
     public let clientKind: String
     public let clientName: String?
 
     public init(
         profileID: String,
         pin: String? = nil,
+        password: String? = nil,
         clientKind: String = "app",
         clientName: String? = nil
     ) {
         self.profileID = profileID
         self.pin = pin
+        self.password = password
         self.clientKind = clientKind
         self.clientName = clientName
     }
 
     enum CodingKeys: String, CodingKey {
-        case pin
+        case pin, password
         case profileID = "profile_id"
         case clientKind = "client_kind"
         case clientName = "client_name"

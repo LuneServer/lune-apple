@@ -692,6 +692,88 @@ struct LuneClientFeatureTests {
         #expect(pinResp.hasPin == true)
     }
 
+    @Test("Owner approval challenges decode switch_requires, send password, and never refresh tokens")
+    func ownerApprovalChallenge() async throws {
+        let (client, store) = await makeAuthenticatedClient()
+        let refreshCalls = FeatureCounter()
+
+        FeatureMockURLProtocol.handler = { request in
+            let url = request.url!
+            if url.path == "/api/v1/auth/refresh" {
+                refreshCalls.increment()
+                return (HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            if url.path == "/api/v1/profiles", request.httpMethod == "GET" {
+                let body = """
+                {
+                  "profiles": [
+                    {"id": "owner", "display_name": "Dan", "is_kids": false, "has_pin": false, "current": false, "switch_requires": "owner_password"},
+                    {"id": "teen", "display_name": "Teen", "is_kids": false, "has_pin": false, "current": false, "switch_requires": "owner_pin"},
+                    {"id": "kid", "display_name": "Kid", "is_kids": true, "has_pin": false, "current": true},
+                    {"id": "future", "display_name": "Future", "is_kids": false, "has_pin": false, "current": false, "switch_requires": "retina_scan"}
+                  ]
+                }
+                """
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            if url.path == "/api/v1/profiles/switch", request.httpMethod == "POST" {
+                let obj = (try? JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any]) ?? [:]
+                guard let password = obj["password"] as? String else {
+                    let resp = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: [
+                        "X-Lune-Profile-Auth-Error": "owner_password_required",
+                        "X-Lune-Owner-Auth-Required": "password"
+                    ])!
+                    return (resp, Data(#"{"status":401,"detail":"household owner password required"}"#.utf8))
+                }
+                if password != "owner-secret" {
+                    // No "pin" anywhere in the body: the header alone must stop a token refresh.
+                    let resp = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: [
+                        "X-Lune-Profile-Auth-Error": "invalid_owner_password"
+                    ])!
+                    return (resp, Data(#"{"status":401,"detail":"invalid household owner password"}"#.utf8))
+                }
+                let body = """
+                {
+                  "user": {"id": "owner", "username": "dan", "display_name": "Dan", "role": "admin",
+                           "all_libraries": true, "can_request": true, "auto_approve_requests": true,
+                           "totp_enabled": false, "totp_required": false, "is_kids": false, "has_pin": false,
+                           "household_visible": true, "preferences": {}},
+                  "session_id": "sess-owner",
+                  "access_token": "token-owner",
+                  "refresh_token": "refresh-owner",
+                  "expires_at": "2099-01-01T00:00:00Z"
+                }
+                """
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            }
+            return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        let profiles = try await client.listProfiles()
+        #expect(profiles.map(\.effectiveSwitchRequirement) == [.ownerPassword, .ownerPIN, nil, nil])
+
+        do {
+            _ = try await client.switchProfile(profileID: "owner")
+            Issue.record("Expected an owner password challenge")
+        } catch let error as LuneAPIError {
+            #expect(error.profileAuthChallenge == .ownerPasswordRequired)
+            #expect(error.profileAuthChallenge?.switchRequirement == .ownerPassword)
+            #expect(error.isPINRequired == false)
+        }
+
+        do {
+            _ = try await client.switchProfile(profileID: "owner", password: "wrong")
+            Issue.record("Expected an invalid owner password error")
+        } catch let error as LuneAPIError {
+            #expect(error.profileAuthChallenge == .invalidOwnerPassword)
+        }
+        #expect(refreshCalls.value == 0)
+
+        let switched = try await client.switchProfile(profileID: "owner", password: "owner-secret")
+        #expect(switched.user.id == "owner")
+        #expect(await store.load()?.accessToken == "token-owner")
+    }
+
     @Test("createProfile, updateProfile, and deleteProfile hit expected endpoints")
     func managedProfileCRUD() async throws {
         let (client, _) = await makeAuthenticatedClient()
@@ -955,5 +1037,23 @@ struct LuneClientFeatureTests {
         let reset = try await session.updateAvatarIcon("")
         #expect(reset.avatarIcon == nil)
         #expect(session.currentUser?.avatarIcon == nil)
+    }
+}
+
+/// Thread-safe call counter for mock URL handlers.
+final class FeatureCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
     }
 }

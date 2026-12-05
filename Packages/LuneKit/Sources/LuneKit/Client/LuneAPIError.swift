@@ -12,6 +12,28 @@ public struct ProblemDetailsEnvelope: Codable, Sendable, Hashable {
     public let errors: [ProblemDetailError]?
 }
 
+/// `X-Lune-Profile-Auth-Error` values: why a profile switch or PIN change was refused. These
+/// 401s are about a PIN or the household owner's approval, never an expired session.
+public enum ProfileAuthChallenge: String, Sendable, Hashable {
+    case pinRequired = "pin_required"
+    case invalidPIN = "invalid_pin"
+    case ownerPINRequired = "owner_pin_required"
+    case ownerPasswordRequired = "owner_password_required"
+    case invalidOwnerPassword = "invalid_owner_password"
+    case currentPINRequired = "current_pin_required"
+    case invalidCurrentPassword = "invalid_current_password"
+
+    /// The prompt a switch needs next, when this challenge asks for one.
+    public var switchRequirement: ProfileSwitchRequirement? {
+        switch self {
+        case .pinRequired: return .pin
+        case .ownerPINRequired: return .ownerPIN
+        case .ownerPasswordRequired: return .ownerPassword
+        default: return nil
+        }
+    }
+}
+
 public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     case invalidServerURL(String)
     case notLuneServer(String)
@@ -19,6 +41,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     case unauthorized(detail: String)
     case totpRequired(detail: String)
     case pinRequired(detail: String)
+    /// A profile PIN / owner-approval challenge, from `X-Lune-Profile-Auth-Error`.
+    case profileAuth(ProfileAuthChallenge, detail: String)
     case totpEnrollmentRequired(detail: String)
     case forbidden(detail: String)
     case notFound(detail: String)
@@ -34,7 +58,7 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
 
     public var httpStatus: Int? {
         switch self {
-        case .unauthorized, .totpRequired, .pinRequired:
+        case .unauthorized, .totpRequired, .pinRequired, .profileAuth:
             return 401
         case .totpEnrollmentRequired, .forbidden, .deviceDenied:
             return 403
@@ -78,10 +102,22 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     }
 
     public var isPINRequired: Bool {
-        if case .pinRequired = self {
+        switch self {
+        case .pinRequired:
             return true
+        case let .profileAuth(challenge, _):
+            return challenge == .pinRequired || challenge == .ownerPINRequired
+        default:
+            return false
         }
-        return false
+    }
+
+    /// The profile PIN / owner-approval challenge, if this is one.
+    public var profileAuthChallenge: ProfileAuthChallenge? {
+        if case let .profileAuth(challenge, _) = self {
+            return challenge
+        }
+        return nil
     }
 
     public var errorDescription: String? {
@@ -97,6 +133,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         case let .totpRequired(detail):
             return detail
         case let .pinRequired(detail):
+            return detail
+        case let .profileAuth(_, detail):
             return detail
         case let .totpEnrollmentRequired(detail):
             return detail
@@ -130,6 +168,19 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         }
     }
 
+    /// Reads `X-Lune-Profile-Auth-Error`, falling back to `X-Lune-PIN-Required` from older servers.
+    /// Non-nil means a 401 is a PIN/owner-approval challenge, not an expired session.
+    public static func profileAuthChallenge(in response: HTTPURLResponse) -> ProfileAuthChallenge? {
+        let raw = response.value(forHTTPHeaderField: "X-Lune-Profile-Auth-Error")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let raw, !raw.isEmpty {
+            // An unknown value from a newer server is still a profile challenge.
+            return ProfileAuthChallenge(rawValue: raw) ?? .invalidPIN
+        }
+        return nil
+    }
+
     /// Parses an HTTP error response from Lune (RFC 9457 Problem Details or raw `{status, detail}`).
     public static func from(
         response: HTTPURLResponse,
@@ -144,6 +195,7 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         let pinHeader = response.value(forHTTPHeaderField: "X-Lune-PIN-Required")?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased() == "true"
+        let profileAuth = profileAuthChallenge(in: response)
 
         let envelope = try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data)
         let rawDetail: String
@@ -177,6 +229,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         case 401:
             if totpHeader {
                 return .totpRequired(detail: rawDetail)
+            }
+            if let profileAuth {
+                return .profileAuth(profileAuth, detail: rawDetail)
             }
             if pinHeader {
                 return .pinRequired(detail: rawDetail)

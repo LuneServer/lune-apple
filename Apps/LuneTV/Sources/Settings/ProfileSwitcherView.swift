@@ -17,6 +17,9 @@ struct ProfileSwitcherView: View {
     @State private var errorMessage: String?
     @State private var isSwitching = false
     @State private var pinTargetProfile: ProfileSummaryDTO?
+    /// What the open prompt asks for: the profile's own PIN, or the household owner's PIN or
+    /// password when a managed profile switches to one with fewer restrictions.
+    @State private var authMode: ProfileSwitchRequirement = .pin
     @State private var pinError: String?
     @State private var showIconPicker = false
 
@@ -28,9 +31,24 @@ struct ProfileSwitcherView: View {
         ZStack {
             OnboardingAmbientBackground()
 
-            if let target = pinTargetProfile {
+            if let target = pinTargetProfile, authMode == .ownerPassword {
+                OwnerPasswordEntryOverlay(
+                    profile: target,
+                    isSubmitting: isSwitching,
+                    errorMessage: pinError,
+                    onSubmit: { password in
+                        Task {
+                            await performSwitch(to: target, password: password)
+                        }
+                    },
+                    onCancel: cancelPrompt
+                )
+                .id("password-\(target.id)")
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if let target = pinTargetProfile {
                 ProfilePINEntryOverlay(
                     profile: target,
+                    asksOwner: authMode == .ownerPIN,
                     isSubmitting: isSwitching,
                     errorMessage: pinError,
                     onSubmit: { enteredPIN in
@@ -38,11 +56,9 @@ struct ProfileSwitcherView: View {
                             await performSwitch(to: target, pin: enteredPIN)
                         }
                     },
-                    onCancel: {
-                        pinTargetProfile = nil
-                        pinError = nil
-                    }
+                    onCancel: cancelPrompt
                 )
+                .id("pin-\(target.id)-\(authMode.rawValue)")
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 profileSelectionContent
@@ -63,10 +79,7 @@ struct ProfileSwitcherView: View {
 
     private var exitCommandHandler: (() -> Void)? {
         if pinTargetProfile != nil {
-            return {
-                pinTargetProfile = nil
-                pinError = nil
-            }
+            return cancelPrompt
         }
         if isEmbeddedInTab {
             return nil
@@ -192,6 +205,17 @@ struct ProfileSwitcherView: View {
         .padding(.vertical, 60)
     }
 
+    private func cancelPrompt() {
+        pinTargetProfile = nil
+        pinError = nil
+    }
+
+    private func openPrompt(for profile: ProfileSummaryDTO, mode: ProfileSwitchRequirement) {
+        authMode = mode
+        pinError = nil
+        pinTargetProfile = profile
+    }
+
     private func close() {
         if isEmbeddedInTab {
             onSwitched?()
@@ -215,7 +239,8 @@ struct ProfileSwitcherView: View {
                 hasPin: profile.hasPin,
                 isManaged: profile.isManaged,
                 maxContentRating: profile.maxContentRating,
-                current: profile.current
+                current: profile.current,
+                switchRequires: profile.switchRequires
             )
         }
     }
@@ -240,16 +265,20 @@ struct ProfileSwitcherView: View {
             close()
             return
         }
-        if profile.hasPin {
-            pinTargetProfile = profile
+        if let requirement = profile.effectiveSwitchRequirement {
+            openPrompt(for: profile, mode: requirement)
         } else {
             Task {
-                await performSwitch(to: profile, pin: nil)
+                await performSwitch(to: profile)
             }
         }
     }
 
-    private func performSwitch(to profile: ProfileSummaryDTO, pin: String?) async {
+    private func performSwitch(
+        to profile: ProfileSummaryDTO,
+        pin: String? = nil,
+        password: String? = nil
+    ) async {
         guard !isSwitching else { return }
         isSwitching = true
         errorMessage = nil
@@ -257,7 +286,7 @@ struct ProfileSwitcherView: View {
         defer { isSwitching = false }
 
         do {
-            _ = try await session.switchProfile(profileID: profile.id, pin: pin)
+            _ = try await session.switchProfile(profileID: profile.id, pin: pin, password: password)
             router.activePlayback = nil
             router.showProfileSwitcher = false
             router.notifyLibraryMutation()
@@ -267,9 +296,12 @@ struct ProfileSwitcherView: View {
                 dismiss()
             }
         } catch let apiError as LuneAPIError {
-            if apiError.isPINRequired {
-                if pinTargetProfile == nil {
-                    pinTargetProfile = profile
+            if let requirement = apiError.profileAuthChallenge?.switchRequirement
+                ?? (apiError.isPINRequired ? .pin : nil) {
+                // The profile list was stale or the server wants a different credential: open
+                // the prompt it asked for. A repeat of the open prompt means the entry was wrong.
+                if pinTargetProfile == nil || authMode != requirement {
+                    openPrompt(for: profile, mode: requirement)
                 } else {
                     pinError = apiError.localizedDescription
                 }
@@ -323,8 +355,8 @@ private struct ProfileCardButton: View {
                         y: isFocused ? 12 : 6
                     )
 
-                    if profile.hasPin {
-                        Image(systemName: "lock.fill")
+                    if profile.effectiveSwitchRequirement != nil {
+                        Image(systemName: profile.effectiveSwitchRequirement == .pin ? "lock.fill" : "person.badge.key.fill")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(LuneColor.ink)
                             .frame(width: 42, height: 42)
@@ -401,6 +433,8 @@ struct ProfileAvatarCircle: View {
 
 private struct ProfilePINEntryOverlay: View {
     let profile: ProfileSummaryDTO
+    /// The household owner's PIN approves this switch, not the profile's own.
+    var asksOwner: Bool = false
     let isSubmitting: Bool
     let errorMessage: String?
     let onSubmit: (String) -> Void
@@ -443,9 +477,12 @@ private struct ProfilePINEntryOverlay: View {
                                 .foregroundStyle(LuneColor.ink)
                         }
 
-                        Text("Enter your profile PIN to continue.")
+                        Text(asksOwner
+                             ? "Ask the account owner to enter their PIN."
+                             : "Enter your profile PIN to continue.")
                             .font(LuneFont.body)
                             .foregroundStyle(LuneColor.inkSecondary)
+                            .multilineTextAlignment(.center)
                     }
 
                     // PIN dot indicator
@@ -543,6 +580,102 @@ private struct ProfilePINEntryOverlay: View {
     private func submit() {
         guard pin.count >= minPinLength, !isSubmitting else { return }
         onSubmit(pin)
+    }
+}
+
+// MARK: - Owner Password Approval Overlay
+
+/// Shown when a managed profile switches to one with fewer restrictions and the household owner
+/// has no PIN: the owner approves the switch with their account password.
+private struct OwnerPasswordEntryOverlay: View {
+    let profile: ProfileSummaryDTO
+    let isSubmitting: Bool
+    let errorMessage: String?
+    let onSubmit: (String) -> Void
+    let onCancel: () -> Void
+
+    @State private var password = ""
+    @FocusState private var isFieldFocused: Bool
+
+    var body: some View {
+        LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+            HStack(alignment: .center, spacing: 64) {
+                VStack(spacing: 20) {
+                    ProfileAvatarCircle(
+                        avatarURL: profile.avatarURL,
+                        avatarIcon: profile.avatarIcon,
+                        size: 120
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(LuneColor.tone.opacity(0.24), lineWidth: 2)
+                    )
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.badge.key.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(LuneColor.inkSecondary)
+                        Text(profile.displayName)
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(LuneColor.ink)
+                    }
+                }
+                .frame(width: 300)
+
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("Ask the account owner to enter their password.")
+                        .font(LuneFont.body)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    SecureField("Owner's password", text: $password)
+                        .font(.system(size: 26, weight: .regular))
+                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .focused($isFieldFocused)
+                        .onSubmit(submit)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(LuneColor.danger)
+                    } else {
+                        Color.clear.frame(height: 26)
+                    }
+
+                    GlassEffectContainer(spacing: 18) {
+                        HStack(spacing: 18) {
+                            LunePrimaryButton(
+                                isSubmitting ? "Unlocking…" : "Unlock",
+                                systemImage: "lock.open.fill"
+                            ) {
+                                submit()
+                            }
+                            .disabled(password.isEmpty || isSubmitting)
+
+                            LuneSecondaryGlassButton("Back", systemImage: "chevron.left", minHeight: 60) {
+                                onCancel()
+                            }
+                            .disabled(isSubmitting)
+                        }
+                    }
+                }
+                .frame(width: 560)
+            }
+        }
+        .onAppear {
+            isFieldFocused = true
+        }
+        .onChange(of: errorMessage) { _, newValue in
+            if newValue != nil {
+                password = ""
+            }
+        }
+    }
+
+    private func submit() {
+        guard !password.isEmpty, !isSubmitting else { return }
+        onSubmit(password)
     }
 }
 

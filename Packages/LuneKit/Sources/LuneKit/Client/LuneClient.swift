@@ -906,6 +906,7 @@ public actor LuneClient {
     public func switchProfile(
         profileID: String,
         pin: String? = nil,
+        password: String? = nil,
         clientKind: String = "app",
         clientName: String? = nil
     ) async throws -> SwitchProfileResponse {
@@ -915,6 +916,7 @@ public actor LuneClient {
             body: SwitchProfileRequest(
                 profileID: profileID,
                 pin: pin,
+                password: password,
                 clientKind: clientKind,
                 clientName: clientName
             ),
@@ -1127,14 +1129,12 @@ public actor LuneClient {
 
         let (data, response) = try await executeDataRequest(request)
 
+        // A PIN / owner-approval 401 is answered by the user, not by refreshing tokens.
         let isPINChallenge = response.statusCode == 401 && (
-            response.value(forHTTPHeaderField: "X-Lune-PIN-Required")?
+            LuneAPIError.profileAuthChallenge(in: response) != nil
+            || response.value(forHTTPHeaderField: "X-Lune-PIN-Required")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased() == "true"
-            || (
-                (path == "/api/v1/profiles/switch" || path == "/api/v1/users/me/pin")
-                && (String(data: data, encoding: .utf8)?.localizedCaseInsensitiveContains("pin") == true)
-            )
         )
 
         if authenticated, response.statusCode == 401, !isPINChallenge, let creds = credentials {

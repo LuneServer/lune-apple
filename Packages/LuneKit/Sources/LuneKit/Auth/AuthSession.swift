@@ -201,6 +201,7 @@ public final class AuthSession {
     public func switchProfile(
         profileID: String,
         pin: String? = nil,
+        password: String? = nil,
         clientName: String = "Lune Apple TV"
     ) async throws -> UserDTO {
         cancelDevicePolling()
@@ -209,6 +210,7 @@ public final class AuthSession {
             let tokenResponse = try await client.switchProfile(
                 profileID: profileID,
                 pin: pin,
+                password: password,
                 clientKind: "app",
                 clientName: clientName
             )
