@@ -2,29 +2,10 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// Unified entry for Recently Added shelves (supports series, movies, and mixed anime libraries).
-enum HomeShelfEntry: Identifiable, Sendable, Hashable {
-    case series(SeriesSummaryDTO)
-    case item(MediaItemSummaryDTO)
-
-    var id: String {
-        switch self {
-        case let .series(s): return "series:\(s.id)"
-        case let .item(i): return "item:\(i.id)"
-        }
-    }
-
-    var addedAt: Date {
-        switch self {
-        case let .series(s): return s.latestAddedAt
-        case let .item(i): return i.createdAt
-        }
-    }
-}
-
 struct HomeLibraryShelf: Identifiable, Sendable, Hashable {
     let library: LibraryDTO
-    let entries: [HomeShelfEntry]
+    /// Server-built Recently Added cards (`GET /api/v1/libraries/{id}/recent`).
+    let entries: [RecentlyAddedEntryDTO]
     var id: String { library.id }
 }
 
@@ -217,19 +198,19 @@ struct HomeView: View {
                                 ) {
                                     ForEach(shelf.entries) { entry in
                                         switch entry {
-                                        case let .series(series):
+                                        case let .series(series, newEpisodeCount, _, _):
                                             LunePosterCard(
                                                 title: series.title,
-                                                subtitle: LuneShellFormat.cardSubtitle(for: series),
+                                                subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                                 artworkPath: series.posterURL,
                                                 badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
                                             ) {
                                                 navigate(.series(libraryID: series.libraryID, title: series.title))
                                             }
-                                        case let .item(item):
+                                        case let .item(item, _):
                                             LunePosterCard(
-                                                title: item.title,
-                                                subtitle: LuneShellFormat.cardSubtitle(for: item),
+                                                title: LuneShellFormat.cardTitle(for: item),
+                                                subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                                 artworkPath: item.posterURL,
                                                 badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
                                             ) {
@@ -334,7 +315,7 @@ struct HomeView: View {
             Button {
                 router.play(
                     itemID: item.id,
-                    title: item.title,
+                    title: LuneShellFormat.cardTitle(for: item),
                     startPositionMs: entry.progress?.positionMS
                 )
             } label: {
@@ -442,9 +423,9 @@ struct HomeView: View {
         )
     }
 
-    private func makeHero(from entry: HomeShelfEntry, libraryName: String) -> HeroBannerContent {
+    private func makeHero(from entry: RecentlyAddedEntryDTO, libraryName: String) -> HeroBannerContent {
         switch entry {
-        case let .series(series):
+        case let .series(series, _, _, _):
             var subtitleParts: [String] = []
             if let year = series.year, year > 0 { subtitleParts.append(String(year)) }
             if series.seasonCount > 0 {
@@ -474,9 +455,13 @@ struct HomeView: View {
                 detailDestination: .series(libraryID: series.libraryID, title: series.title)
             )
 
-        case let .item(item):
+        case let .item(item, _):
             var subtitleParts: [String] = []
-            if let year = item.year, year > 0 { subtitleParts.append(String(year)) }
+            if item.kind == "episode", let episodeLine = LuneShellFormat.recentCardSubtitle(for: item) {
+                subtitleParts.append(episodeLine)
+            } else if let year = item.year, year > 0 {
+                subtitleParts.append(String(year))
+            }
             if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) { subtitleParts.append(duration) }
             if let rating = item.contentRating, !rating.isEmpty { subtitleParts.append(rating) }
 
@@ -580,38 +565,8 @@ struct HomeView: View {
         for library: LibraryDTO,
         client: LuneClient,
         limit: Int
-    ) async -> [HomeShelfEntry] {
-        switch library.kind.lowercased() {
-        case "shows":
-            let series = (try? await client.series(
-                query: SeriesListQuery(libraryID: library.id, sort: "recent")
-            )) ?? []
-            return Array(series.prefix(limit)).map { .series($0) }
-
-        case "anime":
-            async let seriesTask = (try? await client.series(
-                query: SeriesListQuery(libraryID: library.id, sort: "recent")
-            )) ?? []
-            async let itemsTask = (try? await client.items(
-                query: MediaListQuery(libraryID: library.id, sort: "recent", limit: limit)
-            ))?.items ?? []
-
-            let seriesEntries = await seriesTask.map { HomeShelfEntry.series($0) }
-            let filmEntries = await itemsTask
-                .filter { $0.kind != "episode" }
-                .map { HomeShelfEntry.item($0) }
-
-            let merged = (seriesEntries + filmEntries).sorted { $0.addedAt > $1.addedAt }
-            return Array(merged.prefix(limit))
-
-        default:
-            let items = (try? await client.items(
-                query: MediaListQuery(libraryID: library.id, sort: "recent", limit: limit)
-            ))?.items ?? []
-            return items
-                .filter { $0.kind != "episode" }
-                .map { .item($0) }
-        }
+    ) async -> [RecentlyAddedEntryDTO] {
+        (try? await client.recentlyAdded(libraryID: library.id, limit: limit)) ?? []
     }
 
     // MARK: - Context Menu Mutations

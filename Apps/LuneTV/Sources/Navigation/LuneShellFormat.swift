@@ -98,6 +98,32 @@ enum LuneShellFormat {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Poster card title: an episode shows its series' name (its own title goes in the subtitle).
+    static func cardTitle(for item: MediaItemSummaryDTO) -> String {
+        if item.kind == "episode", let series = item.seriesTitle, !series.isEmpty { return series }
+        return item.title
+    }
+
+    /// Recently Added subtitle: a lone new episode reads "S01E05 · Title" (just the code when the
+    /// title is only a placeholder copy of it); other items use `cardSubtitle(for:)`.
+    static func recentCardSubtitle(for item: MediaItemSummaryDTO) -> String? {
+        guard item.kind == "episode", let code = episodeCode(
+            season: item.seasonNumber,
+            episode: item.episodeNumber,
+            absolute: item.absoluteEpisodeNumber
+        ) else {
+            return cardSubtitle(for: item)
+        }
+        let title = item.title.trimmingCharacters(in: .whitespaces)
+        if title.isEmpty || title.uppercased() == code { return code }
+        return "\(code) · \(title)"
+    }
+
+    /// Recently Added subtitle for a batch of new episodes of a series.
+    static func newEpisodesSubtitle(count: Int) -> String {
+        count == 1 ? "1 New Episode" : "\(count) New Episodes"
+    }
+
     static func cardSubtitle(for series: SeriesSummaryDTO) -> String? {
         var parts: [String] = []
         if let year = series.year, year > 0 {

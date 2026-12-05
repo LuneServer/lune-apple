@@ -395,15 +395,35 @@ public struct NextUpItemDTO: Codable, Sendable, Hashable, Identifiable {
     public var id: String { item.id }
     public let item: MediaItemSummaryDTO
     public let lastPlayedAt: Date
+    /// The user's last play of the series, or the next episode's added time when it arrived after
+    /// that play; Next Up is sorted by it. `nil` from servers that predate it.
+    public let activityAt: Date?
+    /// The next episode was added after the user last watched the series.
+    public let newEpisode: Bool
 
-    public init(item: MediaItemSummaryDTO, lastPlayedAt: Date) {
+    /// When the series was last active for the user: `activityAt`, else `lastPlayedAt`.
+    public var sortDate: Date { activityAt ?? lastPlayedAt }
+
+    public init(item: MediaItemSummaryDTO, lastPlayedAt: Date, activityAt: Date? = nil, newEpisode: Bool = false) {
         self.item = item
         self.lastPlayedAt = lastPlayedAt
+        self.activityAt = activityAt
+        self.newEpisode = newEpisode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        item = try c.decode(MediaItemSummaryDTO.self, forKey: .item)
+        lastPlayedAt = try c.decode(Date.self, forKey: .lastPlayedAt)
+        activityAt = try c.decodeIfPresent(Date.self, forKey: .activityAt)
+        newEpisode = try c.decodeIfPresent(Bool.self, forKey: .newEpisode) ?? false
     }
 
     enum CodingKeys: String, CodingKey {
         case item
         case lastPlayedAt = "last_played_at"
+        case activityAt = "activity_at"
+        case newEpisode = "new_episode"
     }
 }
 
@@ -417,12 +437,16 @@ public struct HomeUpNextItem: Sendable, Hashable, Identifiable {
     public let item: MediaItemSummaryDTO
     public let progress: ProgressDTO?
     public let lastPlayedAt: Date
+    /// Sort key for the merged shelf: `lastPlayedAt` for Continue Watching, `NextUpItemDTO.sortDate`
+    /// for Next Up (so a newly added episode of a caught-up show comes first).
+    public let activityAt: Date
     public let isNextUp: Bool
 
-    public init(item: MediaItemSummaryDTO, progress: ProgressDTO?, lastPlayedAt: Date, isNextUp: Bool) {
+    public init(item: MediaItemSummaryDTO, progress: ProgressDTO?, lastPlayedAt: Date, activityAt: Date? = nil, isNextUp: Bool) {
         self.item = item
         self.progress = progress
         self.lastPlayedAt = lastPlayedAt
+        self.activityAt = activityAt ?? lastPlayedAt
         self.isNextUp = isNextUp
     }
 }
