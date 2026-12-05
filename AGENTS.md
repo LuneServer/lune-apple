@@ -61,6 +61,7 @@ lune-apple/
             └── Assets.xcassets/
                 ├── Contents.json
                 ├── ProfileIcons/                       # 10 bundled Lune celestial profile avatars (profile_<key>.imageset, 384px JPEG: largest use is a 168pt card at 1.08x focus, @2x)
+                ├── tmdb_logo.imageset/                 # Official unmodified TMDB short SVG logo (blue_short) shown in Settings ▸ About Lune
                 └── AppIcon.brandassets/
                     ├── Contents.json
                     ├── App Icon.imagestack/              # 400x240 @1x & 800x480 @2x (Front, Middle, Back)

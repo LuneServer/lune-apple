@@ -77,6 +77,7 @@ struct SettingsView: View {
     @State private var showSubtitleSizeDialog = false
     @State private var showSubtitleColorDialog = false
     @State private var showProfileIconPicker = false
+    @State private var showAbout = false
     @FocusState private var isSignOutFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -122,6 +123,12 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showProfileIconPicker) {
             ProfileIconPickerSheet()
+        }
+        .sheet(isPresented: $showAbout) {
+            AboutSheet(
+                versionLabel: appVersionLabel,
+                tagline: session.systemInfo?.tagline
+            )
         }
     }
 
@@ -553,6 +560,21 @@ struct SettingsView: View {
                 }
                 .focused($isSignOutFocused)
             }
+
+            Section {
+                SettingsSectionHeader("About")
+                Button {
+                    showAbout = true
+                } label: {
+                    HStack {
+                        Text("About Lune")
+                        Spacer()
+                        Text(appVersionLabel)
+                            .foregroundStyle(.secondary)
+                            .luneTabular()
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         // In Light mode the system's default row label style dims to the same grey as the
@@ -711,5 +733,76 @@ struct SettingsSectionFooter: View {
             .foregroundStyle(LuneColor.inkSecondary)
             .padding(.top, 8)
             .listRowBackground(Color.clear)
+    }
+}
+
+// MARK: - About Sheet
+
+private struct AboutSheet: View {
+    let versionLabel: String
+    let tagline: String?
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
+
+            VStack(spacing: 36) {
+                VStack(spacing: 14) {
+                    LuneHorizonMark(size: 72, includeClearspace: false)
+
+                    Text("Lune")
+                        .font(.system(size: 44, weight: .semibold))
+                        .foregroundStyle(LuneColor.ink)
+
+                    Text((tagline?.isEmpty == false ? tagline : nil) ?? "Your universe. Your media.")
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(LuneColor.inkSecondary)
+
+                    Text(versionLabel)
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(LuneColor.inkMuted)
+                        .luneTabular()
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Image("tmdb_logo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 22)
+                        .accessibilityLabel("The Movie Database (TMDB)")
+
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(36)
+                .background(
+                    RoundedRectangle(cornerRadius: LuneRadius.lg, style: .continuous)
+                        .fill(LuneColor.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LuneRadius.lg, style: .continuous)
+                        .strokeBorder(LuneColor.hairline, lineWidth: 1)
+                )
+
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(LuneColor.onAccent)
+                        .padding(.horizontal, 44)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LuneColor.accent)
+            }
+            .frame(maxWidth: 920)
+            .padding(60)
+        }
     }
 }
