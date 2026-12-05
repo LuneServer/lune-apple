@@ -108,11 +108,11 @@ public struct LunePosterBadge: View {
     private var foregroundColor: Color {
         switch item.style {
         case .standard:
-            return LuneColor.ink
+            return LuneColor.onMedia
         case .telemetry:
-            return LuneColor.telemetry
+            return LuneColor.onMediaTelemetry
         case .rating:
-            return LuneColor.warning
+            return LuneColor.onMediaWarning
         }
     }
 
@@ -121,9 +121,9 @@ public struct LunePosterBadge: View {
         case .standard:
             return Color.white.opacity(0.18)
         case .telemetry:
-            return LuneColor.telemetry.opacity(0.45)
+            return LuneColor.onMediaTelemetry.opacity(0.45)
         case .rating:
-            return LuneColor.warning.opacity(0.38)
+            return LuneColor.onMediaWarning.opacity(0.38)
         }
     }
 
