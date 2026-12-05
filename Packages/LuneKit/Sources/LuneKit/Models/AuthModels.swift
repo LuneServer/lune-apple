@@ -8,6 +8,78 @@ public enum PosterBadge: String, Codable, Sendable, Hashable, CaseIterable {
     case rating
 }
 
+/// Rating providers that can be displayed on the Home hero banner and media detail pages.
+public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable, Identifiable {
+    case imdb
+    case rtCritic = "rt_critic"
+    case rtAudience = "rt_audience"
+    case metacritic
+    case tmdb
+
+    public var id: String { rawValue }
+
+    /// Default rating sources shown when the user has not customized this preference.
+    public static let defaultSources: [RatingSource] = [.imdb]
+
+    /// Fallback server availability when connected to an older server without `available_rating_sources`.
+    public static let defaultAvailableSources: [RatingSource] = [.imdb, .tmdb]
+
+    public var displayName: String {
+        switch self {
+        case .imdb: return "IMDb"
+        case .rtCritic: return "Rotten Tomatoes (Critics)"
+        case .rtAudience: return "Rotten Tomatoes (Audience)"
+        case .metacritic: return "Metacritic"
+        case .tmdb: return "TMDB"
+        }
+    }
+
+    public var exampleText: String {
+        switch self {
+        case .imdb: return "IMDb 8.4"
+        case .rtCritic: return "RT 92%"
+        case .rtAudience: return "Audience 88%"
+        case .metacritic: return "MC 78"
+        case .tmdb: return "★ 7.9"
+        }
+    }
+}
+
+/// Cached third-party ratings returned on movies, series, Continue Watching, and Next Up DTOs.
+public struct ExternalRatingsDTO: Codable, Sendable, Hashable {
+    public let imdb: Double?
+    public let imdbVotes: Int?
+    public let rtCritic: Int?
+    public let rtCriticCertified: Bool?
+    public let rtAudience: Int?
+    public let metacritic: Int?
+
+    public init(
+        imdb: Double? = nil,
+        imdbVotes: Int? = nil,
+        rtCritic: Int? = nil,
+        rtCriticCertified: Bool? = nil,
+        rtAudience: Int? = nil,
+        metacritic: Int? = nil
+    ) {
+        self.imdb = imdb
+        self.imdbVotes = imdbVotes
+        self.rtCritic = rtCritic
+        self.rtCriticCertified = rtCriticCertified
+        self.rtAudience = rtAudience
+        self.metacritic = metacritic
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case imdb
+        case imdbVotes = "imdb_votes"
+        case rtCritic = "rt_critic"
+        case rtCriticCertified = "rt_critic_certified"
+        case rtAudience = "rt_audience"
+        case metacritic
+    }
+}
+
 /// Anime-library audio/subtitle choice (`anime_audio`). The server applies it to anime items only,
 /// in place of `audio_language` / `subtitles_enabled`, which stay the defaults for other media.
 public enum AnimeAudioMode: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -56,6 +128,9 @@ public struct UserPreferences: Codable, Sendable, Hashable {
     public var subtitleStyle: SubtitleStyle?
     /// Anime Sub/Dub choice (`anime_audio`), Subbed unless the server says otherwise.
     public var animeAudio: AnimeAudioMode
+    /// Rating sources shown on the Home hero banner and media detail pages (default `[.imdb]`).
+    /// Nil means use default (`[.imdb]`); an explicit empty array `[]` hides all ratings.
+    public var ratingSources: [RatingSource]?
 
     public init(
         audioLanguage: String? = nil,
@@ -70,7 +145,8 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         autoSkipRecap: AutoSkipMode = AutoSkipMode.defaultRecap,
         autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits,
         subtitleStyle: SubtitleStyle? = nil,
-        animeAudio: AnimeAudioMode = .defaultMode
+        animeAudio: AnimeAudioMode = .defaultMode,
+        ratingSources: [RatingSource]? = nil
     ) {
         self.audioLanguage = audioLanguage
         self.subtitleLanguage = subtitleLanguage
@@ -85,6 +161,12 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipCredits = autoSkipCredits
         self.subtitleStyle = subtitleStyle
         self.animeAudio = animeAudio
+        self.ratingSources = ratingSources
+    }
+
+    /// The rating sources to display: stored selection, or `[.imdb]` when never customized.
+    public var effectiveRatingSources: [RatingSource] {
+        ratingSources ?? RatingSource.defaultSources
     }
 
     /// The style to render: the stored one, or the default look.
@@ -107,6 +189,11 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.autoSkipCredits = AutoSkipMode(serverValue: try container.decodeIfPresent(String.self, forKey: .autoSkipCredits)) ?? .defaultCredits
         self.subtitleStyle = try container.decodeIfPresent(SubtitleStyle.self, forKey: .subtitleStyle)
         self.animeAudio = AnimeAudioMode(serverValue: try container.decodeIfPresent(String.self, forKey: .animeAudio)) ?? .defaultMode
+        if let rawSources = try container.decodeIfPresent([String].self, forKey: .ratingSources) {
+            self.ratingSources = rawSources.compactMap { RatingSource(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) }
+        } else {
+            self.ratingSources = nil
+        }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -123,6 +210,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         case autoSkipCredits = "auto_skip_credits"
         case subtitleStyle = "subtitle_style"
         case animeAudio = "anime_audio"
+        case ratingSources = "rating_sources"
     }
 }
 

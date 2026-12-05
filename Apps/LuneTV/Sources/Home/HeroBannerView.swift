@@ -7,6 +7,7 @@ struct HeroBannerContent: Sendable, Hashable {
     let eyebrow: String
     let title: String
     let subtitleParts: [String]
+    let ratingBadges: [LuneRatingBadgeItem]
     let technicalPills: [String]
     let isDualAudio: Bool
     let overview: String?
@@ -64,8 +65,12 @@ struct HeroBannerView: View {
                 .lineLimit(2)
                 .frame(maxWidth: 1020, alignment: .leading)
 
-            // Tabular metadata strip + technical pills
+            // Tabular metadata strip + ratings + technical pills
             HStack(spacing: 12) {
+                if !content.ratingBadges.isEmpty {
+                    LuneRatingBadgesView(items: content.ratingBadges)
+                }
+
                 if !content.subtitleParts.isEmpty {
                     Text(content.subtitleParts.joined(separator: " · "))
                         .font(.system(size: 22, weight: .medium))

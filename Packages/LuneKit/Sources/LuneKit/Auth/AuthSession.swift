@@ -52,6 +52,17 @@ public final class AuthSession {
         systemInfo?.collectionsEnabled ?? false
     }
 
+    public var availableRatingSources: [RatingSource] {
+        systemInfo?.availableRatingSources ?? RatingSource.defaultAvailableSources
+    }
+
+    /// Ordered rating sources that are both available on the server and enabled in the current user's preferences.
+    public var activeRatingSources: [RatingSource] {
+        let available = Set(availableRatingSources)
+        let enabled = Set(currentUser?.preferences.effectiveRatingSources ?? RatingSource.defaultSources)
+        return RatingSource.allCases.filter { available.contains($0) && enabled.contains($0) }
+    }
+
     public var pairingOriginURL: URL? {
         guard let serverURL else { return nil }
         return systemInfo?.canonicalPairingOrigin(fallback: serverURL) ?? serverURL

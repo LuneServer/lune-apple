@@ -8,6 +8,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let originalTitle: String?
     public let year: Int?
     public let rating: Double?
+    public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]?
     public let overview: String?
@@ -28,6 +29,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         originalTitle: String? = nil,
         year: Int? = nil,
         rating: Double? = nil,
+        externalRatings: ExternalRatingsDTO? = nil,
         contentRating: String? = nil,
         genres: [String]? = nil,
         overview: String? = nil,
@@ -47,6 +49,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.originalTitle = originalTitle
         self.year = year
         self.rating = rating
+        self.externalRatings = externalRatings
         self.contentRating = contentRating
         self.genres = genres
         self.overview = overview
@@ -66,6 +69,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case libraryID = "library_id"
         case libraryKind = "library_kind"
         case originalTitle = "original_title"
+        case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case videoWidth = "video_width"
         case videoHeight = "video_height"
@@ -122,6 +126,8 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let overview: String?
     public let tagline: String?
     public let year: Int?
+    public let rating: Double?
+    public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]
     public let studios: [String]
@@ -149,6 +155,8 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
         overview = try c.decodeIfPresent(String.self, forKey: .overview)
         tagline = try c.decodeIfPresent(String.self, forKey: .tagline)
         year = try c.decodeIfPresent(Int.self, forKey: .year)
+        rating = try c.decodeIfPresent(Double.self, forKey: .rating)
+        externalRatings = try c.decodeIfPresent(ExternalRatingsDTO.self, forKey: .externalRatings)
         contentRating = try c.decodeIfPresent(String.self, forKey: .contentRating)
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
         studios = try c.decodeIfPresent([String].self, forKey: .studios) ?? []
@@ -168,11 +176,12 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, overview, tagline, year, genres, studios, cast, seasons
+        case title, overview, tagline, year, rating, genres, studios, cast, seasons
         case libraryID = "library_id"
         case libraryKind = "library_kind"
         case representativeItemID = "representative_item_id"
         case originalTitle = "original_title"
+        case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case tmdbID = "tmdb_id"
         case imdbID = "imdb_id"

@@ -279,12 +279,13 @@ public struct SeriesDetailView: View {
                     .luneTabular()
             }
 
-            if let rating = item.rating, rating > 0 {
-                LuneGlassPill(
-                    String(format: "%.1f", rating),
-                    systemImage: "star.fill",
-                    foregroundColor: LuneColor.warning
-                )
+            let badges = LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                externalRatings: item.externalRatings,
+                activeSources: session.activeRatingSources
+            )
+            if !badges.isEmpty {
+                LuneRatingBadgesView(items: badges)
             }
 
             if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
@@ -316,6 +317,15 @@ public struct SeriesDetailView: View {
                     .font(LuneFont.cardSubtitle)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .luneTabular()
+            }
+
+            let badges = LuneShellFormat.ratingBadges(
+                rating: detail.rating,
+                externalRatings: detail.externalRatings,
+                activeSources: session.activeRatingSources
+            )
+            if !badges.isEmpty {
+                LuneRatingBadgesView(items: badges)
             }
 
             Text(seasonEpisodeSummary(detail))

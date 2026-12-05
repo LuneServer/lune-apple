@@ -408,6 +408,11 @@ struct HomeView: View {
             eyebrow: entry.isNextUp ? "Next Up" : "Continue Watching",
             title: displayTitle,
             subtitleParts: subtitleParts,
+            ratingBadges: LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                externalRatings: item.externalRatings,
+                activeSources: session.activeRatingSources
+            ),
             technicalPills: pills,
             isDualAudio: item.dualAudio ?? false,
             overview: item.overview,
@@ -445,6 +450,11 @@ struct HomeView: View {
                 eyebrow: "New in \(libraryName)",
                 title: series.title,
                 subtitleParts: subtitleParts,
+                ratingBadges: LuneShellFormat.ratingBadges(
+                    rating: series.rating,
+                    externalRatings: series.externalRatings,
+                    activeSources: session.activeRatingSources
+                ),
                 technicalPills: pills,
                 isDualAudio: series.dualAudio ?? false,
                 overview: series.overview,
@@ -477,6 +487,11 @@ struct HomeView: View {
                 eyebrow: "New in \(libraryName)",
                 title: item.title,
                 subtitleParts: subtitleParts,
+                ratingBadges: LuneShellFormat.ratingBadges(
+                    rating: item.rating,
+                    externalRatings: item.externalRatings,
+                    activeSources: session.activeRatingSources
+                ),
                 technicalPills: pills,
                 isDualAudio: item.dualAudio ?? false,
                 overview: item.overview,
