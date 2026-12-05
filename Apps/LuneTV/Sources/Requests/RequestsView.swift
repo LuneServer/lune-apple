@@ -46,6 +46,17 @@ struct RequestsView: View {
     @State private var totalPages: Int = 1
     @State private var isLoadingDiscover: Bool = false
     @State private var isLoadingMore: Bool = false
+    /// Bumped on every tab reload so an in-flight `loadNextDiscoverPageIfNeeded()`
+    /// from a previous tab can't append stale results to the fresh grid.
+    @State private var loadGeneration: Int = 0
+
+    /// Start fetching the next page once a card within this many entries of the
+    /// end scrolls into view (two rows of the 6-column grid).
+    private let prefetchThreshold = 12
+
+    private var hasMoreDiscoverPages: Bool {
+        currentPage < totalPages
+    }
 
     @State private var requestsList: [MediaRequestDTO] = []
     @State private var pendingCount: Int = 0
@@ -100,6 +111,11 @@ struct RequestsView: View {
         }
         .task(id: activeTab.rawValue) {
             await loadCurrentTab()
+        }
+        .onChange(of: hideInLibrary) { _, isHiding in
+            if isHiding && activeTab.isDiscover && visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
+                Task { await loadNextDiscoverPageIfNeeded() }
+            }
         }
         .sheet(isPresented: $showSearchSheet) {
             RequestSearchSheet(
@@ -192,7 +208,7 @@ struct RequestsView: View {
 
     @ViewBuilder
     private var discoverGridContent: some View {
-        if isLoadingDiscover && discoverItems.isEmpty {
+        if (isLoadingDiscover || isLoadingMore) && visibleDiscoverItems.isEmpty {
             loadingState("Discovering titles…")
         } else if visibleDiscoverItems.isEmpty {
             emptyState(
@@ -202,7 +218,8 @@ struct RequestsView: View {
                     : "Try another category or search for a different title."
             )
         } else {
-            VStack(alignment: .leading, spacing: 40) {
+            VStack(alignment: .leading, spacing: 24) {
+                let prefetchIDs = Set(visibleDiscoverItems.suffix(prefetchThreshold).map(\.id))
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 56) {
                     ForEach(visibleDiscoverItems) { item in
                         LunePosterCard(
@@ -215,7 +232,7 @@ struct RequestsView: View {
                             selectedDiscoverItem = item
                         }
                         .onAppear {
-                            if item.id == visibleDiscoverItems.last?.id {
+                            if prefetchIDs.contains(item.id) {
                                 Task { await loadNextDiscoverPageIfNeeded() }
                             }
                         }
@@ -224,14 +241,17 @@ struct RequestsView: View {
                 .padding(.horizontal, 80)
                 .focusSection()
 
-                if isLoadingMore {
+                // Non-focusable footer matching LibraryBrowseView so focus never drops.
+                if hasMoreDiscoverPages {
                     HStack {
                         Spacer()
                         ProgressView()
                             .tint(LuneColor.inkSecondary)
+                            .opacity(isLoadingMore ? 1 : 0)
                         Spacer()
                     }
-                    .padding(.vertical, 20)
+                    .frame(height: 60)
+                    .padding(.top, 12)
                 }
             }
         }
@@ -371,59 +391,89 @@ struct RequestsView: View {
     // MARK: - Data Loading
 
     private func loadCurrentTab() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        isLoadingMore = false
         errorMessage = nil
         if activeTab.isDiscover {
             isLoadingDiscover = true
-            defer { isLoadingDiscover = false }
             let query = DiscoverQuery(
                 tab: activeTab.rawValue,
                 page: 1
             )
             do {
                 let result = try await session.client.discoverRequests(query: query)
+                guard generation == loadGeneration else { return }
                 discoverItems = result.results
                 currentPage = result.page
                 totalPages = result.totalPages
             } catch is CancellationError {
                 return
             } catch {
+                guard generation == loadGeneration else { return }
                 errorMessage = error.localizedDescription
+            }
+            if generation == loadGeneration {
+                isLoadingDiscover = false
+                if hideInLibrary && visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
+                    await loadNextDiscoverPageIfNeeded()
+                }
             }
         } else {
             isLoadingRequests = true
-            defer { isLoadingRequests = false }
+            defer {
+                if generation == loadGeneration {
+                    isLoadingRequests = false
+                }
+            }
             let scope = activeTab == .allRequests ? "all" : "mine"
             do {
                 let response = try await session.client.listRequests(scope: scope, limit: 100)
+                guard generation == loadGeneration else { return }
                 requestsList = response.requests
                 pendingCount = response.pendingCount
             } catch is CancellationError {
                 return
             } catch {
+                guard generation == loadGeneration else { return }
                 errorMessage = error.localizedDescription
             }
         }
     }
 
     private func loadNextDiscoverPageIfNeeded() async {
-        guard !isLoadingMore, !isLoadingDiscover, currentPage < totalPages else { return }
+        guard hasMoreDiscoverPages, !isLoadingMore, !isLoadingDiscover else { return }
         isLoadingMore = true
-        defer { isLoadingMore = false }
+        let generation = loadGeneration
+        let tab = activeTab.rawValue
 
-        let nextPage = currentPage + 1
-        let query = DiscoverQuery(
-            tab: activeTab.rawValue,
-            page: nextPage
-        )
         do {
-            let result = try await session.client.discoverRequests(query: query)
-            let existingIDs = Set(discoverItems.map(\.id))
-            let appended = result.results.filter { !existingIDs.contains($0.id) }
-            discoverItems.append(contentsOf: appended)
-            currentPage = result.page
-            totalPages = result.totalPages
+            // Keep paging until at least one visible card is appended so a page
+            // made up entirely of already-in-library items (when "Not in Library"
+            // is active) or duplicates doesn't stall infinite scroll.
+            while hasMoreDiscoverPages {
+                let nextPage = currentPage + 1
+                let query = DiscoverQuery(
+                    tab: tab,
+                    page: nextPage
+                )
+                let result = try await session.client.discoverRequests(query: query)
+                guard generation == loadGeneration else { return }
+                currentPage = result.page
+                totalPages = result.results.isEmpty ? result.page : result.totalPages
+                let existingIDs = Set(discoverItems.map(\.id))
+                let appended = result.results.filter { !existingIDs.contains($0.id) }
+                discoverItems.append(contentsOf: appended)
+                let visibleAdded = hideInLibrary ? appended.filter { !$0.inLibrary } : appended
+                if !visibleAdded.isEmpty || result.results.isEmpty { break }
+            }
         } catch {
-            // Keep existing items on pagination failure.
+            // Keep existing items on pagination failure; the next card that
+            // scrolls into view retries.
+        }
+
+        if generation == loadGeneration {
+            isLoadingMore = false
         }
     }
 
