@@ -739,13 +739,19 @@ public struct ItemDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 36) {
                     ForEach(similar.series) { show in
+                        let score = LuneShellFormat.posterRating(
+                            rating: show.rating,
+                            externalRatings: show.externalRatings,
+                            activeSources: session.activeRatingSources
+                        )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
                             resolution: DetailFormatting.resolutionLabel(width: show.videoWidth, height: show.videoHeight),
                             hdrFormat: DetailFormatting.hdrLabel(show.videoHDR),
                             isDualAudio: show.dualAudio == true,
                             seasonCount: show.seasonCount,
-                            rating: show.rating
+                            ratingText: score.text,
+                            ratingSystemImage: score.systemImage
                         )
                         let subtitle = [
                             show.year.map(String.init),
@@ -762,12 +768,18 @@ public struct ItemDetailView: View {
                     }
 
                     ForEach(similar.items) { similarItem in
+                        let score = LuneShellFormat.posterRating(
+                            rating: similarItem.rating,
+                            externalRatings: similarItem.externalRatings,
+                            activeSources: session.activeRatingSources
+                        )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
                             resolution: DetailFormatting.resolutionLabel(width: similarItem.videoWidth, height: similarItem.videoHeight),
                             hdrFormat: DetailFormatting.hdrLabel(similarItem.videoHDR),
                             isDualAudio: similarItem.dualAudio == true,
-                            rating: similarItem.rating
+                            ratingText: score.text,
+                            ratingSystemImage: score.systemImage
                         )
                         let subtitle = [
                             similarItem.year.map(String.init),

@@ -149,7 +149,7 @@ struct DiscoverView: View {
                                         title: series.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: series),
                                         artworkPath: series.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
                                     )
 
                                 case let .item(item):
@@ -158,7 +158,7 @@ struct DiscoverView: View {
                                         title: item.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: item),
                                         artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                     )
                                 }
                             }
@@ -176,7 +176,7 @@ struct DiscoverView: View {
         .onExitCommand {
             dismiss()
         }
-        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)") {
+        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)") {
             await loadDiscover()
         }
     }

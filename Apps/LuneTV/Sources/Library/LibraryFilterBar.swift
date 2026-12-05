@@ -51,6 +51,8 @@ struct LibraryFilterState: Sendable, Hashable {
     var genre: String?
     var contentRating: String?
     var year: Int?
+    /// Minimum score (0–10) from the user's primary rating source.
+    var minRating: Int?
     var watched: LibraryWatchedFilter = .all
     var onlyFavorites: Bool = false
     var animeScope: AnimeScopeFilter = .all
@@ -59,6 +61,7 @@ struct LibraryFilterState: Sendable, Hashable {
         genre != nil
             || contentRating != nil
             || year != nil
+            || minRating != nil
             || watched != .all
             || onlyFavorites
             || animeScope != .all
@@ -68,6 +71,7 @@ struct LibraryFilterState: Sendable, Hashable {
         genre = nil
         contentRating = nil
         year = nil
+        minRating = nil
         watched = .all
         onlyFavorites = false
         animeScope = .all
@@ -79,6 +83,7 @@ struct LibraryFilterState: Sendable, Hashable {
 struct LibraryFilterBar: View {
     let libraryKind: String
     let facets: LibraryFacets
+    let ratingSource: RatingSource
     @Binding var state: LibraryFilterState
 
     private var isAnime: Bool {
@@ -184,6 +189,27 @@ struct LibraryFilterBar: View {
                                 } else {
                                     Text(String(year))
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Minimum score picker (the user's primary rating source)
+                FilterMenuPill(
+                    title: state.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
+                    dialogTitle: "Minimum Score",
+                    systemImage: "star",
+                    isActive: state.minRating != nil
+                ) {
+                    Button("Any Score") { state.minRating = nil }
+                    ForEach([7, 8, 9], id: \.self) { minimum in
+                        Button {
+                            state.minRating = minimum
+                        } label: {
+                            if state.minRating == minimum {
+                                Label(ratingSource.minimumScoreLabel(minimum), systemImage: "checkmark")
+                            } else {
+                                Text(ratingSource.minimumScoreLabel(minimum))
                             }
                         }
                     }

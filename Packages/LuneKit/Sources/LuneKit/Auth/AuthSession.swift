@@ -63,6 +63,11 @@ public final class AuthSession {
         return RatingSource.allCases.filter { available.contains($0) && enabled.contains($0) }
     }
 
+    /// The source the server's minimum-rating filter and rating sort use for this user.
+    public var primaryRatingSource: RatingSource {
+        activeRatingSources.first ?? .tmdb
+    }
+
     public var pairingOriginURL: URL? {
         guard let serverURL else { return nil }
         return systemInfo?.canonicalPairingOrigin(fallback: serverURL) ?? serverURL

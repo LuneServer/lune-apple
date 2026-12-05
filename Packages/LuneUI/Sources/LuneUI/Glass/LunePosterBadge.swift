@@ -44,7 +44,8 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
         hdrFormat: String? = nil,
         isDualAudio: Bool = false,
         seasonCount: Int? = nil,
-        rating: Double? = nil
+        ratingText: String? = nil,
+        ratingSystemImage: String? = nil
     ) -> [LunePosterBadgeItem] {
         guard !enabledBadges.isEmpty else { return [] }
         let enabled = Set(enabledBadges)
@@ -71,14 +72,13 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
         }
 
         if enabled.contains(LunePosterBadgeKind.rating.rawValue),
-           let rating, rating > 0 {
-            let formatted = String(format: "%.1f", rating)
+           let ratingText, !ratingText.isEmpty {
             result.append(
                 LunePosterBadgeItem(
-                    id: "rating-\(formatted)",
-                    text: formatted,
+                    id: "rating-\(ratingText)",
+                    text: ratingText,
                     style: .rating,
-                    systemImage: "star.fill"
+                    systemImage: ratingSystemImage
                 )
             )
         }

@@ -524,13 +524,19 @@ public struct SeriesDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 36) {
                     ForEach(similar.series) { show in
+                        let score = LuneShellFormat.posterRating(
+                            rating: show.rating,
+                            externalRatings: show.externalRatings,
+                            activeSources: session.activeRatingSources
+                        )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
                             resolution: DetailFormatting.resolutionLabel(width: show.videoWidth, height: show.videoHeight),
                             hdrFormat: DetailFormatting.hdrLabel(show.videoHDR),
                             isDualAudio: show.dualAudio == true,
                             seasonCount: show.seasonCount,
-                            rating: show.rating
+                            ratingText: score.text,
+                            ratingSystemImage: score.systemImage
                         )
                         let subtitle = [
                             show.year.map(String.init),
@@ -547,12 +553,18 @@ public struct SeriesDetailView: View {
                     }
 
                     ForEach(similar.items) { item in
+                        let score = LuneShellFormat.posterRating(
+                            rating: item.rating,
+                            externalRatings: item.externalRatings,
+                            activeSources: session.activeRatingSources
+                        )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
                             resolution: DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight),
                             hdrFormat: DetailFormatting.hdrLabel(item.videoHDR),
                             isDualAudio: item.dualAudio == true,
-                            rating: item.rating
+                            ratingText: score.text,
+                            ratingSystemImage: score.systemImage
                         )
                         let subtitle = [
                             item.year.map(String.init),

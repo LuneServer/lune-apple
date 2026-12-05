@@ -137,27 +137,60 @@ enum LuneShellFormat {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    static func posterBadges(for item: MediaItemSummaryDTO, enabled: [PosterBadge]?) -> [LunePosterBadgeItem] {
+    /// The one score a poster badge shows: the first active source the title has a value for.
+    static func posterRating(
+        rating: Double?,
+        externalRatings: ExternalRatingsDTO?,
+        activeSources: [RatingSource]
+    ) -> (text: String?, systemImage: String?) {
+        for source in activeSources {
+            guard source.score(rating: rating, externalRatings: externalRatings) != nil,
+                  let badge = ratingBadges(rating: rating, externalRatings: externalRatings, activeSources: [source]).first
+            else { continue }
+            switch source {
+            case .imdb: return ("IMDb \(badge.value)", nil)
+            case .rtCritic: return ("RT \(badge.value)", nil)
+            case .rtAudience: return ("Aud \(badge.value)", nil)
+            case .metacritic: return ("MC \(badge.value)", nil)
+            case .tmdb: return (badge.value, "star.fill")
+            }
+        }
+        return (nil, nil)
+    }
+
+    static func posterBadges(
+        for item: MediaItemSummaryDTO,
+        enabled: [PosterBadge]?,
+        sources: [RatingSource]
+    ) -> [LunePosterBadgeItem] {
         guard let enabled, !enabled.isEmpty else { return [] }
+        let score = posterRating(rating: item.rating, externalRatings: item.externalRatings, activeSources: sources)
         return LunePosterBadgeItem.build(
             enabledBadges: enabled.map(\.rawValue),
             resolution: formatResolution(width: item.videoWidth, height: item.videoHeight),
             hdrFormat: formatHDR(item.videoHDR),
             isDualAudio: item.dualAudio ?? false,
             seasonCount: nil,
-            rating: item.rating
+            ratingText: score.text,
+            ratingSystemImage: score.systemImage
         )
     }
 
-    static func posterBadges(for series: SeriesSummaryDTO, enabled: [PosterBadge]?) -> [LunePosterBadgeItem] {
+    static func posterBadges(
+        for series: SeriesSummaryDTO,
+        enabled: [PosterBadge]?,
+        sources: [RatingSource]
+    ) -> [LunePosterBadgeItem] {
         guard let enabled, !enabled.isEmpty else { return [] }
+        let score = posterRating(rating: series.rating, externalRatings: series.externalRatings, activeSources: sources)
         return LunePosterBadgeItem.build(
             enabledBadges: enabled.map(\.rawValue),
             resolution: formatResolution(width: series.videoWidth, height: series.videoHeight),
             hdrFormat: formatHDR(series.videoHDR),
             isDualAudio: series.dualAudio ?? false,
             seasonCount: series.seasonCount,
-            rating: series.rating
+            ratingText: score.text,
+            ratingSystemImage: score.systemImage
         )
     }
 

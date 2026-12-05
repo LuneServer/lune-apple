@@ -81,7 +81,7 @@ struct SearchView: View {
                                         title: series.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: series),
                                         artworkPath: series.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
                                     ) {
                                         navigate(.series(libraryID: series.libraryID, title: series.title))
                                     }
@@ -100,7 +100,7 @@ struct SearchView: View {
                                         title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
                                         subtitle: LuneShellFormat.cardSubtitle(for: item),
                                         artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                                     ) {
                                         navigate(.item(id: item.id))
                                     }

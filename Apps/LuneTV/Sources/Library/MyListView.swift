@@ -79,7 +79,7 @@ struct MyListView: View {
                                 title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
                                 subtitle: LuneShellFormat.cardSubtitle(for: item),
                                 artworkPath: item.posterURL,
-                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
+                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
                             ) {
                                 navigate(.item(id: item.id))
                             }
