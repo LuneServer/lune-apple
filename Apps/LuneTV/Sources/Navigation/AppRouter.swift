@@ -21,6 +21,7 @@ public enum AppDestination: Hashable, Sendable {
     case series(libraryID: String, title: String)
     case discover(kind: DiscoverFilterKind, value: String)
     case recent(libraryID: String, name: String)
+    case collection(id: String)
 }
 
 public struct PlaybackLaunchRequest: Identifiable, Hashable, Sendable {
@@ -58,6 +59,7 @@ public struct PlaybackLaunchRequest: Identifiable, Hashable, Sendable {
 @MainActor
 public final class AppRouter {
     public var activePlayback: PlaybackLaunchRequest?
+    public var showProfileSwitcher: Bool = false
     public var libraryRefreshEpoch: Int = 0
 
     /// When `libraryRefreshEpoch` last moved (or the app first loaded), for `refreshIfStale`.

@@ -35,6 +35,7 @@ public struct ItemDetailView: View {
     @State private var selectedAudioIndex: Int?
     @State private var selectedSubtitleIndex: Int?
     @State private var expandedPanel: HeroInlinePanel?
+    @State private var showVersionPicker = false
 
     private enum DetailFocusTarget: Hashable {
         case play
@@ -124,6 +125,10 @@ public struct ItemDetailView: View {
 
                 if !item.genres.isEmpty || !item.studios.isEmpty {
                     genresAndStudiosSection(item)
+                }
+
+                if session.collectionsEnabled && !item.collections.isEmpty {
+                    collectionsSection(item)
                 }
 
                 if let similar, (!similar.series.isEmpty || !similar.items.isEmpty) {
@@ -236,6 +241,10 @@ public struct ItemDetailView: View {
 
     private func metadataStrip(_ item: MediaItemDetailDTO) -> some View {
         HStack(alignment: .center, spacing: 12) {
+            if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
+                LuneGlassPill(edition)
+            }
+
             if let contentRating = item.contentRating, !contentRating.isEmpty {
                 LuneGlassPill(contentRating)
             }
@@ -294,6 +303,37 @@ public struct ItemDetailView: View {
                         launchPlayback(item: item, startPositionMS: 0)
                     }
                     .glassEffectID("item-startover", in: actionNamespace)
+                }
+
+                if item.versions.count >= 2 {
+                    LuneSecondaryGlassButton(
+                        currentVersionButtonTitle(item),
+                        systemImage: "square.stack.3d.up",
+                        minHeight: 60
+                    ) {
+                        showVersionPicker = true
+                    }
+                    .glassEffectID("item-versions", in: actionNamespace)
+                    .confirmationDialog(
+                        "Select Version",
+                        isPresented: $showVersionPicker,
+                        titleVisibility: .visible
+                    ) {
+                        ForEach(item.versions) { version in
+                            Button {
+                                guard version.id != currentItemID else { return }
+                                currentItemID = version.id
+                            } label: {
+                                let label = versionOptionLabel(version)
+                                if version.id == item.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    }
                 }
 
                 LuneIconGlassButton(
@@ -607,6 +647,84 @@ public struct ItemDetailView: View {
             .scrollClipDisabled()
         }
         .focusSection()
+    }
+
+    private func collectionsSection(_ item: MediaItemDetailDTO) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Collections")
+                .font(LuneFont.sectionTitle)
+                .tracking(LuneFont.Tracking.sectionTitle)
+                .foregroundStyle(LuneColor.ink)
+                .padding(.horizontal, 80)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 22) {
+                    HStack(spacing: 22) {
+                        ForEach(item.collections) { collection in
+                            LuneGlassNavPill(
+                                collection.name,
+                                systemImage: "square.grid.2x2",
+                                value: AppDestination.collection(id: collection.id)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 80)
+                    .padding(.vertical, 14)
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .focusSection()
+    }
+
+    private func currentVersionButtonTitle(_ item: MediaItemDetailDTO) -> String {
+        if let active = item.versions.first(where: { $0.id == item.id }) {
+            let label = versionOptionLabel(active, includeSize: false)
+            if !label.isEmpty {
+                return label
+            }
+        }
+        if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
+            return edition
+        }
+        if let label = item.versionLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            return label
+        }
+        return "Version"
+    }
+
+    private func versionOptionLabel(_ version: MediaVersionDTO, includeSize: Bool = true) -> String {
+        let edition = version.edition?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawLabel = version.versionLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var parts: [String] = []
+        if !rawLabel.isEmpty {
+            if !edition.isEmpty && !rawLabel.localizedCaseInsensitiveContains(edition) {
+                parts.append(edition)
+            }
+            parts.append(rawLabel)
+        } else {
+            if !edition.isEmpty {
+                parts.append(edition)
+            }
+            if let res = DetailFormatting.resolutionLabel(width: version.videoWidth, height: version.videoHeight) {
+                parts.append(res)
+            }
+            if let hdr = DetailFormatting.hdrLabel(version.videoHDR) {
+                parts.append(hdr)
+            }
+            if let codec = version.videoCodec, !codec.isEmpty {
+                parts.append(codec.uppercased())
+            }
+        }
+
+        if includeSize, let size = version.fileSize, size > 0,
+           let sizeLabel = DetailFormatting.fileSizeLabel(size),
+           !parts.joined(separator: " ").localizedCaseInsensitiveContains(sizeLabel) {
+            parts.append(sizeLabel)
+        }
+
+        return parts.isEmpty ? "Version" : parts.joined(separator: " · ")
     }
 
     private func similarShelf(_ similar: SimilarItemsResponse) -> some View {
@@ -1087,6 +1205,10 @@ private struct InlineMediaInfoPanel: View {
             specCell(label: "AUDIO", value: audioSummary)
             specCell(label: "FILE", value: fileSummary)
             specCell(label: "SUBTITLES", value: subtitleSummary)
+
+            if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
+                specCell(label: "EDITION", value: edition)
+            }
 
             if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
                 specCell(label: "RELEASE", value: releaseGroup)

@@ -18,6 +18,7 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     case unauthenticated
     case unauthorized(detail: String)
     case totpRequired(detail: String)
+    case pinRequired(detail: String)
     case totpEnrollmentRequired(detail: String)
     case forbidden(detail: String)
     case notFound(detail: String)
@@ -33,7 +34,7 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
 
     public var httpStatus: Int? {
         switch self {
-        case .unauthorized, .totpRequired:
+        case .unauthorized, .totpRequired, .pinRequired:
             return 401
         case .totpEnrollmentRequired, .forbidden, .deviceDenied:
             return 403
@@ -76,6 +77,13 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         }
     }
 
+    public var isPINRequired: Bool {
+        if case .pinRequired = self {
+            return true
+        }
+        return false
+    }
+
     public var errorDescription: String? {
         switch self {
         case let .invalidServerURL(raw):
@@ -87,6 +95,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         case let .unauthorized(detail):
             return detail
         case let .totpRequired(detail):
+            return detail
+        case let .pinRequired(detail):
             return detail
         case let .totpEnrollmentRequired(detail):
             return detail
@@ -131,6 +141,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         let totpHeader = response.value(forHTTPHeaderField: "X-Lune-TOTP-Required")?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased() == "true"
+        let pinHeader = response.value(forHTTPHeaderField: "X-Lune-PIN-Required")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() == "true"
 
         let envelope = try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data)
         let rawDetail: String
@@ -164,6 +177,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         case 401:
             if totpHeader {
                 return .totpRequired(detail: rawDetail)
+            }
+            if pinHeader {
+                return .pinRequired(detail: rawDetail)
             }
             return .unauthorized(detail: rawDetail)
         case 403:

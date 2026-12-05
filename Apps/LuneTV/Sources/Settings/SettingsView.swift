@@ -76,6 +76,7 @@ struct SettingsView: View {
     @State private var autoSkipDialog: AutoSkipSetting?
     @State private var showSubtitleSizeDialog = false
     @State private var showSubtitleColorDialog = false
+    @State private var showProfileIconPicker = false
     @FocusState private var isSignOutFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -119,6 +120,9 @@ struct SettingsView: View {
                 prefs = updated
             }
         }
+        .sheet(isPresented: $showProfileIconPicker) {
+            ProfileIconPickerSheet()
+        }
     }
 
     // MARK: - Left Column (Brand & Account Summary)
@@ -148,6 +152,18 @@ struct SettingsView: View {
                 Text("@\(user.username)")
                     .font(.system(size: 20, weight: .regular))
                     .foregroundStyle(LuneColor.inkSecondary)
+
+                if user.isKids || (user.maxContentRating?.isEmpty == false) {
+                    HStack(spacing: 8) {
+                        if user.isKids {
+                            LuneGlassPill("Kids")
+                        }
+                        if let rating = user.maxContentRating, !rating.isEmpty {
+                            LuneGlassPill(rating)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
 
                 HStack(spacing: 8) {
                     Circle()
@@ -484,6 +500,42 @@ struct SettingsView: View {
 
             Section {
                 SettingsSectionHeader("Account")
+                Button {
+                    router.showProfileSwitcher = true
+                } label: {
+                    HStack {
+                        Text("Switch Profile")
+                        Spacer()
+                        Label((session.currentUser ?? user).displayName, systemImage: "person.2")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Button {
+                    showProfileIconPicker = true
+                } label: {
+                    let activeUser = session.currentUser ?? user
+                    let activeIcon = activeUser.avatarIcon
+                    HStack {
+                        Text("Profile Avatar")
+                        Spacer()
+                        HStack(spacing: 12) {
+                            ProfileAvatarCircle(
+                                avatarURL: activeUser.avatarURL,
+                                avatarIcon: activeIcon,
+                                size: 38
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(LuneColor.tone.opacity(0.22), lineWidth: 1)
+                            )
+
+                            Text(ProfileIcon.label(for: activeIcon))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 Button("Switch Server") {
                     Task {
                         await session.signOut(disconnectServer: true)

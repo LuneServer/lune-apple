@@ -132,11 +132,17 @@ public struct UserDTO: Codable, Sendable, Hashable, Identifiable {
     public let displayName: String
     public let role: String
     public let avatarURL: String?
+    public let avatarIcon: String?
     public let allLibraries: Bool
     public let canRequest: Bool
     public let autoApproveRequests: Bool
     public let totpEnabled: Bool
     public let totpRequired: Bool
+    public let maxContentRating: String?
+    public let isKids: Bool
+    public let hasPin: Bool
+    public let isManaged: Bool
+    public let householdVisible: Bool
     public let preferences: UserPreferences
 
     public init(
@@ -145,11 +151,17 @@ public struct UserDTO: Codable, Sendable, Hashable, Identifiable {
         displayName: String,
         role: String,
         avatarURL: String? = nil,
+        avatarIcon: String? = nil,
         allLibraries: Bool,
         canRequest: Bool,
         autoApproveRequests: Bool,
         totpEnabled: Bool,
         totpRequired: Bool,
+        maxContentRating: String? = nil,
+        isKids: Bool = false,
+        hasPin: Bool = false,
+        isManaged: Bool = false,
+        householdVisible: Bool = false,
         preferences: UserPreferences
     ) {
         self.id = id
@@ -157,12 +169,39 @@ public struct UserDTO: Codable, Sendable, Hashable, Identifiable {
         self.displayName = displayName
         self.role = role
         self.avatarURL = avatarURL
+        self.avatarIcon = avatarIcon
         self.allLibraries = allLibraries
         self.canRequest = canRequest
         self.autoApproveRequests = autoApproveRequests
         self.totpEnabled = totpEnabled
         self.totpRequired = totpRequired
+        self.maxContentRating = maxContentRating
+        self.isKids = isKids
+        self.hasPin = hasPin
+        self.isManaged = isManaged
+        self.householdVisible = householdVisible
         self.preferences = preferences
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        username = try c.decode(String.self, forKey: .username)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        role = try c.decode(String.self, forKey: .role)
+        avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
+        avatarIcon = try c.decodeIfPresent(String.self, forKey: .avatarIcon)
+        allLibraries = try c.decodeIfPresent(Bool.self, forKey: .allLibraries) ?? false
+        canRequest = try c.decodeIfPresent(Bool.self, forKey: .canRequest) ?? false
+        autoApproveRequests = try c.decodeIfPresent(Bool.self, forKey: .autoApproveRequests) ?? false
+        totpEnabled = try c.decodeIfPresent(Bool.self, forKey: .totpEnabled) ?? false
+        totpRequired = try c.decodeIfPresent(Bool.self, forKey: .totpRequired) ?? false
+        maxContentRating = try c.decodeIfPresent(String.self, forKey: .maxContentRating)
+        isKids = try c.decodeIfPresent(Bool.self, forKey: .isKids) ?? false
+        hasPin = try c.decodeIfPresent(Bool.self, forKey: .hasPin) ?? false
+        isManaged = try c.decodeIfPresent(Bool.self, forKey: .isManaged) ?? false
+        householdVisible = try c.decodeIfPresent(Bool.self, forKey: .householdVisible) ?? false
+        preferences = try c.decodeIfPresent(UserPreferences.self, forKey: .preferences) ?? UserPreferences()
     }
 
     public var isAdmin: Bool { role == "admin" }
@@ -172,11 +211,17 @@ public struct UserDTO: Codable, Sendable, Hashable, Identifiable {
         case id, username, role, preferences
         case displayName = "display_name"
         case avatarURL = "avatar_url"
+        case avatarIcon = "avatar_icon"
         case allLibraries = "all_libraries"
         case canRequest = "can_request"
         case autoApproveRequests = "auto_approve_requests"
         case totpEnabled = "totp_enabled"
         case totpRequired = "totp_required"
+        case maxContentRating = "max_content_rating"
+        case isKids = "is_kids"
+        case hasPin = "has_pin"
+        case isManaged = "is_managed"
+        case householdVisible = "household_visible"
     }
 }
 
@@ -186,17 +231,49 @@ public struct UserProfileDTO: Codable, Sendable, Hashable, Identifiable {
     public let displayName: String
     public let role: String
     public let avatarURL: String?
+    public let avatarIcon: String?
     public let allLibraries: Bool
     public let canRequest: Bool
     public let autoApproveRequests: Bool
     public let totpEnabled: Bool
     public let totpRequired: Bool
+    public let maxContentRating: String?
+    public let isKids: Bool
+    public let hasPin: Bool
+    public let isManaged: Bool
+    public let householdVisible: Bool
     public let libraryIDs: [String]
     public let preferences: UserPreferences
     public let activeSessions: Int
     public let lastLoginAt: Date?
     public let createdAt: Date
     public let updatedAt: Date
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        username = try c.decode(String.self, forKey: .username)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        role = try c.decode(String.self, forKey: .role)
+        avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
+        avatarIcon = try c.decodeIfPresent(String.self, forKey: .avatarIcon)
+        allLibraries = try c.decodeIfPresent(Bool.self, forKey: .allLibraries) ?? false
+        canRequest = try c.decodeIfPresent(Bool.self, forKey: .canRequest) ?? false
+        autoApproveRequests = try c.decodeIfPresent(Bool.self, forKey: .autoApproveRequests) ?? false
+        totpEnabled = try c.decodeIfPresent(Bool.self, forKey: .totpEnabled) ?? false
+        totpRequired = try c.decodeIfPresent(Bool.self, forKey: .totpRequired) ?? false
+        maxContentRating = try c.decodeIfPresent(String.self, forKey: .maxContentRating)
+        isKids = try c.decodeIfPresent(Bool.self, forKey: .isKids) ?? false
+        hasPin = try c.decodeIfPresent(Bool.self, forKey: .hasPin) ?? false
+        isManaged = try c.decodeIfPresent(Bool.self, forKey: .isManaged) ?? false
+        householdVisible = try c.decodeIfPresent(Bool.self, forKey: .householdVisible) ?? false
+        libraryIDs = try c.decodeIfPresent([String].self, forKey: .libraryIDs) ?? []
+        preferences = try c.decodeIfPresent(UserPreferences.self, forKey: .preferences) ?? UserPreferences()
+        activeSessions = try c.decodeIfPresent(Int.self, forKey: .activeSessions) ?? 0
+        lastLoginAt = try c.decodeIfPresent(Date.self, forKey: .lastLoginAt)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+    }
 
     public var asUserDTO: UserDTO {
         UserDTO(
@@ -205,11 +282,17 @@ public struct UserProfileDTO: Codable, Sendable, Hashable, Identifiable {
             displayName: displayName,
             role: role,
             avatarURL: avatarURL,
+            avatarIcon: avatarIcon,
             allLibraries: allLibraries,
             canRequest: canRequest,
             autoApproveRequests: autoApproveRequests,
             totpEnabled: totpEnabled,
             totpRequired: totpRequired,
+            maxContentRating: maxContentRating,
+            isKids: isKids,
+            hasPin: hasPin,
+            isManaged: isManaged,
+            householdVisible: householdVisible,
             preferences: preferences
         )
     }
@@ -218,16 +301,231 @@ public struct UserProfileDTO: Codable, Sendable, Hashable, Identifiable {
         case id, username, role, preferences
         case displayName = "display_name"
         case avatarURL = "avatar_url"
+        case avatarIcon = "avatar_icon"
         case allLibraries = "all_libraries"
         case canRequest = "can_request"
         case autoApproveRequests = "auto_approve_requests"
         case totpEnabled = "totp_enabled"
         case totpRequired = "totp_required"
+        case maxContentRating = "max_content_rating"
+        case isKids = "is_kids"
+        case hasPin = "has_pin"
+        case isManaged = "is_managed"
+        case householdVisible = "household_visible"
         case libraryIDs = "library_ids"
         case activeSessions = "active_sessions"
         case lastLoginAt = "last_login_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+    }
+}
+
+public struct ProfileSummaryDTO: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let displayName: String
+    public let avatarURL: String?
+    public let avatarIcon: String?
+    public let isKids: Bool
+    public let hasPin: Bool
+    public let isManaged: Bool
+    public let maxContentRating: String?
+    public let current: Bool
+
+    public init(
+        id: String,
+        displayName: String,
+        avatarURL: String? = nil,
+        avatarIcon: String? = nil,
+        isKids: Bool = false,
+        hasPin: Bool = false,
+        isManaged: Bool = false,
+        maxContentRating: String? = nil,
+        current: Bool = false
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.avatarURL = avatarURL
+        self.avatarIcon = avatarIcon
+        self.isKids = isKids
+        self.hasPin = hasPin
+        self.isManaged = isManaged
+        self.maxContentRating = maxContentRating
+        self.current = current
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL)
+        avatarIcon = try c.decodeIfPresent(String.self, forKey: .avatarIcon)
+        isKids = try c.decodeIfPresent(Bool.self, forKey: .isKids) ?? false
+        hasPin = try c.decodeIfPresent(Bool.self, forKey: .hasPin) ?? false
+        isManaged = try c.decodeIfPresent(Bool.self, forKey: .isManaged) ?? false
+        maxContentRating = try c.decodeIfPresent(String.self, forKey: .maxContentRating)
+        current = try c.decodeIfPresent(Bool.self, forKey: .current) ?? false
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, current
+        case displayName = "display_name"
+        case avatarURL = "avatar_url"
+        case avatarIcon = "avatar_icon"
+        case isKids = "is_kids"
+        case hasPin = "has_pin"
+        case isManaged = "is_managed"
+        case maxContentRating = "max_content_rating"
+    }
+}
+
+public struct CreateProfileRequest: Codable, Sendable, Hashable {
+    public let displayName: String
+    public let avatarIcon: String?
+    public let isKids: Bool?
+    public let maxContentRating: String?
+    public let pin: String?
+    public let allLibraries: Bool?
+    public let libraryIDs: [String]?
+
+    public init(
+        displayName: String,
+        avatarIcon: String? = nil,
+        isKids: Bool? = nil,
+        maxContentRating: String? = nil,
+        pin: String? = nil,
+        allLibraries: Bool? = nil,
+        libraryIDs: [String]? = nil
+    ) {
+        self.displayName = displayName
+        self.avatarIcon = avatarIcon
+        self.isKids = isKids
+        self.maxContentRating = maxContentRating
+        self.pin = pin
+        self.allLibraries = allLibraries
+        self.libraryIDs = libraryIDs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pin
+        case displayName = "display_name"
+        case avatarIcon = "avatar_icon"
+        case isKids = "is_kids"
+        case maxContentRating = "max_content_rating"
+        case allLibraries = "all_libraries"
+        case libraryIDs = "library_ids"
+    }
+}
+
+public struct UpdateProfileRequest: Codable, Sendable, Hashable {
+    public let displayName: String?
+    public let avatarIcon: String?
+    public let isKids: Bool?
+    public let maxContentRating: String?
+    public let pin: String?
+    public let allLibraries: Bool?
+    public let libraryIDs: [String]?
+
+    public init(
+        displayName: String? = nil,
+        avatarIcon: String? = nil,
+        isKids: Bool? = nil,
+        maxContentRating: String? = nil,
+        pin: String? = nil,
+        allLibraries: Bool? = nil,
+        libraryIDs: [String]? = nil
+    ) {
+        self.displayName = displayName
+        self.avatarIcon = avatarIcon
+        self.isKids = isKids
+        self.maxContentRating = maxContentRating
+        self.pin = pin
+        self.allLibraries = allLibraries
+        self.libraryIDs = libraryIDs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pin
+        case displayName = "display_name"
+        case avatarIcon = "avatar_icon"
+        case isKids = "is_kids"
+        case maxContentRating = "max_content_rating"
+        case allLibraries = "all_libraries"
+        case libraryIDs = "library_ids"
+    }
+}
+
+public struct ProfilesListResponse: Codable, Sendable, Hashable {
+    public let profiles: [ProfileSummaryDTO]
+
+    public init(profiles: [ProfileSummaryDTO] = []) {
+        self.profiles = profiles
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profiles = try c.decodeIfPresent([ProfileSummaryDTO].self, forKey: .profiles) ?? []
+    }
+}
+
+public struct SwitchProfileRequest: Codable, Sendable, Hashable {
+    public let profileID: String
+    public let pin: String?
+    public let clientKind: String
+    public let clientName: String?
+
+    public init(
+        profileID: String,
+        pin: String? = nil,
+        clientKind: String = "app",
+        clientName: String? = nil
+    ) {
+        self.profileID = profileID
+        self.pin = pin
+        self.clientKind = clientKind
+        self.clientName = clientName
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pin
+        case profileID = "profile_id"
+        case clientKind = "client_kind"
+        case clientName = "client_name"
+    }
+}
+
+public typealias SwitchProfileResponse = TokenResponse
+
+public struct SetPINRequest: Codable, Sendable, Hashable {
+    public let pin: String
+    public let currentPassword: String?
+    public let currentPIN: String?
+
+    public init(
+        pin: String,
+        currentPassword: String? = nil,
+        currentPIN: String? = nil
+    ) {
+        self.pin = pin
+        self.currentPassword = currentPassword
+        self.currentPIN = currentPIN
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case pin
+        case currentPassword = "current_password"
+        case currentPIN = "current_pin"
+    }
+}
+
+public struct SetPINResponse: Codable, Sendable, Hashable {
+    public let hasPin: Bool
+
+    public init(hasPin: Bool) {
+        self.hasPin = hasPin
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hasPin = "has_pin"
     }
 }
 
@@ -410,17 +708,24 @@ public struct DeviceTokenRequest: Codable, Sendable, Hashable {
     }
 }
 
-public struct UpdateProfileRequest: Codable, Sendable, Hashable {
+public struct UpdateSelfProfileRequest: Codable, Sendable, Hashable {
     public var displayName: String?
+    public var avatarIcon: String?
     public var preferences: UserPreferences?
 
-    public init(displayName: String? = nil, preferences: UserPreferences? = nil) {
+    public init(
+        displayName: String? = nil,
+        avatarIcon: String? = nil,
+        preferences: UserPreferences? = nil
+    ) {
         self.displayName = displayName
+        self.avatarIcon = avatarIcon
         self.preferences = preferences
     }
 
     enum CodingKeys: String, CodingKey {
         case displayName = "display_name"
+        case avatarIcon = "avatar_icon"
         case preferences
     }
 }

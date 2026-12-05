@@ -75,6 +75,7 @@ public struct RootView: View {
 
             case let .signedIn(user):
                 SignedInShellView(user: user)
+                    .id(user.id)
             }
         }
         .onChange(of: session.state) { _, newState in
@@ -101,8 +102,10 @@ public struct RootView: View {
 // MARK: - Signed-In Tab Shell
 
 private enum AppTab: Hashable {
+    case profile
     case home
     case library(String)
+    case collections
     case myList
     case requests
     case search
@@ -160,7 +163,19 @@ private struct SignedInShellView: View {
 
         Group {
             if isReady {
+                let activeUser = session.currentUser ?? user
                 TabView(selection: tabSelection) {
+                    Tab(
+                        activeUser.displayName,
+                        systemImage: ProfileIcon.navSymbol(for: activeUser.avatarIcon),
+                        value: AppTab.profile
+                    ) {
+                        ProfileSwitcherView(
+                            isEmbeddedInTab: true,
+                            onSwitched: { selectedTab = .home }
+                        )
+                    }
+
                     Tab("Home", systemImage: "house", value: AppTab.home) {
                         LuneTabNavigationStack(
                             isHomeTab: true,
@@ -209,6 +224,18 @@ private struct SignedInShellView: View {
                                         LibraryBrowseView(library: library)
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if session.collectionsEnabled {
+                        Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                            LuneTabNavigationStack(
+                                isHomeTab: false,
+                                resetToken: tabResetTokens[.collections, default: 0],
+                                onBackToHome: backToHome
+                            ) {
+                                CollectionsView()
                             }
                         }
                     }
@@ -280,6 +307,19 @@ private struct SignedInShellView: View {
             LunePlayerView(request: request)
                 .preferredColorScheme(.dark)
         }
+        .fullScreenCover(isPresented: $bindableRouter.showProfileSwitcher) {
+            ProfileSwitcherView()
+        }
+        .onChange(of: session.collectionsEnabled) { _, enabled in
+            if !enabled && selectedTab == .collections {
+                selectedTab = .home
+            }
+        }
+        .onChange(of: session.canAccessRequests) { _, canAccess in
+            if !canAccess && selectedTab == .requests {
+                selectedTab = .home
+            }
+        }
         .task(id: router.libraryRefreshEpoch) {
             await loadLibraries()
         }
@@ -321,7 +361,9 @@ private struct SignedInShellView: View {
         }
 
         do {
-            let fetched = try await session.client.libraries()
+            async let librariesTask = session.client.libraries()
+            async let infoTask: Void = session.refreshSystemInfo()
+            let (fetched, _) = try await (librariesTask, infoTask)
             libraries = fetched
         } catch {
             // Keep previously loaded libraries if refresh fails transiently.
@@ -340,7 +382,9 @@ private struct SignedInShellView: View {
     private static func initialDebugTab() -> AppTab? {
         guard let arg = debugTabArgument() else { return nil }
         switch arg {
+        case "profile": return .profile
         case "home": return .home
+        case "collections": return .collections
         case "mylist", "my-list": return .myList
         case "requests": return .requests
         case "search": return .search
@@ -423,6 +467,8 @@ private struct LuneTabNavigationStack<Content: View>: View {
             DiscoverView(kind: kind, value: value)
         case let .recent(libraryID, name):
             RecentLibraryView(libraryID: libraryID, libraryName: name)
+        case let .collection(id):
+            CollectionDetailView(collectionID: id)
         }
     }
 }

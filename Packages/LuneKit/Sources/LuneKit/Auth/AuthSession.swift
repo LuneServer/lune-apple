@@ -42,7 +42,14 @@ public final class AuthSession {
         guard let systemInfo, systemInfo.requestsEnabled, let user = currentUser else {
             return false
         }
+        if user.isKids && !user.canRequest {
+            return false
+        }
         return user.isAdmin || user.canRequest
+    }
+
+    public var collectionsEnabled: Bool {
+        systemInfo?.collectionsEnabled ?? false
     }
 
     public var pairingOriginURL: URL? {
@@ -182,10 +189,55 @@ public final class AuthSession {
         try await hydrateCurrentUser()
     }
 
+    /// Re-fetches `GET /api/v1/system/info` so feature flags like `collections_enabled` stay fresh.
+    public func refreshSystemInfo() async {
+        guard let info = try? await client.systemInfo() else { return }
+        systemInfo = info
+    }
+
+    /// Switches the active household profile, rotates stored tokens in Keychain,
+    /// and updates `currentUser` / `state`.
+    @discardableResult
+    public func switchProfile(
+        profileID: String,
+        pin: String? = nil,
+        clientName: String = "Lune Apple TV"
+    ) async throws -> UserDTO {
+        cancelDevicePolling()
+        lastError = nil
+        do {
+            let tokenResponse = try await client.switchProfile(
+                profileID: profileID,
+                pin: pin,
+                clientKind: "app",
+                clientName: clientName
+            )
+            currentSession = nil
+            applyAuthenticatedUser(tokenResponse.user)
+            return tokenResponse.user
+        } catch {
+            lastError = error.localizedDescription
+            throw error
+        }
+    }
+
     /// Updates user display name or playback/UI preferences via `PATCH /api/v1/users/me`.
     @discardableResult
     public func updatePreferences(_ preferences: UserPreferences) async throws -> UserDTO {
         let profile = try await client.updateProfile(preferences: preferences)
+        let updated = profile.asUserDTO
+        currentUser = updated
+        if case .signedIn = state {
+            state = .signedIn(updated)
+        }
+        return updated
+    }
+
+    /// Updates the current user's preset profile icon (`""` resets to monogram initial) via `PATCH /api/v1/users/me`
+    /// and updates `currentUser` / `state` immediately so navigation bar icons refresh live.
+    @discardableResult
+    public func updateAvatarIcon(_ icon: String) async throws -> UserDTO {
+        let profile = try await client.updateMyAvatarIcon(icon)
         let updated = profile.asUserDTO
         currentUser = updated
         if case .signedIn = state {
