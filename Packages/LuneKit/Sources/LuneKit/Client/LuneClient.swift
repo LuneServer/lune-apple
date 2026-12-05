@@ -307,6 +307,18 @@ public actor LuneClient {
 
     // MARK: - 4. Series
 
+    /// A library's Recently Added cards (`GET /api/v1/libraries/{id}/recent`), newest first: a lone new
+    /// episode as that episode, two or more episodes of a series added within 24 h as the series.
+    public func recentlyAdded(libraryID: String, limit: Int = 20) async throws -> [RecentlyAddedEntryDTO] {
+        let response: RecentlyAddedResponse = try await send(
+            method: "GET",
+            path: "/api/v1/libraries/\(encodePathSegment(libraryID))/recent",
+            queryItems: [.init(name: "limit", value: String(min(50, max(1, limit))))],
+            authenticated: true
+        )
+        return response.items
+    }
+
     public func series(query: SeriesListQuery = SeriesListQuery()) async throws -> [SeriesSummaryDTO] {
         let response: ListSeriesResponse = try await send(
             method: "GET",
@@ -373,7 +385,8 @@ public actor LuneClient {
     }
 
     /// Merges Continue Watching and Next Up into a single deduplicated shelf (by item ID and by `(library_id, series_title)`),
-    /// sorted descending by `last_played_at`. Matches `lune-web`'s `combine_next_up` behavior.
+    /// sorted by recent activity: Continue Watching by `last_played_at`, Next Up by `activity_at` (falling back to
+    /// `last_played_at`), so a newly added episode of a caught-up show comes first. Matches `lune-web`'s `combine_next_up` behavior.
     public static func combineContinueWatching(
         _ continueItems: [ContinueWatchingItemDTO],
         nextUp nextUpItems: [NextUpItemDTO]
@@ -409,12 +422,13 @@ public actor LuneClient {
                     item: entry.item,
                     progress: nil,
                     lastPlayedAt: entry.lastPlayedAt,
+                    activityAt: entry.sortDate,
                     isNextUp: true
                 )
             )
         }
 
-        merged.sort { $0.lastPlayedAt > $1.lastPlayedAt }
+        merged.sort { $0.activityAt > $1.activityAt }
         return merged
     }
 

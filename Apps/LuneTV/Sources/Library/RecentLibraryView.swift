@@ -2,26 +2,8 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-private enum RecentEntry: Identifiable, Sendable, Hashable {
-    case series(SeriesSummaryDTO)
-    case item(MediaItemSummaryDTO)
-
-    var id: String {
-        switch self {
-        case let .series(s): return "series:\(s.id)"
-        case let .item(i): return "item:\(i.id)"
-        }
-    }
-
-    var addedAt: Date {
-        switch self {
-        case let .series(s): return s.latestAddedAt
-        case let .item(i): return i.createdAt
-        }
-    }
-}
-
-/// Focused "Recently Added in <Library>" 6-column poster grid (capped at latest 30 additions).
+/// Focused "Recently Added in <Library>" 6-column poster grid of the latest 30 cards from
+/// `GET /api/v1/libraries/{id}/recent` (a lone new episode as that episode, a batch as its series).
 struct RecentLibraryView: View {
     let libraryID: String
     let libraryName: String
@@ -29,7 +11,7 @@ struct RecentLibraryView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
 
-    @State private var entries: [RecentEntry] = []
+    @State private var entries: [RecentlyAddedEntryDTO] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
 
@@ -82,20 +64,20 @@ struct RecentLibraryView: View {
                         LazyVGrid(columns: columns, spacing: 56) {
                             ForEach(entries) { entry in
                                 switch entry {
-                                case let .series(series):
+                                case let .series(series, newEpisodeCount, _, _):
                                     DetailPosterNavCard(
                                         destination: .series(libraryID: series.libraryID, title: series.title),
                                         title: series.title,
-                                        subtitle: LuneShellFormat.cardSubtitle(for: series),
+                                        subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                         artworkPath: series.posterURL,
                                         badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges)
                                     )
 
-                                case let .item(item):
+                                case let .item(item, _):
                                     DetailPosterNavCard(
                                         destination: .item(id: item.id),
-                                        title: item.title,
-                                        subtitle: LuneShellFormat.cardSubtitle(for: item),
+                                        title: LuneShellFormat.cardTitle(for: item),
+                                        subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                         artworkPath: item.posterURL,
                                         badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges)
                                     )
@@ -123,36 +105,7 @@ struct RecentLibraryView: View {
 
         let client = session.client
         do {
-            let libraries = try await client.libraries()
-            let kind = libraries.first(where: { $0.id == libraryID })?.kind.lowercased() ?? "movies"
-
-            switch kind {
-            case "shows":
-                let series = try await client.series(
-                    query: SeriesListQuery(libraryID: libraryID, sort: "recent")
-                )
-                entries = Array(series.prefix(30)).map { .series($0) }
-
-            case "anime":
-                async let seriesTask = client.series(
-                    query: SeriesListQuery(libraryID: libraryID, sort: "recent")
-                )
-                async let itemsTask = client.items(
-                    query: MediaListQuery(libraryID: libraryID, sort: "recent", limit: 30)
-                )
-                let (series, itemsResp) = try await (seriesTask, itemsTask)
-                let merged = series.map { RecentEntry.series($0) }
-                    + itemsResp.items.filter { $0.kind != "episode" }.map { RecentEntry.item($0) }
-                entries = Array(merged.sorted { $0.addedAt > $1.addedAt }.prefix(30))
-
-            default:
-                let itemsResp = try await client.items(
-                    query: MediaListQuery(libraryID: libraryID, sort: "recent", limit: 30)
-                )
-                entries = itemsResp.items
-                    .filter { $0.kind != "episode" }
-                    .map { .item($0) }
-            }
+            entries = try await client.recentlyAdded(libraryID: libraryID, limit: 30)
         } catch {
             if !Task.isCancelled {
                 errorMessage = error.localizedDescription

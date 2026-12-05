@@ -289,3 +289,68 @@ public struct NextEpisodeResponse: Codable, Sendable, Hashable {
         case nextItem = "next_item"
     }
 }
+
+/// One Recently Added card (`GET /api/v1/libraries/{id}/recent`).
+public enum RecentlyAddedEntryDTO: Codable, Sendable, Hashable, Identifiable {
+    /// A movie, other video, or an episode added on its own.
+    case item(MediaItemSummaryDTO, addedAt: Date)
+    /// Two or more episodes of a series added within 24 h of the newest; `latestEpisode` is the newest.
+    case series(SeriesSummaryDTO, newEpisodeCount: Int, latestEpisode: MediaItemSummaryDTO, addedAt: Date)
+
+    public var id: String {
+        switch self {
+        case let .item(item, _): return "item:\(item.id)"
+        case let .series(series, _, _, _): return "series:\(series.id)"
+        }
+    }
+
+    public var addedAt: Date {
+        switch self {
+        case let .item(_, addedAt), let .series(_, _, _, addedAt): return addedAt
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case addedAt = "added_at"
+        case item
+        case series
+        case newEpisodeCount = "new_episode_count"
+        case latestEpisode = "latest_episode"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let addedAt = try c.decode(Date.self, forKey: .addedAt)
+        if try c.decode(String.self, forKey: .type) == "series" {
+            self = .series(
+                try c.decode(SeriesSummaryDTO.self, forKey: .series),
+                newEpisodeCount: try c.decodeIfPresent(Int.self, forKey: .newEpisodeCount) ?? 0,
+                latestEpisode: try c.decode(MediaItemSummaryDTO.self, forKey: .latestEpisode),
+                addedAt: addedAt
+            )
+        } else {
+            self = .item(try c.decode(MediaItemSummaryDTO.self, forKey: .item), addedAt: addedAt)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .item(item, addedAt):
+            try c.encode("item", forKey: .type)
+            try c.encode(addedAt, forKey: .addedAt)
+            try c.encode(item, forKey: .item)
+        case let .series(series, count, latest, addedAt):
+            try c.encode("series", forKey: .type)
+            try c.encode(addedAt, forKey: .addedAt)
+            try c.encode(series, forKey: .series)
+            try c.encode(count, forKey: .newEpisodeCount)
+            try c.encode(latest, forKey: .latestEpisode)
+        }
+    }
+}
+
+struct RecentlyAddedResponse: Codable, Sendable, Hashable {
+    let items: [RecentlyAddedEntryDTO]
+}
