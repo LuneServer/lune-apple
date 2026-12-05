@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import LuneKit
 import LuneUI
 
@@ -124,6 +125,9 @@ private struct SignedInShellView: View {
     @State private var libraries: [LibraryDTO] = []
     @State private var initialHomeData: HomeInitialData?
     @State private var isReady = false
+    /// The active profile's uploaded avatar, rendered for the sidebar (nil: bundled icon).
+    @State private var profileTabAvatar: UIImage?
+    @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @FocusState private var isHomeContentFocused: Bool
 
     #if DEBUG
@@ -165,17 +169,6 @@ private struct SignedInShellView: View {
             if isReady {
                 let activeUser = session.currentUser ?? user
                 TabView(selection: tabSelection) {
-                    Tab(
-                        activeUser.displayName,
-                        systemImage: ProfileIcon.navSymbol(for: activeUser.avatarIcon),
-                        value: AppTab.profile
-                    ) {
-                        ProfileSwitcherView(
-                            isEmbeddedInTab: true,
-                            onSwitched: { selectedTab = .home }
-                        )
-                    }
-
                     Tab("Home", systemImage: "house", value: AppTab.home) {
                         LuneTabNavigationStack(
                             isHomeTab: true,
@@ -282,8 +275,29 @@ private struct SignedInShellView: View {
                             SettingsView(user: user)
                         }
                     }
+
+                    // tvOS 26 has no sidebar footer: the profile is the last item instead.
+                    if !Self.hasSidebarFooter {
+                        Tab(value: AppTab.profile) {
+                            ProfileSwitcherView(
+                                isEmbeddedInTab: true,
+                                onSwitched: { selectedTab = .home }
+                            )
+                        } label: {
+                            Label {
+                                Text(activeUser.displayName)
+                            } icon: {
+                                Image(uiImage: profileAvatarImage(for: activeUser))
+                            }
+                        }
+                    }
                 }
                 .tabViewStyle(.sidebarAdaptable)
+                .modifier(ProfileSidebarFooter(
+                    name: activeUser.displayName,
+                    avatar: profileAvatarImage(for: activeUser),
+                    onSelect: { router.showProfileSwitcher = true }
+                ))
                 .task {
                     // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
                     // One run loop after the shell appears, so the hero button exists.
@@ -323,12 +337,33 @@ private struct SignedInShellView: View {
         .task(id: router.libraryRefreshEpoch) {
             await loadLibraries()
         }
+        .task(id: (session.currentUser ?? user).avatarURL) {
+            let path = (session.currentUser ?? user).avatarURL
+            guard let path, !path.isEmpty else {
+                profileTabAvatar = nil
+                return
+            }
+            let data = await artworkFetcher(path)
+            guard !Task.isCancelled else { return }
+            profileTabAvatar = data.flatMap(UIImage.init(data:)).map(ProfileTabAvatar.circle)
+        }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             // tvOS keeps the app suspended for days; coming back to it must refetch
             // libraries, Continue Watching and Recently Added rather than show the old data.
             guard isReady, newPhase == .active, oldPhase != .active else { return }
             router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
         }
+    }
+
+    /// tvOS 27 pins the active profile to the bottom of the sidebar (`tabViewSidebarFooter`),
+    /// apart from navigation; earlier versions list it as the last tab.
+    private static var hasSidebarFooter: Bool {
+        if #available(tvOS 27.0, *) { return true }
+        return false
+    }
+
+    private func profileAvatarImage(for user: UserDTO) -> UIImage {
+        profileTabAvatar ?? ProfileTabAvatar.bundled(user.avatarIcon)
     }
 
     /// Coming back from the background (or the screen saver) refreshes after this long.
@@ -644,6 +679,65 @@ private struct TOTPEnrollmentNoticeView: View {
                 .frame(maxWidth: 1120)
             }
             .padding(60)
+        }
+    }
+}
+
+// MARK: - Sidebar Profile Avatar
+
+/// Renders a profile avatar as a small circular image for the sidebar's Profile tab. Tab labels
+/// draw their icon as a template (a flat glyph) unless the image is marked `.alwaysOriginal`.
+enum ProfileTabAvatar {
+    static let pointSize: CGFloat = 36
+
+    static func bundled(_ avatarIcon: String?) -> UIImage {
+        guard let image = UIImage(named: ProfileIcon.assetName(for: avatarIcon)) else {
+            return UIImage(systemName: ProfileIcon.navSymbol(for: avatarIcon)) ?? UIImage()
+        }
+        return circle(image)
+    }
+
+    static func circle(_ image: UIImage) -> UIImage {
+        let size = CGSize(width: pointSize, height: pointSize)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = 2
+        let rendered = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            UIBezierPath(ovalIn: rect).addClip()
+            // Aspect-fill into the circle.
+            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: CGRect(
+                x: (size.width - drawSize.width) / 2,
+                y: (size.height - drawSize.height) / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            ))
+        }
+        return rendered.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// On tvOS 27+, the active profile (avatar and name) at the very bottom of the sidebar; selecting
+/// it opens the profile switcher.
+private struct ProfileSidebarFooter: ViewModifier {
+    let name: String
+    let avatar: UIImage
+    let onSelect: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(tvOS 27.0, *) {
+            content.tabViewSidebarFooter {
+                Button(action: onSelect) {
+                    Label {
+                        Text(name)
+                    } icon: {
+                        Image(uiImage: avatar)
+                    }
+                }
+            }
+        } else {
+            content
         }
     }
 }

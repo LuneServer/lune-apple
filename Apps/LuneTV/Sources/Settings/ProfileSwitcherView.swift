@@ -22,6 +22,16 @@ struct ProfileSwitcherView: View {
     @State private var authMode: ProfileSwitchRequirement = .pin
     @State private var pinError: String?
     @State private var showIconPicker = false
+    @State private var showCreateProfile = false
+
+    /// Household owners (not managed or Kids profiles) can add up to 10 managed profiles.
+    private var canAddProfile: Bool {
+        guard let user = session.currentUser, !user.isManaged, !user.isKids, !isLoading else { return false }
+        return profiles.filter(\.isManaged).count < Self.maxManagedProfiles
+    }
+
+    /// Mirrors `auth.MaxManagedProfilesPerHousehold` on the server.
+    private static let maxManagedProfiles = 10
 
     private var currentAvatarIcon: String? {
         session.currentUser?.avatarIcon
@@ -72,6 +82,12 @@ struct ProfileSwitcherView: View {
                 updateCurrentProfileIconLocally(newIcon)
             }
         }
+        .fullScreenCover(isPresented: $showCreateProfile) {
+            CreateProfileView { created in
+                profiles.append(created)
+                Task { await loadProfiles() }
+            }
+        }
         .task(id: router.libraryRefreshEpoch) {
             await loadProfiles()
         }
@@ -101,7 +117,9 @@ struct ProfileSwitcherView: View {
 
                 Text(
                     profiles.count == 1 && !isLoading
-                        ? "This is the only profile in your household."
+                        ? (canAddProfile
+                            ? "Add a profile for everyone who watches."
+                            : "This is the only profile in your household.")
                         : "Select a profile in your household."
                 )
                 .font(LuneFont.body)
@@ -130,7 +148,7 @@ struct ProfileSwitcherView: View {
                     Text("No other household profiles are available.")
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
-                    Text("You can create additional household profiles in the Lune web app.")
+                    Text("Ask the account owner to add household profiles.")
                         .font(LuneFont.cardSubtitle)
                         .foregroundStyle(LuneColor.inkMuted)
                         .multilineTextAlignment(.center)
@@ -152,6 +170,12 @@ struct ProfileSwitcherView: View {
                                 handleProfileSelection(profile, isCurrent: isCurrent)
                             }
                         }
+
+                        if canAddProfile {
+                            AddProfileCardButton(isDisabled: isSwitching) {
+                                showCreateProfile = true
+                            }
+                        }
                     }
                     .padding(.horizontal, 80)
                     .padding(.vertical, 28)
@@ -159,8 +183,8 @@ struct ProfileSwitcherView: View {
                 .scrollClipDisabled()
                 .frame(maxHeight: 340)
 
-                if profiles.count == 1, !isLoading, errorMessage == nil {
-                    Text("You can create additional household profiles in the Lune web app.")
+                if profiles.count == 1, !isLoading, errorMessage == nil, !canAddProfile {
+                    Text("Ask the account owner to add household profiles.")
                         .font(LuneFont.cardSubtitle)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
@@ -392,6 +416,56 @@ private struct ProfileCardButton: View {
                         }
                     }
                     .frame(minHeight: 30)
+                }
+            }
+            .frame(width: 210)
+        }
+        .buttonStyle(LuneNoPlatterButtonStyle())
+        .focused($isFocused)
+        .disabled(isDisabled)
+    }
+}
+
+// MARK: - Add Profile Card
+
+private struct AddProfileCardButton: View {
+    let isDisabled: Bool
+    let action: () -> Void
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 18) {
+                Circle()
+                    .fill(isFocused ? LuneColor.elevated : LuneColor.surface.opacity(0.6))
+                    .frame(width: 168, height: 168)
+                    .overlay(
+                        Image(systemName: "plus")
+                            .font(.system(size: 56, weight: .medium))
+                            .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.inkSecondary)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                isFocused ? Color.white : LuneColor.tone.opacity(0.28),
+                                style: StrokeStyle(lineWidth: isFocused ? 5 : 2, dash: isFocused ? [] : [8, 8])
+                            )
+                    )
+                    .shadow(
+                        color: .black.opacity(isFocused ? 0.45 : 0),
+                        radius: isFocused ? 24 : 0,
+                        y: isFocused ? 12 : 0
+                    )
+                    .scaleEffect(isFocused ? 1.08 : 1.0)
+                    .animation(.easeOut(duration: 0.16), value: isFocused)
+
+                VStack(spacing: 8) {
+                    Text("Add Profile")
+                        .font(.system(size: 26, weight: isFocused ? .semibold : .medium))
+                        .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.ink)
+                        .lineLimit(1)
+                    Color.clear.frame(height: 30)
                 }
             }
             .frame(width: 210)
@@ -729,6 +803,8 @@ private struct PINKeypadButton: View {
 /// Liquid Glass sheet for choosing one of the 10 curated Lune celestial profile avatars.
 struct ProfileIconPickerSheet: View {
     var onUpdated: ((String) -> Void)? = nil
+    /// When set, the picker only chooses an avatar (for a profile being created) and saves nothing.
+    var selection: Binding<ProfileIcon>? = nil
 
     @Environment(AuthSession.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -739,10 +815,11 @@ struct ProfileIconPickerSheet: View {
     private let columns = Array(repeating: GridItem(.fixed(240), spacing: 32), count: 5)
 
     private var currentIcon: ProfileIcon {
-        ProfileIcon.resolve(session.currentUser?.avatarIcon)
+        selection?.wrappedValue ?? ProfileIcon.resolve(session.currentUser?.avatarIcon)
     }
 
     private var hasUploadedAvatar: Bool {
+        if selection != nil { return false }
         if let url = session.currentUser?.avatarURL, !url.isEmpty {
             return true
         }
@@ -755,14 +832,16 @@ struct ProfileIconPickerSheet: View {
 
             VStack(spacing: 36) {
                 VStack(spacing: 12) {
-                    Text("Choose Profile Avatar")
+                    Text(selection == nil ? "Choose Profile Avatar" : "Choose an Avatar")
                         .font(.system(size: 44, weight: .semibold))
                         .foregroundStyle(LuneColor.ink)
 
                     Text(
                         hasUploadedAvatar
-                            ? "Shown in the Apple TV navigation bar. Your uploaded photo stays on profile cards."
-                            : "Pick a Lune celestial avatar for your profile."
+                            ? "Your uploaded photo is shown while you have one; this avatar is used without it."
+                            : (selection == nil
+                                ? "Pick a Lune celestial avatar for your profile."
+                                : "Pick a Lune celestial avatar for the new profile.")
                     )
                     .font(LuneFont.body)
                     .foregroundStyle(LuneColor.inkSecondary)
@@ -815,6 +894,11 @@ struct ProfileIconPickerSheet: View {
 
     private func selectIcon(_ icon: ProfileIcon) {
         guard !isSaving else { return }
+        if let selection {
+            selection.wrappedValue = icon
+            dismiss()
+            return
+        }
         if icon == currentIcon {
             dismiss()
             return
