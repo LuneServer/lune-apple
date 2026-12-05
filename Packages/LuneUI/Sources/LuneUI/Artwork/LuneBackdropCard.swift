@@ -153,7 +153,7 @@ public struct LuneBackdropCard: View {
             Text("Watched")
                 .font(.system(size: 13, weight: .semibold))
         }
-        .foregroundStyle(LuneColor.ink)
+        .foregroundStyle(LuneColor.onMedia)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Color.black.opacity(0.62), in: Capsule())

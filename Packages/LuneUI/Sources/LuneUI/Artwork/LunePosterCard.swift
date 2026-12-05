@@ -124,7 +124,7 @@ public struct LunePosterCard: View {
     private var watchedCheckmark: some View {
         Image(systemName: "checkmark")
             .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(LuneColor.ink)
+            .foregroundStyle(LuneColor.onMedia)
             .frame(width: 28, height: 28)
             .background(Color.black.opacity(0.62), in: Circle())
             .glassEffect(.clear, in: Circle())

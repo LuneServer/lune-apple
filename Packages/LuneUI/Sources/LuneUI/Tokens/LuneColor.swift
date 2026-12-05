@@ -37,6 +37,16 @@ public enum LuneColor {
     /// `#09090B` (fixed) — Obsidian ink for labels and icons on the bright focused white platter.
     public static let onAccent = fixed(0x09090B)
 
+    /// `#F5F5F7` (fixed) — Ink for badges and pills drawn on artwork over a dark translucent backing
+    /// (poster badges, `Current`, runtime, `Watched`). Never adapts: the backing is dark in both themes.
+    public static let onMedia = fixed(0xF5F5F7)
+
+    /// `#64D2FF` (fixed) — `telemetry` tone for badges on artwork (`DUAL`), legible on the dark backing in both themes.
+    public static let onMediaTelemetry = fixed(0x64D2FF)
+
+    /// `#F5C451` (fixed) — `warning` tone for badges on artwork (star rating), legible on the dark backing in both themes.
+    public static let onMediaWarning = fixed(0xF5C451)
+
     /// `#FFFFFF` / light `#1D1D1F` — Strongest canvas ink for focused card titles and emphasis.
     public static let inkStrong = adaptive(dark: 0xFFFFFF, light: 0x1D1D1F)
 
