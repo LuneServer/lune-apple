@@ -241,12 +241,21 @@ public struct ItemDetailView: View {
 
     private func metadataStrip(_ item: MediaItemDetailDTO) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
-                LuneGlassPill(edition)
+            let badges = LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                externalRatings: item.externalRatings,
+                activeSources: session.activeRatingSources
+            )
+            if !badges.isEmpty {
+                LuneRatingBadgesView(items: badges)
             }
 
             if let contentRating = item.contentRating, !contentRating.isEmpty {
                 LuneGlassPill(contentRating)
+            }
+
+            if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
+                LuneGlassPill(edition)
             }
 
             if let year = item.year {
@@ -261,15 +270,6 @@ public struct ItemDetailView: View {
                     .font(LuneFont.cardSubtitle)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .luneTabular()
-            }
-
-            let badges = LuneShellFormat.ratingBadges(
-                rating: item.rating,
-                externalRatings: item.externalRatings,
-                activeSources: session.activeRatingSources
-            )
-            if !badges.isEmpty {
-                LuneRatingBadgesView(items: badges)
             }
 
             if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
