@@ -38,6 +38,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
     public let publicURL: String?
     public let setupRequired: Bool
     public let requestsEnabled: Bool
+    public let collectionsEnabled: Bool
     public let authMethods: [String]
 
     public init(
@@ -48,6 +49,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         publicURL: String? = nil,
         setupRequired: Bool,
         requestsEnabled: Bool,
+        collectionsEnabled: Bool = false,
         authMethods: [String]
     ) {
         self.brand = brand
@@ -57,7 +59,21 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         self.publicURL = publicURL
         self.setupRequired = setupRequired
         self.requestsEnabled = requestsEnabled
+        self.collectionsEnabled = collectionsEnabled
         self.authMethods = authMethods
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.brand = try container.decode(String.self, forKey: .brand)
+        self.tagline = try container.decode(String.self, forKey: .tagline)
+        self.version = try container.decode(String.self, forKey: .version)
+        self.edgeMode = try container.decode(String.self, forKey: .edgeMode)
+        self.publicURL = try container.decodeIfPresent(String.self, forKey: .publicURL)
+        self.setupRequired = try container.decode(Bool.self, forKey: .setupRequired)
+        self.requestsEnabled = try container.decodeIfPresent(Bool.self, forKey: .requestsEnabled) ?? false
+        self.collectionsEnabled = try container.decodeIfPresent(Bool.self, forKey: .collectionsEnabled) ?? false
+        self.authMethods = try container.decodeIfPresent([String].self, forKey: .authMethods) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
@@ -68,6 +84,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         case publicURL = "public_url"
         case setupRequired = "setup_required"
         case requestsEnabled = "requests_enabled"
+        case collectionsEnabled = "collections_enabled"
         case authMethods = "auth_methods"
     }
 
@@ -79,3 +96,5 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         return serverURL
     }
 }
+
+public typealias SystemInfoDTO = SystemInfo

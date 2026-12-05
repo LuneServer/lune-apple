@@ -573,14 +573,23 @@ public actor LuneClient {
 
     public func updateProfile(
         displayName: String? = nil,
+        avatarIcon: String? = nil,
         preferences: UserPreferences? = nil
     ) async throws -> UserProfileDTO {
         try await send(
             method: "PATCH",
             path: "/api/v1/users/me",
-            body: UpdateProfileRequest(displayName: displayName, preferences: preferences),
+            body: UpdateSelfProfileRequest(
+                displayName: displayName,
+                avatarIcon: avatarIcon,
+                preferences: preferences
+            ),
             authenticated: true
         )
+    }
+
+    public func updateMyAvatarIcon(_ icon: String) async throws -> UserProfileDTO {
+        try await updateProfile(avatarIcon: icon)
     }
 
     // MARK: - 8. Playback
@@ -822,6 +831,150 @@ public actor LuneClient {
         )
     }
 
+    // MARK: - 10. Collections
+
+    public func listCollections(
+        query: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) async throws -> ListCollectionsResponse {
+        var items: [URLQueryItem] = [
+            .init(name: "limit", value: String(min(200, max(1, limit)))),
+            .init(name: "offset", value: String(max(0, offset)))
+        ]
+        if let query, !query.isEmpty {
+            items.append(.init(name: "q", value: query))
+        }
+        return try await send(
+            method: "GET",
+            path: "/api/v1/collections",
+            queryItems: items,
+            authenticated: true
+        )
+    }
+
+    public func getCollection(id: String) async throws -> CollectionDetailDTO {
+        try await send(
+            method: "GET",
+            path: "/api/v1/collections/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    // MARK: - 11. Household Profiles & PIN
+
+    public func listProfiles() async throws -> [ProfileSummaryDTO] {
+        let response: ProfilesListResponse = try await send(
+            method: "GET",
+            path: "/api/v1/profiles",
+            authenticated: true
+        )
+        return response.profiles
+    }
+
+    public func createProfile(
+        _ request: CreateProfileRequest
+    ) async throws -> ProfileSummaryDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/profiles",
+            body: request,
+            authenticated: true
+        )
+    }
+
+    public func updateProfile(
+        id: String,
+        _ request: UpdateProfileRequest
+    ) async throws -> ProfileSummaryDTO {
+        try await send(
+            method: "PATCH",
+            path: "/api/v1/profiles/\(encodePathSegment(id))",
+            body: request,
+            authenticated: true
+        )
+    }
+
+    public func deleteProfile(id: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/profiles/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    public func switchProfile(
+        profileID: String,
+        pin: String? = nil,
+        password: String? = nil,
+        clientKind: String = "app",
+        clientName: String? = nil
+    ) async throws -> SwitchProfileResponse {
+        let token: SwitchProfileResponse = try await send(
+            method: "POST",
+            path: "/api/v1/profiles/switch",
+            body: SwitchProfileRequest(
+                profileID: profileID,
+                pin: pin,
+                password: password,
+                clientKind: clientKind,
+                clientName: clientName
+            ),
+            authenticated: true
+        )
+        await applyTokenResponse(token)
+        return token
+    }
+
+    public func setPin(
+        pin: String,
+        currentPassword: String? = nil,
+        currentPIN: String? = nil
+    ) async throws -> SetPINResponse {
+        try await send(
+            method: "PUT",
+            path: "/api/v1/users/me/pin",
+            body: SetPINRequest(
+                pin: pin,
+                currentPassword: currentPassword,
+                currentPIN: currentPIN
+            ),
+            authenticated: true
+        )
+    }
+
+    // MARK: - 12. Watch-State Import & Export
+
+    public func exportWatchState() async throws -> WatchStateExport {
+        try await send(
+            method: "GET",
+            path: "/api/v1/users/me/watch-state/export",
+            authenticated: true
+        )
+    }
+
+    public func importWatchState(
+        _ request: ImportWatchStateRequest
+    ) async throws -> ImportWatchStateResult {
+        try await send(
+            method: "POST",
+            path: "/api/v1/users/me/import/watch-state",
+            body: request,
+            authenticated: true
+        )
+    }
+
+    public func testImportConnection(
+        _ request: TestImportConnectionRequest
+    ) async throws -> TestImportConnectionResult {
+        try await send(
+            method: "POST",
+            path: "/api/v1/users/me/import/test",
+            body: request,
+            authenticated: true
+        )
+    }
+
     // MARK: - Private HTTP Pipeline & Coalesced Refresh
 
     private func applyTokenResponse(_ token: TokenResponse) async {
@@ -976,7 +1129,15 @@ public actor LuneClient {
 
         let (data, response) = try await executeDataRequest(request)
 
-        if authenticated, response.statusCode == 401, let creds = credentials {
+        // A PIN / owner-approval 401 is answered by the user, not by refreshing tokens.
+        let isPINChallenge = response.statusCode == 401 && (
+            LuneAPIError.profileAuthChallenge(in: response) != nil
+            || response.value(forHTTPHeaderField: "X-Lune-PIN-Required")?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() == "true"
+        )
+
+        if authenticated, response.statusCode == 401, !isPINChallenge, let creds = credentials {
             let newToken: String
             if let existingRefresh = refreshTokenAtAttempt, existingRefresh != creds.refreshToken {
                 // Another concurrent request already rotated the tokens.

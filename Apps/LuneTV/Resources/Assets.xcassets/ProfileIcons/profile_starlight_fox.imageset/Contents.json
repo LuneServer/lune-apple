@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "profile_starlight_fox.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

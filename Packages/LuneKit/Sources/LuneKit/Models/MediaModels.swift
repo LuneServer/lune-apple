@@ -156,6 +156,9 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let episodeNumber: Int?
     public let absoluteEpisodeNumber: Int?
     public let releaseGroup: String?
+    public let edition: String?
+    public let versionLabel: String?
+    public let versionCount: Int?
     public let container: String?
     public let durationMS: Int64
     public let videoCodec: String?
@@ -186,6 +189,9 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         episodeNumber: Int? = nil,
         absoluteEpisodeNumber: Int? = nil,
         releaseGroup: String? = nil,
+        edition: String? = nil,
+        versionLabel: String? = nil,
+        versionCount: Int? = nil,
         container: String? = nil,
         durationMS: Int64,
         videoCodec: String? = nil,
@@ -215,6 +221,9 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.episodeNumber = episodeNumber
         self.absoluteEpisodeNumber = absoluteEpisodeNumber
         self.releaseGroup = releaseGroup
+        self.edition = edition
+        self.versionLabel = versionLabel
+        self.versionCount = versionCount
         self.container = container
         self.durationMS = durationMS
         self.videoCodec = videoCodec
@@ -235,7 +244,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, year, container, overview, rating, genres
+        case id, kind, title, year, edition, container, overview, rating, genres
         case libraryID = "library_id"
         case originalTitle = "original_title"
         case seriesTitle = "series_title"
@@ -243,6 +252,8 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case episodeNumber = "episode_number"
         case absoluteEpisodeNumber = "absolute_episode_number"
         case releaseGroup = "release_group"
+        case versionLabel = "version_label"
+        case versionCount = "version_count"
         case durationMS = "duration_ms"
         case videoCodec = "video_codec"
         case videoWidth = "video_width"
@@ -256,6 +267,84 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case backdropURL = "backdrop_url"
         case contentRating = "content_rating"
         case createdAt = "created_at"
+    }
+}
+
+public typealias MediaItemDTO = MediaItemSummaryDTO
+
+public struct MediaVersionDTO: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let edition: String?
+    public let versionLabel: String
+    public let container: String?
+    public let videoCodec: String?
+    public let videoWidth: Int?
+    public let videoHeight: Int?
+    public let videoHDR: String?
+    public let audioCodec: String?
+    public let audioChannels: Int?
+    public let bitrate: Int64?
+    public let fileSize: Int64?
+    public let durationMS: Int64?
+
+    public init(
+        id: String,
+        edition: String? = nil,
+        versionLabel: String = "",
+        container: String? = nil,
+        videoCodec: String? = nil,
+        videoWidth: Int? = nil,
+        videoHeight: Int? = nil,
+        videoHDR: String? = nil,
+        audioCodec: String? = nil,
+        audioChannels: Int? = nil,
+        bitrate: Int64? = nil,
+        fileSize: Int64? = nil,
+        durationMS: Int64? = nil
+    ) {
+        self.id = id
+        self.edition = edition
+        self.versionLabel = versionLabel
+        self.container = container
+        self.videoCodec = videoCodec
+        self.videoWidth = videoWidth
+        self.videoHeight = videoHeight
+        self.videoHDR = videoHDR
+        self.audioCodec = audioCodec
+        self.audioChannels = audioChannels
+        self.bitrate = bitrate
+        self.fileSize = fileSize
+        self.durationMS = durationMS
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        edition = try c.decodeIfPresent(String.self, forKey: .edition)
+        versionLabel = try c.decodeIfPresent(String.self, forKey: .versionLabel) ?? ""
+        container = try c.decodeIfPresent(String.self, forKey: .container)
+        videoCodec = try c.decodeIfPresent(String.self, forKey: .videoCodec)
+        videoWidth = try c.decodeIfPresent(Int.self, forKey: .videoWidth)
+        videoHeight = try c.decodeIfPresent(Int.self, forKey: .videoHeight)
+        videoHDR = try c.decodeIfPresent(String.self, forKey: .videoHDR)
+        audioCodec = try c.decodeIfPresent(String.self, forKey: .audioCodec)
+        audioChannels = try c.decodeIfPresent(Int.self, forKey: .audioChannels)
+        bitrate = try c.decodeIfPresent(Int64.self, forKey: .bitrate)
+        fileSize = try c.decodeIfPresent(Int64.self, forKey: .fileSize)
+        durationMS = try c.decodeIfPresent(Int64.self, forKey: .durationMS)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, edition, container, bitrate
+        case versionLabel = "version_label"
+        case videoCodec = "video_codec"
+        case videoWidth = "video_width"
+        case videoHeight = "video_height"
+        case videoHDR = "video_hdr"
+        case audioCodec = "audio_codec"
+        case audioChannels = "audio_channels"
+        case fileSize = "file_size"
+        case durationMS = "duration_ms"
     }
 }
 
@@ -379,6 +468,9 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let episodeNumber: Int?
     public let absoluteEpisodeNumber: Int?
     public let releaseGroup: String?
+    public let edition: String?
+    public let versionLabel: String?
+    public let versionCount: Int?
     public let container: String?
     public let durationMS: Int64
     public let videoCodec: String?
@@ -417,6 +509,8 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let progress: ProgressDTO?
     public let inWatchlist: Bool
     public let isFavorite: Bool
+    public let versions: [MediaVersionDTO]
+    public let collections: [CollectionSummaryDTO]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -431,6 +525,9 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         episodeNumber = try c.decodeIfPresent(Int.self, forKey: .episodeNumber)
         absoluteEpisodeNumber = try c.decodeIfPresent(Int.self, forKey: .absoluteEpisodeNumber)
         releaseGroup = try c.decodeIfPresent(String.self, forKey: .releaseGroup)
+        edition = try c.decodeIfPresent(String.self, forKey: .edition)
+        versionLabel = try c.decodeIfPresent(String.self, forKey: .versionLabel)
+        versionCount = try c.decodeIfPresent(Int.self, forKey: .versionCount)
         container = try c.decodeIfPresent(String.self, forKey: .container)
         durationMS = try c.decode(Int64.self, forKey: .durationMS)
         videoCodec = try c.decodeIfPresent(String.self, forKey: .videoCodec)
@@ -469,6 +566,8 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         progress = try c.decodeIfPresent(ProgressDTO.self, forKey: .progress)
         inWatchlist = try c.decodeIfPresent(Bool.self, forKey: .inWatchlist) ?? false
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        versions = try c.decodeIfPresent([MediaVersionDTO].self, forKey: .versions) ?? []
+        collections = try c.decodeIfPresent([CollectionSummaryDTO].self, forKey: .collections) ?? []
     }
 
     public var summary: MediaItemSummaryDTO {
@@ -484,6 +583,9 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
             episodeNumber: episodeNumber,
             absoluteEpisodeNumber: absoluteEpisodeNumber,
             releaseGroup: releaseGroup,
+            edition: edition,
+            versionLabel: versionLabel,
+            versionCount: versionCount,
             container: container,
             durationMS: durationMS,
             videoCodec: videoCodec,
@@ -505,8 +607,9 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, year, container, overview, rating, genres
+        case id, kind, title, year, edition, container, overview, rating, genres
         case tagline, directors, writers, studios, cast, bitrate, streams, chapters, subtitles, progress
+        case versions, collections
         case libraryID = "library_id"
         case originalTitle = "original_title"
         case seriesTitle = "series_title"
@@ -514,6 +617,8 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         case episodeNumber = "episode_number"
         case absoluteEpisodeNumber = "absolute_episode_number"
         case releaseGroup = "release_group"
+        case versionLabel = "version_label"
+        case versionCount = "version_count"
         case durationMS = "duration_ms"
         case videoCodec = "video_codec"
         case videoWidth = "video_width"
