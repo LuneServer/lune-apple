@@ -352,6 +352,22 @@ private struct SignedInShellView: View {
             guard isReady, newPhase == .active, oldPhase != .active else { return }
             router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
         }
+        .task(id: liveEventsTaskKey) {
+            guard liveEventsTaskKey != "inactive" else { return }
+            for await _ in session.client.eventStream() {
+                guard !Task.isCancelled else { break }
+                // A short minimum interval deduplicates our own echoed mutations and coalesces
+                // back-to-back scan events while still updating the screen immediately.
+                router.refreshIfStale(minimumInterval: Self.liveEventRefreshInterval)
+            }
+        }
+    }
+
+    private var liveEventsTaskKey: String {
+        guard isReady, scenePhase == .active, router.activePlayback == nil else {
+            return "inactive"
+        }
+        return (session.currentUser ?? user).id
     }
 
     /// The profile switcher is presented by the shell, or by the Settings cover while that is up.
@@ -377,6 +393,8 @@ private struct SignedInShellView: View {
     private static let foregroundRefreshInterval: TimeInterval = 5
     /// Switching tabs refreshes at most this often, so flicking through tabs stays cheap.
     private static let tabSwitchRefreshInterval: TimeInterval = 30
+    /// Live SSE events coalesce within this window and skip echoes of our own mutations.
+    private static let liveEventRefreshInterval: TimeInterval = 2
 
     private func backToHome() {
         tabResetTokens[.home, default: 0] &+= 1
