@@ -313,6 +313,7 @@ struct ProfileSwitcherView: View {
             _ = try await session.switchProfile(profileID: profile.id, pin: pin, password: password)
             router.activePlayback = nil
             router.showProfileSwitcher = false
+            router.showSettings = false
             router.notifyLibraryMutation()
             if isEmbeddedInTab {
                 onSwitched?()

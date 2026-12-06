@@ -183,24 +183,52 @@ private struct SignedInShellView: View {
                         }
                     }
 
-                    if libraries.count <= 4 {
-                        ForEach(libraries) { library in
-                            let tab = AppTab.library(library.id)
-                            Tab(
-                                library.name,
-                                systemImage: LuneShellFormat.libraryIcon(for: library.kind),
-                                value: tab
+                    Tab(value: AppTab.search, role: .search) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            isSearchTab: true,
+                            resetToken: tabResetTokens[.search, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            SearchView()
+                        }
+                    }
+
+                    Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[.myList, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            MyListView()
+                        }
+                    }
+
+                    if session.collectionsEnabled {
+                        Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                            LuneTabNavigationStack(
+                                isHomeTab: false,
+                                resetToken: tabResetTokens[.collections, default: 0],
+                                onBackToHome: backToHome
                             ) {
-                                LuneTabNavigationStack(
-                                    isHomeTab: false,
-                                    resetToken: tabResetTokens[tab, default: 0],
-                                    onBackToHome: backToHome
-                                ) {
-                                    LibraryBrowseView(library: library)
-                                }
+                                CollectionsView()
                             }
                         }
-                    } else {
+                    }
+
+                    if session.canAccessRequests {
+                        Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
+                            LuneTabNavigationStack(
+                                isHomeTab: false,
+                                resetToken: tabResetTokens[.requests, default: 0],
+                                onBackToHome: backToHome
+                            ) {
+                                RequestsView()
+                            }
+                        }
+                    }
+
+                    if !libraries.isEmpty {
                         TabSection("Libraries") {
                             ForEach(libraries) { library in
                                 let tab = AppTab.library(library.id)
@@ -221,82 +249,44 @@ private struct SignedInShellView: View {
                         }
                     }
 
-                    if session.collectionsEnabled {
-                        Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
-                            LuneTabNavigationStack(
-                                isHomeTab: false,
-                                resetToken: tabResetTokens[.collections, default: 0],
-                                onBackToHome: backToHome
-                            ) {
-                                CollectionsView()
-                            }
-                        }
-                    }
-
-                    Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
-                        LuneTabNavigationStack(
-                            isHomeTab: false,
-                            resetToken: tabResetTokens[.myList, default: 0],
-                            onBackToHome: backToHome
-                        ) {
-                            MyListView()
-                        }
-                    }
-
-                    if session.canAccessRequests {
-                        Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
-                            LuneTabNavigationStack(
-                                isHomeTab: false,
-                                resetToken: tabResetTokens[.requests, default: 0],
-                                onBackToHome: backToHome
-                            ) {
-                                RequestsView()
-                            }
-                        }
-                    }
-
-                    Tab(value: AppTab.search, role: .search) {
-                        LuneTabNavigationStack(
-                            isHomeTab: false,
-                            isSearchTab: true,
-                            resetToken: tabResetTokens[.search, default: 0],
-                            onBackToHome: backToHome
-                        ) {
-                            SearchView()
-                        }
-                    }
-
-                    Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                        LuneTabNavigationStack(
-                            isHomeTab: false,
-                            resetToken: tabResetTokens[.settings, default: 0],
-                            onBackToHome: backToHome
-                        ) {
-                            SettingsView(user: user)
-                        }
-                    }
-
-                    // tvOS 26 has no sidebar footer: the profile is the last item instead.
+                    // tvOS 26 has no sidebar footer: Settings and the profile are the last tabs, in a
+                    // group of their own. On tvOS 27+ both live in the footer (`SidebarFooter`).
                     if !Self.hasSidebarFooter {
-                        Tab(value: AppTab.profile) {
-                            ProfileSwitcherView(
-                                isEmbeddedInTab: true,
-                                onSwitched: { selectedTab = .home }
-                            )
-                        } label: {
-                            Label {
-                                Text(activeUser.displayName)
-                            } icon: {
-                                Image(uiImage: profileAvatarImage(for: activeUser))
+                        TabSection {
+                            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                                LuneTabNavigationStack(
+                                    isHomeTab: false,
+                                    resetToken: tabResetTokens[.settings, default: 0],
+                                    onBackToHome: backToHome
+                                ) {
+                                    SettingsView(user: user)
+                                }
                             }
+
+                            Tab(value: AppTab.profile) {
+                                ProfileSwitcherView(
+                                    isEmbeddedInTab: true,
+                                    onSwitched: { selectedTab = .home }
+                                )
+                            } label: {
+                                Label {
+                                    Text(activeUser.displayName)
+                                } icon: {
+                                    Image(uiImage: profileAvatarImage(for: activeUser))
+                                }
+                            }
+                        } header: {
+                            // A blank header: an empty or zero-height one collapses and adds no gap.
+                            Text(verbatim: " ").accessibilityHidden(true)
                         }
                     }
                 }
                 .tabViewStyle(.sidebarAdaptable)
-                .modifier(ProfileSidebarFooter(
+                .modifier(SidebarFooter(
                     name: activeUser.displayName,
                     avatar: profileAvatarImage(for: activeUser),
-                    onSelect: { router.showProfileSwitcher = true }
+                    onSettings: { router.showSettings = true },
+                    onProfile: { router.showProfileSwitcher = true }
                 ))
                 .task {
                     // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
@@ -321,8 +311,17 @@ private struct SignedInShellView: View {
             LunePlayerView(request: request)
                 .preferredColorScheme(.dark)
         }
-        .fullScreenCover(isPresented: $bindableRouter.showProfileSwitcher) {
+        .fullScreenCover(isPresented: profileSwitcherPresented(whileSettings: false)) {
             ProfileSwitcherView()
+        }
+        // tvOS 27+: Settings opens from the sidebar footer as a full-screen page (Menu closes it).
+        .fullScreenCover(isPresented: $bindableRouter.showSettings) {
+            SettingsView(user: session.currentUser ?? user)
+                // Only one cover can be up per presenter, so Settings' "Switch Profile" presents
+                // the switcher on top of Settings rather than from the shell.
+                .fullScreenCover(isPresented: profileSwitcherPresented(whileSettings: true)) {
+                    ProfileSwitcherView()
+                }
         }
         .onChange(of: session.collectionsEnabled) { _, enabled in
             if !enabled && selectedTab == .collections {
@@ -353,6 +352,14 @@ private struct SignedInShellView: View {
             guard isReady, newPhase == .active, oldPhase != .active else { return }
             router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
         }
+    }
+
+    /// The profile switcher is presented by the shell, or by the Settings cover while that is up.
+    private func profileSwitcherPresented(whileSettings: Bool) -> Binding<Bool> {
+        Binding(
+            get: { router.showProfileSwitcher && router.showSettings == whileSettings },
+            set: { router.showProfileSwitcher = $0 }
+        )
     }
 
     /// tvOS 27 pins the active profile to the bottom of the sidebar (`tabViewSidebarFooter`),
@@ -423,7 +430,7 @@ private struct SignedInShellView: View {
         case "mylist", "my-list": return .myList
         case "requests": return .requests
         case "search": return .search
-        case "settings": return .settings
+        case "settings": return Self.hasSidebarFooter ? nil : .settings
         default: return nil
         }
     }
@@ -718,17 +725,21 @@ enum ProfileTabAvatar {
     }
 }
 
-/// On tvOS 27+, the active profile (avatar and name) at the very bottom of the sidebar; selecting
-/// it opens the profile switcher.
-private struct ProfileSidebarFooter: ViewModifier {
+/// On tvOS 27+, the bottom of the sidebar (below the system separator): Settings, then the active
+/// profile (avatar and name). Settings opens full screen; the profile opens the profile switcher.
+private struct SidebarFooter: ViewModifier {
     let name: String
     let avatar: UIImage
-    let onSelect: () -> Void
+    let onSettings: () -> Void
+    let onProfile: () -> Void
 
     func body(content: Content) -> some View {
         if #available(tvOS 27.0, *) {
             content.tabViewSidebarFooter {
-                Button(action: onSelect) {
+                Button(action: onSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                Button(action: onProfile) {
                     Label {
                         Text(name)
                     } icon: {
