@@ -75,4 +75,24 @@ struct EffectiveRatingTests {
         """.utf8))
         #expect(summary.ratingVotes == 4)
     }
+
+    @Test("Discover paging follows next_page / has_more, else page + 1")
+    func discoverPaging() throws {
+        let multi = try decoder.decode(DiscoverResult.self, from: Data("""
+        {"results":[],"page":1,"total_pages":40,"next_page":4,"has_more":true}
+        """.utf8))
+        #expect(multi.resolvedNextPage(requested: 1) == 4)
+        #expect(multi.resolvedHasMore)
+
+        let end = try decoder.decode(DiscoverResult.self, from: Data("""
+        {"results":[],"page":38,"total_pages":40,"has_more":false}
+        """.utf8))
+        #expect(!end.resolvedHasMore)
+
+        let old = try decoder.decode(DiscoverResult.self, from: Data("""
+        {"results":[],"page":2,"total_pages":3}
+        """.utf8))
+        #expect(old.resolvedNextPage(requested: 2) == 3)
+        #expect(old.resolvedHasMore)
+    }
 }

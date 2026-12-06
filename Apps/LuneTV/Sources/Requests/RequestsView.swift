@@ -42,8 +42,10 @@ struct RequestsView: View {
     @State private var showSearchSheet: Bool = false
 
     @State private var discoverItems: [AnnotatedDiscoverItem] = []
-    @State private var currentPage: Int = 1
-    @State private var totalPages: Int = 1
+    /// The Discover page to request next (the server's `next_page`, which can skip pages it
+    /// already read into one response) and whether it exists.
+    @State private var nextDiscoverPage: Int = 2
+    @State private var serverHasMorePages: Bool = false
     @State private var isLoadingDiscover: Bool = false
     @State private var isLoadingMore: Bool = false
     /// Bumped on every tab reload so an in-flight `loadNextDiscoverPageIfNeeded()`
@@ -59,7 +61,7 @@ struct RequestsView: View {
     private let maxPagesPerLoad = 10
 
     private var hasMoreDiscoverPages: Bool {
-        currentPage < totalPages
+        serverHasMorePages
     }
 
     @State private var requestsList: [MediaRequestDTO] = []
@@ -417,8 +419,8 @@ struct RequestsView: View {
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
                 discoverItems = result.results
-                currentPage = result.page
-                totalPages = result.totalPages
+                nextDiscoverPage = result.resolvedNextPage(requested: 1)
+                serverHasMorePages = result.resolvedHasMore
             } catch is CancellationError {
                 return
             } catch {
@@ -462,7 +464,7 @@ struct RequestsView: View {
         let tab = activeTab.rawValue
 
         do {
-            // Keep paging while `page < total_pages` until at least one visible card
+            // Keep paging while the server has more (`has_more`, else `page < total_pages`) until at least one visible card
             // is appended, so short or empty pages (the server can drop titles from a
             // TMDB page), already-in-library pages under "Not in Library", or
             // duplicates don't stall infinite scroll. Capped per call so a long run
@@ -470,16 +472,16 @@ struct RequestsView: View {
             var fetched = 0
             while hasMoreDiscoverPages && fetched < maxPagesPerLoad {
                 fetched += 1
-                let nextPage = currentPage + 1
+                let requested = nextDiscoverPage
                 let query = DiscoverQuery(
                     tab: tab,
-                    page: nextPage
+                    page: requested
                 )
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
-                // Never step backwards (or stall) if the server echoes an odd page number.
-                currentPage = max(result.page, nextPage)
-                totalPages = result.totalPages
+                // Follow the server's next_page; never step backwards or stall.
+                nextDiscoverPage = result.resolvedNextPage(requested: requested)
+                serverHasMorePages = result.resolvedHasMore
                 let existingIDs = Set(discoverItems.map(\.id))
                 let appended = result.results.filter { !existingIDs.contains($0.id) }
                 discoverItems.append(contentsOf: appended)
