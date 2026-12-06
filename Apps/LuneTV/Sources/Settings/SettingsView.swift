@@ -505,9 +505,9 @@ struct SettingsView: View {
                 SettingsSectionFooter("Choose which ratings appear on the Home banner and media pages.")
 
                 // Explains the TMDB fallback (same wording as lune-web). Only while it can apply:
-                // at least one source selected and TMDB not among them.
-                if showsTMDBFallbackNote {
-                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use only your first source.")
+                // some source active and TMDB not among them. Names the source filters use.
+                if let primary = tmdbFallbackNoteSource {
+                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
                 }
             }
 
@@ -638,10 +638,12 @@ struct SettingsView: View {
 
     /// Selected sources the server offers (as `AuthSession.activeRatingSources`, but from the
     /// preferences being edited here) are non-empty and exclude TMDB, so the fallback can apply.
-    private var showsTMDBFallbackNote: Bool {
-        let available = Set(session.availableRatingSources)
-        let active = prefs.effectiveRatingSources.filter { available.contains($0) }
-        return !active.isEmpty && !active.contains(.tmdb)
+    /// The source filters and Top Rated use, when the TMDB fallback note applies (some source
+    /// active and TMDB not among them); `nil` hides the note.
+    private var tmdbFallbackNoteSource: RatingSource? {
+        let active = RatingSource.active(enabled: prefs.effectiveRatingSources, available: session.availableRatingSources)
+        guard let first = active.first, !active.contains(.tmdb) else { return nil }
+        return first
     }
 
     private func toggleRatingSource(_ source: RatingSource, enabled: Bool) {
