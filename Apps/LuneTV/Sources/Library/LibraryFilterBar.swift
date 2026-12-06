@@ -51,6 +51,7 @@ struct LibraryFilterState: Sendable, Hashable {
     var genre: String?
     var contentRating: String?
     var year: Int?
+    var decade: Int?
     /// Minimum score (0–10) from the user's primary rating source.
     var minRating: Int?
     var watched: LibraryWatchedFilter = .all
@@ -61,6 +62,7 @@ struct LibraryFilterState: Sendable, Hashable {
         genre != nil
             || contentRating != nil
             || year != nil
+            || decade != nil
             || minRating != nil
             || watched != .all
             || onlyFavorites
@@ -71,6 +73,7 @@ struct LibraryFilterState: Sendable, Hashable {
         genre = nil
         contentRating = nil
         year = nil
+        decade = nil
         minRating = nil
         watched = .all
         onlyFavorites = false
@@ -88,6 +91,24 @@ struct LibraryFilterBar: View {
 
     private var isAnime: Bool {
         libraryKind.lowercased() == "anime"
+    }
+
+    private var decades: [Int] {
+        Array(Set(facets.years.map { ($0 / 10) * 10 })).sorted(by: >)
+    }
+
+    private var showDecades: Bool {
+        facets.years.count > 6 && decades.count > 1
+    }
+
+    private var yearLabel: String {
+        if let year = state.year {
+            return String(year)
+        }
+        if let decade = state.decade {
+            return "\(decade)s"
+        }
+        return "Year"
     }
 
     var body: some View {
@@ -171,18 +192,37 @@ struct LibraryFilterBar: View {
                     }
                 }
 
-                // Year picker
+                // Year / Decade picker
                 if !facets.years.isEmpty {
                     FilterMenuPill(
-                        title: state.year.map(String.init) ?? "Year",
+                        title: yearLabel,
                         dialogTitle: "Year",
                         systemImage: "calendar",
-                        isActive: state.year != nil
+                        isActive: state.year != nil || state.decade != nil
                     ) {
-                        Button("All Years") { state.year = nil }
+                        Button("All Years") {
+                            state.year = nil
+                            state.decade = nil
+                        }
+                        if showDecades {
+                            ForEach(decades, id: \.self) { decade in
+                                Button {
+                                    state.decade = decade
+                                    state.year = nil
+                                } label: {
+                                    let label = "\(decade)s"
+                                    if state.decade == decade && state.year == nil {
+                                        Label(label, systemImage: "checkmark")
+                                    } else {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
                         ForEach(facets.years, id: \.self) { year in
                             Button {
                                 state.year = year
+                                state.decade = nil
                             } label: {
                                 if state.year == year {
                                     Label(String(year), systemImage: "checkmark")
@@ -261,7 +301,7 @@ struct LibraryFilterBar: View {
 
 /// Focus-adaptive Liquid Glass picker pill backed by `LuneSecondaryGlassButton` + `.confirmationDialog`
 /// so horizontal tvOS focus traversal across all filter bar items stays completely uniform.
-private struct FilterMenuPill<MenuContent: View>: View {
+struct FilterMenuPill<MenuContent: View>: View {
     let title: String
     let dialogTitle: String
     let systemImage: String

@@ -250,6 +250,7 @@ struct LibraryBrowseView: View {
             contentRating: filterState.contentRating,
             minRating: filterState.minRating.map(Double.init),
             year: filterState.year,
+            decade: filterState.decade,
             watched: filterState.watched == .all ? nil : filterState.watched.rawValue,
             sort: filterState.sort.rawValue
         )
@@ -262,6 +263,7 @@ struct LibraryBrowseView: View {
             contentRating: filterState.contentRating,
             minRating: filterState.minRating.map(Double.init),
             year: filterState.year,
+            decade: filterState.decade,
             watched: filterState.watched == .all ? nil : filterState.watched.rawValue,
             sort: filterState.sort.rawValue,
             limit: limit ?? pageSize,

@@ -69,22 +69,6 @@ struct CollectionsView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 36) {
-                        HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            Text("Collections")
-                                .font(LuneFont.heroTitle)
-                                .tracking(LuneFont.Tracking.heroTitle)
-                                .foregroundStyle(LuneColor.ink)
-
-                            if totalCount > 0 {
-                                Text("\(totalCount)")
-                                    .font(LuneFont.cardSubtitle)
-                                    .foregroundStyle(LuneColor.inkMuted)
-                                    .luneTabular()
-                            }
-                        }
-                        .padding(.horizontal, LuneSpacing.tabRootGridInset)
-                        .padding(.top, 28)
-
                         LazyVGrid(columns: columns, spacing: 56) {
                             ForEach(Array(collections.enumerated()), id: \.element.id) { index, collection in
                                 LunePosterCard(
@@ -104,6 +88,7 @@ struct CollectionsView: View {
                         }
                         // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
                         .padding(.horizontal, LuneSpacing.tabRootGridInset)
+                        .padding(.top, 28)
 
                         if isLoadingMore {
                             HStack {
