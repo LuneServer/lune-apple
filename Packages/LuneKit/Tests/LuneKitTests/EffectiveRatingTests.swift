@@ -54,14 +54,6 @@ struct EffectiveRatingTests {
         #expect(sources([.tmdb, .imdb], votes: 3, imdb: 6.5) == [.tmdb, .imdb])
     }
 
-    @Test("Effective score is the first effective source's 0–10 score")
-    func effectiveScore() {
-        let external = ExternalRatingsDTO(rtCritic: 91)
-        #expect(RatingSource.effectiveScore(selected: [.imdb, .rtCritic], rating: 7.4, ratingVotes: nil, externalRatings: external, isEpisode: false) == 9.1)
-        #expect(RatingSource.effectiveScore(selected: [.imdb], rating: 7.4, ratingVotes: 100, externalRatings: nil, isEpisode: false) == 7.4)
-        #expect(RatingSource.effectiveScore(selected: [.imdb], rating: 7.4, ratingVotes: 12, externalRatings: nil, isEpisode: false) == nil)
-    }
-
     @Test("rating_votes and Discover external_ratings decode, and are optional")
     func decoding() throws {
         let item = try decoder.decode(AnnotatedDiscoverItem.self, from: Data("""

@@ -176,7 +176,7 @@ struct DiscoverView: View {
         .onExitCommand {
             dismiss()
         }
-        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.activeRatingSourcesKey)") {
+        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)") {
             await loadDiscover()
         }
     }

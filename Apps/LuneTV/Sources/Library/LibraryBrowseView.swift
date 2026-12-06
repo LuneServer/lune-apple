@@ -27,26 +27,12 @@ private enum LibraryGridEntry: Identifiable, Sendable, Hashable {
         }
     }
 
-    /// The effective score (`RatingSource.effectiveScore`): the first selected source with a value,
-    /// else an eligible TMDB fallback. Titles with neither sort last, as on the server.
-    func sortRating(_ sources: [RatingSource]) -> Double {
+    /// The score from `source` (the user's primary rating source). Titles without one sort last,
+    /// as on the server; the TMDB fallback is for display only, never for filtering or sorting.
+    func sortRating(_ source: RatingSource) -> Double {
         switch self {
-        case let .series(s):
-            return RatingSource.effectiveScore(
-                selected: sources,
-                rating: s.rating,
-                ratingVotes: s.ratingVotes,
-                externalRatings: s.externalRatings,
-                isEpisode: false
-            ) ?? 0
-        case let .item(i):
-            return RatingSource.effectiveScore(
-                selected: sources,
-                rating: i.rating,
-                ratingVotes: i.ratingVotes,
-                externalRatings: i.externalRatings,
-                isEpisode: i.kind == "episode"
-            ) ?? 0
+        case let .series(s): return source.score(rating: s.rating, externalRatings: s.externalRatings) ?? 0
+        case let .item(i): return source.score(rating: i.rating, externalRatings: i.externalRatings) ?? 0
         }
     }
 
@@ -216,8 +202,8 @@ struct LibraryBrowseView: View {
         .task(id: library.id) {
             await loadFacets()
         }
-        .task(id: "\(library.id)|\(filterState.hashValue)|\(session.activeRatingSourcesKey)|\(router.libraryRefreshEpoch)") {
-            let queryKey = "\(library.id)|\(filterState.hashValue)|\(session.activeRatingSourcesKey)"
+        .task(id: "\(library.id)|\(filterState.hashValue)|\(session.primaryRatingSource.rawValue)|\(router.libraryRefreshEpoch)") {
+            let queryKey = "\(library.id)|\(filterState.hashValue)|\(session.primaryRatingSource.rawValue)"
             let isSoftRefresh = queryKey == lastQueryKey && !entries.isEmpty
             lastQueryKey = queryKey
             await reload(firstPageLimit: isSoftRefresh ? min(maxPageSize, max(pageSize, nextOffset)) : pageSize)
@@ -409,8 +395,8 @@ struct LibraryBrowseView: View {
         case .year:
             return list.sorted { $0.sortYear > $1.sortYear }
         case .rating:
-            let sources = session.activeRatingSources
-            return list.sorted { $0.sortRating(sources) > $1.sortRating(sources) }
+            let source = session.primaryRatingSource
+            return list.sorted { $0.sortRating(source) > $1.sortRating(source) }
         }
     }
 }

@@ -97,24 +97,6 @@ extension RatingSource {
         return [.tmdb]
     }
 
-    /// The single 0–10 score the server's `min_rating` filter and `sort=rating` use: the first
-    /// selected source with a value, else the eligible TMDB fallback. `nil` sorts last.
-    public static func effectiveScore(
-        selected: [RatingSource],
-        rating: Double?,
-        ratingVotes: Int?,
-        externalRatings: ExternalRatingsDTO?,
-        isEpisode: Bool
-    ) -> Double? {
-        effectiveSources(
-            selected: selected,
-            rating: rating,
-            ratingVotes: ratingVotes,
-            externalRatings: externalRatings,
-            isEpisode: isEpisode
-        ).first?.score(rating: rating, externalRatings: externalRatings)
-    }
-
     /// A minimum-score choice (0–10) worded in this source's own scale.
     public func minimumScoreLabel(_ minimum: Int) -> String {
         switch self {
