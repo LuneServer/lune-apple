@@ -1255,6 +1255,7 @@ private struct RequestSearchSheet: View {
     @State private var results: [AnnotatedDiscoverItem] = []
     @State private var isSearching = false
     @State private var hasSearched = false
+    @State private var errorMessage: String?
 
     private let gridColumns = Array(
         repeating: GridItem(.fixed(250), spacing: 40, alignment: .top),
@@ -1279,6 +1280,18 @@ private struct RequestSearchSheet: View {
                 } else if isSearching && results.isEmpty {
                     ProgressView()
                         .tint(LuneColor.inkSecondary)
+                } else if let errorMessage, results.isEmpty {
+                    VStack(spacing: 16) {
+                        LuneHorizonMark(size: 52)
+                        Text("Search Failed")
+                            .font(LuneFont.sectionTitle)
+                            .foregroundStyle(LuneColor.ink)
+                        Text(errorMessage)
+                            .font(LuneFont.body)
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 720)
+                    }
                 } else if hasSearched && results.isEmpty {
                     VStack(spacing: 16) {
                         LuneHorizonMark(size: 52)
@@ -1312,17 +1325,28 @@ private struct RequestSearchSheet: View {
                 guard !trimmed.isEmpty else {
                     results = []
                     hasSearched = false
+                    errorMessage = nil
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
                 isSearching = true
+                errorMessage = nil
                 defer { isSearching = false }
-                if let response = try? await session.client.discoverRequests(
-                    query: DiscoverQuery(tab: "search", query: trimmed, page: 1)
-                ) {
+                do {
+                    let response = try await session.client.discoverRequests(
+                        query: DiscoverQuery(tab: "trending", query: trimmed, page: 1)
+                    )
+                    guard !Task.isCancelled else { return }
                     results = response.results
                     hasSearched = true
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    results = []
+                    hasSearched = true
+                    errorMessage = error.localizedDescription
                 }
             }
         }
