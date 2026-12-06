@@ -9,6 +9,7 @@ public struct LunePosterCard: View {
     public let subtitle: String?
     public let artworkPath: String?
     public let badges: [LunePosterBadgeItem]
+    public let trailingBadges: [LunePosterBadgeItem]
     public let progress: Double?
     public let isWatched: Bool
     public let width: CGFloat
@@ -22,6 +23,7 @@ public struct LunePosterCard: View {
         subtitle: String? = nil,
         artworkPath: String?,
         badges: [LunePosterBadgeItem] = [],
+        trailingBadges: [LunePosterBadgeItem] = [],
         progress: Double? = nil,
         isWatched: Bool = false,
         width: CGFloat = 250,
@@ -32,6 +34,7 @@ public struct LunePosterCard: View {
         self.subtitle = subtitle
         self.artworkPath = artworkPath
         self.badges = badges
+        self.trailingBadges = trailingBadges
         self.progress = progress
         self.isWatched = isWatched
         self.width = width
@@ -83,6 +86,7 @@ public struct LunePosterCard: View {
                     HStack(alignment: .center, spacing: 6) {
                         LunePosterBadgeRow(badges: badges)
                         Spacer(minLength: 0)
+                        LunePosterBadgeRow(badges: trailingBadges)
                         if isWatched {
                             watchedCheckmark
                         }

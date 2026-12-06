@@ -562,7 +562,8 @@ struct RequestsView: View {
                             title: item.title,
                             subtitle: discoverSubtitle(for: item),
                             artworkPath: item.posterURL,
-                            badges: discoverBadges(for: item),
+                            badges: Self.discoverTypeBadges(for: item),
+                            trailingBadges: Self.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
                             isWatched: item.inLibrary
                         ) {
                             selectedDiscoverItem = item
@@ -673,44 +674,57 @@ struct RequestsView: View {
     }
 
     private func discoverSubtitle(for item: AnnotatedDiscoverItem) -> String? {
+        Self.discoverSubtitleText(for: item)
+    }
+
+    fileprivate static func discoverSubtitleText(for item: AnnotatedDiscoverItem) -> String? {
         var parts: [String] = []
         if let year = item.year, year > 0 {
             parts.append(String(year))
         }
-        if item.isAnime {
-            parts.append("Anime")
-        } else {
-            parts.append(item.mediaType == "tv" ? "Series" : "Movie")
+        if item.inLibrary {
+            parts.append("In Library")
+        } else if let status = item.requestStatus, !status.isEmpty {
+            parts.append(statusLabel(for: status))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private func discoverBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
-        Self.discoverBadges(for: item, activeSources: session.activeRatingSources)
+    /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
+    fileprivate static func discoverTypeBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
+        if item.isAnime {
+            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: "sparkles")]
+        }
+        if item.mediaType == "tv" {
+            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: "tv")]
+        }
+        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: "film")]
     }
 
-    fileprivate static func discoverBadges(
+    /// Top-right rating badge using the effective rating rule, matching lune-web.
+    fileprivate static func discoverRatingBadges(
         for item: AnnotatedDiscoverItem,
         activeSources: [RatingSource]
     ) -> [LunePosterBadgeItem] {
-        var badges: [LunePosterBadgeItem] = []
-        if item.inLibrary {
-            badges.append(LunePosterBadgeItem(text: "IN LIBRARY", style: .standard))
-        } else if let status = item.requestStatus, !status.isEmpty {
-            badges.append(statusBadge(for: status))
-        }
-        // Same effective rating rule as library posters: the user's selected sources first,
-        // else TMDB when it has enough votes; shown on the poster like lune-web.
-        if let score = LuneShellFormat.posterRating(
+        guard let score = LuneShellFormat.posterRating(
             rating: item.rating,
             ratingVotes: item.ratingVotes,
             externalRatings: item.externalRatings,
             activeSources: activeSources,
             isEpisode: false
-        ) {
-            badges.append(LunePosterBadgeItem(rating: score))
+        ) else {
+            return []
         }
-        return badges
+        return [LunePosterBadgeItem(rating: score)]
+    }
+
+    private static func statusLabel(for status: String) -> String {
+        switch status.lowercased() {
+        case "available": return "Available"
+        case "approved", "processing": return "Approved"
+        case "declined": return "Declined"
+        default: return "Requested"
+        }
     }
 
     private func requestSubtitle(for req: MediaRequestDTO) -> String? {
@@ -1297,9 +1311,10 @@ private struct RequestSearchSheet: View {
                             ForEach(results) { item in
                                 LunePosterCard(
                                     title: item.title,
-                                    subtitle: item.year.map(String.init),
+                                    subtitle: RequestsView.discoverSubtitleText(for: item),
                                     artworkPath: item.posterURL,
-                                    badges: RequestsView.discoverBadges(for: item, activeSources: session.activeRatingSources),
+                                    badges: RequestsView.discoverTypeBadges(for: item),
+                                    trailingBadges: RequestsView.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
                                     isWatched: item.inLibrary
                                 ) {
                                     onSelect(item)
