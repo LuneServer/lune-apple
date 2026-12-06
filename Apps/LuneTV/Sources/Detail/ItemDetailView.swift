@@ -754,8 +754,7 @@ public struct ItemDetailView: View {
                             hdrFormat: DetailFormatting.hdrLabel(show.videoHDR),
                             isDualAudio: show.dualAudio == true,
                             seasonCount: show.seasonCount,
-                            ratingText: score.text,
-                            ratingSystemImage: score.systemImage
+                            rating: score
                         )
                         let subtitle = [
                             show.year.map(String.init),
@@ -784,8 +783,7 @@ public struct ItemDetailView: View {
                             resolution: DetailFormatting.resolutionLabel(width: similarItem.videoWidth, height: similarItem.videoHeight),
                             hdrFormat: DetailFormatting.hdrLabel(similarItem.videoHDR),
                             isDualAudio: similarItem.dualAudio == true,
-                            ratingText: score.text,
-                            ratingSystemImage: score.systemImage
+                            rating: score
                         )
                         let subtitle = [
                             similarItem.year.map(String.init),

@@ -360,8 +360,8 @@ struct RequestsView: View {
             externalRatings: item.externalRatings,
             activeSources: session.activeRatingSources,
             isEpisode: false
-        ).text {
-            parts.append(score)
+        ) {
+            parts.append(score.plainText)
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -616,104 +616,138 @@ private struct RequestDiscoverSheet: View {
                     .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true).ignoresSafeArea())
             }
 
+            // Layout: the poster and the header (type, title, original title, meta row) size to
+            // their content and are never compressed; the overview is shown in full and takes only
+            // the height left over, scrolling (focusable, Siri Remote swipes) only when it would
+            // not fit, so the header and the Request/Close buttons always stay on screen.
             HStack(alignment: .center, spacing: 56) {
                 LuneArtworkImage(path: item.posterURL, fallbackMarkSize: 56)
                     .frame(width: 300, height: 450)
                     .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
                     .shadow(color: .black.opacity(0.6), radius: 28, y: 14)
+                    .fixedSize()
 
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE"))
-                        .font(LuneFont.pill)
-                        .tracking(1.6)
-                        .foregroundStyle(LuneColor.inkSecondary)
+                VStack(alignment: .leading, spacing: 28) {
+                    header
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Text(item.title)
-                        .font(.system(size: 52, weight: .semibold))
-                        .foregroundStyle(LuneColor.ink)
-                        .lineLimit(2)
-
-                    HStack(spacing: 14) {
-                        if let year = item.year, year > 0 {
-                            Text(String(year))
-                                .font(LuneFont.cardSubtitle)
-                                .foregroundStyle(LuneColor.inkSecondary)
-                                .luneTabular()
-                        }
-                        let ratingBadges = LuneShellFormat.ratingBadges(
-                            rating: item.rating,
-                            ratingVotes: item.ratingVotes,
-                            externalRatings: item.externalRatings,
-                            activeSources: session.activeRatingSources,
-                            isEpisode: false
-                        )
-                        if !ratingBadges.isEmpty {
-                            LuneRatingBadgesView(items: ratingBadges)
-                        }
-                        if item.inLibrary {
-                            LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
-                        } else if let status = currentStatus, !status.isEmpty {
-                            LuneTelemetryPill(status.capitalized)
-                        }
-                    }
-
-                    if let overview = item.overview, !overview.isEmpty {
-                        Text(overview)
-                            .font(LuneFont.body)
-                            .foregroundStyle(LuneColor.inkSecondary)
-                            .lineSpacing(6)
-                            .lineLimit(5)
+                    if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !overview.isEmpty {
+                        ScrollingOverviewText(text: overview)
                             .frame(maxWidth: 820, alignment: .leading)
                     }
 
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(LuneColor.danger)
-                    }
-
-                    GlassEffectContainer(spacing: 20) {
-                        HStack(spacing: 20) {
-                            if item.inLibrary, let dest = libraryDestination {
-                                LunePrimaryButton("Open in Library", systemImage: "play.fill") {
-                                    onOpenInLibrary(dest)
-                                }
-                                .focused($defaultFocus, equals: .primary)
-                            } else if currentStatus == nil {
-                                LunePrimaryButton(
-                                    isSubmitting ? "Requesting…" : "Request Title",
-                                    systemImage: "plus"
-                                ) {
-                                    Task { await submitRequest() }
-                                }
-                                .disabled(isSubmitting)
-                                .focused($defaultFocus, equals: .primary)
-                            } else if currentStatus == "pending", let reqID = currentRequestID {
-                                LuneSecondaryGlassButton(
-                                    isSubmitting ? "Cancelling…" : "Cancel Request",
-                                    systemImage: "xmark.circle"
-                                ) {
-                                    Task { await cancelRequest(id: reqID) }
-                                }
-                                .disabled(isSubmitting)
-                                .focused($defaultFocus, equals: .primary)
-                            }
-
-                            LuneSecondaryGlassButton("Close") {
-                                dismiss()
-                            }
+                    VStack(alignment: .leading, spacing: 20) {
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(LuneColor.danger)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        actionButtons
                     }
-                    .padding(.top, 12)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: 860, alignment: .leading)
             }
             .padding(.horizontal, 100)
+            .padding(.vertical, 60)
         }
         .defaultFocus($defaultFocus, .primary)
         .onAppear {
             defaultFocus = .primary
         }
+    }
+
+    private var showsOriginalTitle: Bool {
+        guard let original = item.originalTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !original.isEmpty else { return false }
+        return original.localizedCaseInsensitiveCompare(item.title) != .orderedSame
+    }
+
+    /// Type eyebrow, title, original title and the year / ratings / status row.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE"))
+                .font(LuneFont.pill)
+                .tracking(1.6)
+                .foregroundStyle(LuneColor.inkSecondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title)
+                    .font(.system(size: 52, weight: .semibold))
+                    .foregroundStyle(LuneColor.ink)
+                    .lineLimit(2)
+
+                if showsOriginalTitle, let original = item.originalTitle {
+                    Text(original)
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(alignment: .center, spacing: 14) {
+                if let year = item.year, year > 0 {
+                    Text(String(year))
+                        .font(LuneFont.cardSubtitle)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .luneTabular()
+                }
+                let ratingBadges = LuneShellFormat.ratingBadges(
+                    rating: item.rating,
+                    ratingVotes: item.ratingVotes,
+                    externalRatings: item.externalRatings,
+                    activeSources: session.activeRatingSources,
+                    isEpisode: false
+                )
+                if !ratingBadges.isEmpty {
+                    LuneRatingBadgesView(items: ratingBadges)
+                }
+                if item.inLibrary {
+                    LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
+                } else if let status = currentStatus, !status.isEmpty {
+                    LuneTelemetryPill(status.capitalized)
+                }
+            }
+            .fixedSize()
+        }
+    }
+
+    private var actionButtons: some View {
+        GlassEffectContainer(spacing: 20) {
+            HStack(spacing: 20) {
+                if item.inLibrary, let dest = libraryDestination {
+                    LunePrimaryButton("Open in Library", systemImage: "play.fill") {
+                        onOpenInLibrary(dest)
+                    }
+                    .focused($defaultFocus, equals: .primary)
+                } else if currentStatus == nil {
+                    LunePrimaryButton(
+                        isSubmitting ? "Requesting…" : "Request Title",
+                        systemImage: "plus"
+                    ) {
+                        Task { await submitRequest() }
+                    }
+                    .disabled(isSubmitting)
+                    .focused($defaultFocus, equals: .primary)
+                } else if currentStatus == "pending", let reqID = currentRequestID {
+                    LuneSecondaryGlassButton(
+                        isSubmitting ? "Cancelling…" : "Cancel Request",
+                        systemImage: "xmark.circle"
+                    ) {
+                        Task { await cancelRequest(id: reqID) }
+                    }
+                    .disabled(isSubmitting)
+                    .focused($defaultFocus, equals: .primary)
+                }
+
+                LuneSecondaryGlassButton("Close") {
+                    dismiss()
+                }
+            }
+        }
+        .focusSection()
     }
 
     private func submitRequest() async {
@@ -778,6 +812,7 @@ private struct ExistingRequestSheet: View {
                         .font(.system(size: 48, weight: .semibold))
                         .foregroundStyle(LuneColor.ink)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 14) {
                         if let year = request.year, year > 0 {
@@ -795,14 +830,13 @@ private struct ExistingRequestSheet: View {
                         Text(note)
                             .font(LuneFont.body)
                             .foregroundStyle(LuneColor.warning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if let overview = request.overview, !overview.isEmpty {
-                        Text(overview)
-                            .font(LuneFont.body)
-                            .foregroundStyle(LuneColor.inkSecondary)
-                            .lineSpacing(6)
-                            .lineLimit(4)
+                    if let overview = request.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !overview.isEmpty {
+                        // Full overview; scrolls (focusable) only when it would not fit.
+                        ScrollingOverviewText(text: overview)
                             .frame(maxWidth: 780, alignment: .leading)
                     }
 
@@ -810,6 +844,7 @@ private struct ExistingRequestSheet: View {
                         Text(errorMessage)
                             .font(.system(size: 20, weight: .medium))
                             .foregroundStyle(LuneColor.danger)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     GlassEffectContainer(spacing: 20) {
@@ -829,10 +864,13 @@ private struct ExistingRequestSheet: View {
                         }
                     }
                     .padding(.top, 12)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .focusSection()
                 }
                 .frame(maxWidth: 820, alignment: .leading)
             }
             .padding(.horizontal, 100)
+            .padding(.vertical, 60)
         }
     }
 

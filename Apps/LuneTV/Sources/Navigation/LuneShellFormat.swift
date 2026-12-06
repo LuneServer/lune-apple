@@ -139,28 +139,23 @@ enum LuneShellFormat {
 
     /// The one score a poster badge shows: the first source of the effective rating rule
     /// (`RatingSource.effectiveSources`): selected sources with a value, else an eligible TMDB fallback.
-    /// TMDB is always labelled ("TMDB 7.4") because it may stand in for a source the user did not pick.
+    /// Poster badges draw it as the source's logo chip plus score (`LunePosterBadgeItem(rating:)`);
+    /// text contexts use `plainText`, which always names the source ("TMDB 7.4") because TMDB may
+    /// stand in for a source the user did not pick.
     static func posterRating(
         rating: Double?,
         ratingVotes: Int?,
         externalRatings: ExternalRatingsDTO?,
         activeSources: [RatingSource],
         isEpisode: Bool
-    ) -> (text: String?, systemImage: String?) {
-        guard let badge = ratingBadges(
+    ) -> LuneRatingBadgeItem? {
+        ratingBadges(
             rating: rating,
             ratingVotes: ratingVotes,
             externalRatings: externalRatings,
             activeSources: activeSources,
             isEpisode: isEpisode
-        ).first else { return (nil, nil) }
-        switch badge.kind {
-        case .imdb: return ("IMDb \(badge.value)", nil)
-        case .rtCritic: return ("RT \(badge.value)", nil)
-        case .rtAudience: return ("Aud \(badge.value)", nil)
-        case .metacritic: return ("MC \(badge.value)", nil)
-        case .tmdb: return ("TMDB \(badge.value)", nil)
-        }
+        ).first
     }
 
     static func posterBadges(
@@ -182,8 +177,7 @@ enum LuneShellFormat {
             hdrFormat: formatHDR(item.videoHDR),
             isDualAudio: item.dualAudio ?? false,
             seasonCount: nil,
-            ratingText: score.text,
-            ratingSystemImage: score.systemImage
+            rating: score
         )
     }
 
@@ -206,8 +200,7 @@ enum LuneShellFormat {
             hdrFormat: formatHDR(series.videoHDR),
             isDualAudio: series.dualAudio ?? false,
             seasonCount: series.seasonCount,
-            ratingText: score.text,
-            ratingSystemImage: score.systemImage
+            rating: score
         )
     }
 

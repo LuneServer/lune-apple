@@ -78,7 +78,8 @@ extension RatingSource {
     /// offers) the title has a value for. When none of them has one, TMDB stands in (even when it
     /// is not selected) if its score exists and its vote count is unknown or at least the
     /// threshold (`tmdbFallbackMinimumVotes(isEpisode:)`); a known count below it means no rating.
-    /// A selected TMDB is never a fallback, so it shows regardless of votes.
+    /// A selected TMDB is never a fallback, so it shows regardless of votes. An empty `selected`
+    /// (the user hid every source) means no rating at all, never the TMDB fallback.
     public static func effectiveSources(
         selected: [RatingSource],
         rating: Double?,
@@ -86,6 +87,7 @@ extension RatingSource {
         externalRatings: ExternalRatingsDTO?,
         isEpisode: Bool
     ) -> [RatingSource] {
+        guard !selected.isEmpty else { return [] }
         let withValue = selected.filter { $0.score(rating: rating, externalRatings: externalRatings) != nil }
         if !withValue.isEmpty { return withValue }
         guard !selected.contains(.tmdb),

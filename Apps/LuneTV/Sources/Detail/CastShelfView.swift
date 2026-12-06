@@ -251,7 +251,7 @@ struct DetailPosterNavCard: View {
 
                     if !badges.isEmpty {
                         LunePosterBadgeRow(badges: badges)
-                            .padding(12)
+                            .padding(LunePosterBadge.inset)
                     }
                 }
                 .frame(width: width, height: height)
@@ -411,7 +411,8 @@ struct DetailEpisodeNavCard: View {
             }
 
             VStack {
-                HStack(spacing: 8) {
+                // Top-left and top-right overlays share one height and vertical centre.
+                HStack(alignment: .center, spacing: 8) {
                     if isCurrentEpisode {
                         LunePosterBadge("Current", style: .standard)
                     }
@@ -428,7 +429,7 @@ struct DetailEpisodeNavCard: View {
                         }
                         .foregroundStyle(LuneColor.onMedia)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .frame(height: LunePosterBadge.height)
                         .background(Color.black.opacity(0.62), in: Capsule())
                         .glassEffect(.clear, in: Capsule())
                         .overlay(
