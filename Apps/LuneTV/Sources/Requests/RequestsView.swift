@@ -31,6 +31,161 @@ private enum RequestsSectionTab: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+private enum DiscoverSortOption: String, CaseIterable, Sendable, Hashable {
+    case popularity
+    case rating
+    case newest
+    case upcoming
+
+    var label: String {
+        switch self {
+        case .popularity: return "Most Popular"
+        case .rating: return "Top Rated"
+        case .newest: return "Newest"
+        case .upcoming: return "Upcoming"
+        }
+    }
+}
+
+private enum DiscoverDateFilter: Sendable, Hashable {
+    case any
+    case last90Days
+    case decade(Int)
+    case year(Int)
+
+    var label: String {
+        switch self {
+        case .any: return "Year"
+        case .last90Days: return "Last 90d"
+        case let .decade(d): return "\(d)s"
+        case let .year(y): return String(y)
+        }
+    }
+
+    var yearParam: Int? {
+        if case let .year(y) = self { return y }
+        return nil
+    }
+
+    func dateRangeParams(now: Date = Date()) -> (from: String, to: String)? {
+        switch self {
+        case .any, .year:
+            return nil
+        case .last90Days:
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "yyyy-MM-dd"
+            let fromDate = now.addingTimeInterval(-90 * 86_400)
+            return (formatter.string(from: fromDate), formatter.string(from: now))
+        case let .decade(d):
+            return ("\(d)-01-01", "\(d + 9)-12-31")
+        }
+    }
+}
+
+private struct DiscoverGenreOption: Identifiable, Sendable, Hashable {
+    let id: Int
+    let name: String
+}
+
+private struct DiscoverLanguageOption: Identifiable, Sendable, Hashable {
+    let code: String
+    let label: String
+    var id: String { code }
+}
+
+private enum DiscoverFilterCatalog {
+    static let movieGenres: [DiscoverGenreOption] = [
+        .init(id: 28, name: "Action"),
+        .init(id: 12, name: "Adventure"),
+        .init(id: 16, name: "Animation"),
+        .init(id: 35, name: "Comedy"),
+        .init(id: 80, name: "Crime"),
+        .init(id: 99, name: "Documentary"),
+        .init(id: 18, name: "Drama"),
+        .init(id: 10751, name: "Family"),
+        .init(id: 14, name: "Fantasy"),
+        .init(id: 36, name: "History"),
+        .init(id: 27, name: "Horror"),
+        .init(id: 10402, name: "Music"),
+        .init(id: 9648, name: "Mystery"),
+        .init(id: 10749, name: "Romance"),
+        .init(id: 878, name: "Sci-Fi"),
+        .init(id: 53, name: "Thriller"),
+        .init(id: 10752, name: "War"),
+        .init(id: 37, name: "Western")
+    ]
+
+    static let tvGenres: [DiscoverGenreOption] = [
+        .init(id: 10759, name: "Action & Adventure"),
+        .init(id: 16, name: "Animation"),
+        .init(id: 35, name: "Comedy"),
+        .init(id: 80, name: "Crime"),
+        .init(id: 99, name: "Documentary"),
+        .init(id: 18, name: "Drama"),
+        .init(id: 10751, name: "Family"),
+        .init(id: 10762, name: "Kids"),
+        .init(id: 9648, name: "Mystery"),
+        .init(id: 10765, name: "Sci-Fi & Fantasy"),
+        .init(id: 10768, name: "War & Politics"),
+        .init(id: 37, name: "Western")
+    ]
+
+    static let animeGenres: [DiscoverGenreOption] = tvGenres.filter { $0.id != 16 }
+
+    static let languages: [DiscoverLanguageOption] = [
+        .init(code: "en", label: "English"),
+        .init(code: "ja", label: "Japanese"),
+        .init(code: "ko", label: "Korean"),
+        .init(code: "fr", label: "French"),
+        .init(code: "es", label: "Spanish"),
+        .init(code: "de", label: "German"),
+        .init(code: "zh", label: "Chinese"),
+        .init(code: "it", label: "Italian")
+    ]
+
+    static let decades: [Int] = [2020, 2010, 2000, 1990, 1980]
+
+    static var years: [Int] {
+        let maxYear = Calendar(identifier: .gregorian).component(.year, from: Date()) + 1
+        return Array((1970...max(1970, maxYear)).reversed())
+    }
+
+    static func genres(for tab: RequestsSectionTab) -> [DiscoverGenreOption] {
+        switch tab {
+        case .tv: return tvGenres
+        case .anime: return animeGenres
+        default: return movieGenres
+        }
+    }
+}
+
+private struct DiscoverFilterState: Sendable, Hashable {
+    var sort: DiscoverSortOption = .popularity
+    var genreID: Int?
+    var dateFilter: DiscoverDateFilter = .any
+    var minRating: Int?
+    var language: String?
+
+    var hasActiveFilters: Bool {
+        sort != .popularity
+            || genreID != nil
+            || dateFilter != .any
+            || minRating != nil
+            || language != nil
+    }
+
+    mutating func reset() {
+        sort = .popularity
+        genreID = nil
+        dateFilter = .any
+        minRating = nil
+        language = nil
+    }
+}
+
 /// Native Apple TV Media Requests & TMDB Discover screen.
 /// Shown only when `systemInfo.requests_enabled == true` and the user has request permissions.
 struct RequestsView: View {
@@ -38,8 +193,10 @@ struct RequestsView: View {
     @Environment(\.luneNavigate) private var navigate
 
     @State private var activeTab: RequestsSectionTab = .trending
+    @State private var discoverFilters = DiscoverFilterState()
     @State private var hideInLibrary: Bool = false
     @State private var showSearchSheet: Bool = false
+    @State private var pendingSearchSelection: AnnotatedDiscoverItem?
 
     @State private var discoverItems: [AnnotatedDiscoverItem] = []
     /// The Discover page to request next (the server's `next_page`, which can skip pages it
@@ -94,6 +251,28 @@ struct RequestsView: View {
         count: 6
     )
 
+    private var discoverReloadKey: String {
+        "\(activeTab.rawValue)|\(discoverFilters.hashValue)|\(session.primaryRatingSource.rawValue)"
+    }
+
+    private var availableGenres: [DiscoverGenreOption] {
+        DiscoverFilterCatalog.genres(for: activeTab)
+    }
+
+    private var selectedGenreName: String? {
+        guard let genreID = discoverFilters.genreID else { return nil }
+        return availableGenres.first(where: { $0.id == genreID })?.name
+    }
+
+    private var selectedLanguageLabel: String? {
+        guard let code = discoverFilters.language else { return nil }
+        return DiscoverFilterCatalog.languages.first(where: { $0.code == code })?.label
+    }
+
+    private var hasAnyDiscoverFilter: Bool {
+        discoverFilters.hasActiveFilters || hideInLibrary
+    }
+
     var body: some View {
         ZStack {
             LuneColor.canvas.ignoresSafeArea()
@@ -115,19 +294,30 @@ struct RequestsView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .task(id: activeTab.rawValue) {
+        .task(id: discoverReloadKey) {
             await loadCurrentTab()
+        }
+        .onChange(of: activeTab) { _, newTab in
+            if let genreID = discoverFilters.genreID,
+               !DiscoverFilterCatalog.genres(for: newTab).contains(where: { $0.id == genreID }) {
+                discoverFilters.genreID = nil
+            }
         }
         .onChange(of: hideInLibrary) { _, isHiding in
             if isHiding && activeTab.isDiscover && visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
                 Task { await loadNextDiscoverPageIfNeeded() }
             }
         }
-        .sheet(isPresented: $showSearchSheet) {
+        .fullScreenCover(isPresented: $showSearchSheet, onDismiss: {
+            if let picked = pendingSearchSelection {
+                pendingSearchSelection = nil
+                selectedDiscoverItem = picked
+            }
+        }) {
             RequestSearchSheet(
                 onSelect: { item in
+                    pendingSearchSelection = item
                     showSearchSheet = false
-                    selectedDiscoverItem = item
                 }
             )
         }
@@ -186,20 +376,10 @@ struct RequestsView: View {
                             }
                         }
 
-                        if activeTab.isDiscover {
-                            LuneSecondaryGlassButton(
-                                "Not in Library",
-                                systemImage: hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
-                                isActive: hideInLibrary
-                            ) {
-                                hideInLibrary.toggle()
-                            }
-                            .padding(.leading, 12)
-                        }
-
                         LuneSecondaryGlassButton("Search", systemImage: "magnifyingglass") {
                             showSearchSheet = true
                         }
+                        .padding(.leading, 12)
                     }
                     .padding(.horizontal, 80)
                     .padding(.vertical, 10)
@@ -207,7 +387,163 @@ struct RequestsView: View {
             }
             .scrollClipDisabled()
             .focusSection()
+
+            if activeTab.isDiscover {
+                discoverFilterBar
+            }
         }
+    }
+
+    private var discoverFilterBar: some View {
+        let ratingSource = session.primaryRatingSource
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 22) {
+                // Sort picker
+                FilterMenuPill(
+                    title: discoverFilters.sort.label,
+                    dialogTitle: "Sort By",
+                    systemImage: "arrow.up.arrow.down",
+                    isActive: discoverFilters.sort != .popularity
+                ) {
+                    ForEach(DiscoverSortOption.allCases, id: \.self) { option in
+                        Button {
+                            discoverFilters.sort = option
+                        } label: {
+                            if discoverFilters.sort == option {
+                                Label(option.label, systemImage: "checkmark")
+                            } else {
+                                Text(option.label)
+                            }
+                        }
+                    }
+                }
+
+                // Genre picker
+                FilterMenuPill(
+                    title: selectedGenreName ?? "Genre",
+                    dialogTitle: "Genre",
+                    systemImage: "tag",
+                    isActive: discoverFilters.genreID != nil
+                ) {
+                    Button("All Genres") { discoverFilters.genreID = nil }
+                    ForEach(availableGenres) { genre in
+                        Button {
+                            discoverFilters.genreID = genre.id
+                        } label: {
+                            if discoverFilters.genreID == genre.id {
+                                Label(genre.name, systemImage: "checkmark")
+                            } else {
+                                Text(genre.name)
+                            }
+                        }
+                    }
+                }
+
+                // Year / Timeframe picker
+                FilterMenuPill(
+                    title: discoverFilters.dateFilter.label,
+                    dialogTitle: "Year",
+                    systemImage: "calendar",
+                    isActive: discoverFilters.dateFilter != .any
+                ) {
+                    Button("Any Year") { discoverFilters.dateFilter = .any }
+                    Button {
+                        discoverFilters.dateFilter = .last90Days
+                    } label: {
+                        if discoverFilters.dateFilter == .last90Days {
+                            Label("Last 90 Days", systemImage: "checkmark")
+                        } else {
+                            Text("Last 90 Days")
+                        }
+                    }
+                    ForEach(DiscoverFilterCatalog.decades, id: \.self) { decade in
+                        Button {
+                            discoverFilters.dateFilter = .decade(decade)
+                        } label: {
+                            let label = "\(decade)s"
+                            if discoverFilters.dateFilter == .decade(decade) {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    }
+                    ForEach(DiscoverFilterCatalog.years, id: \.self) { year in
+                        Button {
+                            discoverFilters.dateFilter = .year(year)
+                        } label: {
+                            if discoverFilters.dateFilter == .year(year) {
+                                Label(String(year), systemImage: "checkmark")
+                            } else {
+                                Text(String(year))
+                            }
+                        }
+                    }
+                }
+
+                // Minimum score picker
+                FilterMenuPill(
+                    title: discoverFilters.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
+                    dialogTitle: "Minimum Score",
+                    systemImage: "star",
+                    isActive: discoverFilters.minRating != nil
+                ) {
+                    Button("Any Score") { discoverFilters.minRating = nil }
+                    ForEach([7, 8, 9], id: \.self) { minimum in
+                        Button {
+                            discoverFilters.minRating = minimum
+                        } label: {
+                            if discoverFilters.minRating == minimum {
+                                Label(ratingSource.minimumScoreLabel(minimum), systemImage: "checkmark")
+                            } else {
+                                Text(ratingSource.minimumScoreLabel(minimum))
+                            }
+                        }
+                    }
+                }
+
+                // Original language picker
+                FilterMenuPill(
+                    title: selectedLanguageLabel ?? "Language",
+                    dialogTitle: "Language",
+                    systemImage: "globe",
+                    isActive: discoverFilters.language != nil
+                ) {
+                    Button("Any Language") { discoverFilters.language = nil }
+                    ForEach(DiscoverFilterCatalog.languages) { lang in
+                        Button {
+                            discoverFilters.language = lang.code
+                        } label: {
+                            if discoverFilters.language == lang.code {
+                                Label(lang.label, systemImage: "checkmark")
+                            } else {
+                                Text(lang.label)
+                            }
+                        }
+                    }
+                }
+
+                // Not in Library toggle
+                LuneSecondaryGlassButton(
+                    "Not in Library",
+                    systemImage: hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
+                    isActive: hideInLibrary
+                ) {
+                    hideInLibrary.toggle()
+                }
+
+                if hasAnyDiscoverFilter {
+                    LuneSecondaryGlassButton("Clear", systemImage: "xmark") {
+                        discoverFilters.reset()
+                        hideInLibrary = false
+                    }
+                }
+            }
+            .padding(.horizontal, 80)
+            .padding(.vertical, 10)
+        }
+        .scrollClipDisabled()
+        .focusSection()
     }
 
     // MARK: - Discover Grid
@@ -218,10 +554,12 @@ struct RequestsView: View {
             loadingState("Discovering titles…")
         } else if visibleDiscoverItems.isEmpty {
             emptyState(
-                title: hideInLibrary ? "Everything Here is in Your Library" : "No Titles Found",
-                message: hideInLibrary
+                title: hideInLibrary && !discoverItems.isEmpty ? "Everything Here is in Your Library" : "No Titles Found",
+                message: hideInLibrary && !discoverItems.isEmpty
                     ? "Turn off \"Not in Library\" to see all matching titles."
-                    : "Try another category or search for a different title."
+                    : discoverFilters.hasActiveFilters
+                        ? "Try adjusting or clearing your active filters."
+                        : "Try another category or search for a different title."
             )
         } else {
             VStack(alignment: .leading, spacing: 24) {
@@ -352,28 +690,35 @@ struct RequestsView: View {
         } else {
             parts.append(item.mediaType == "tv" ? "Series" : "Movie")
         }
-        // Same effective rating rule as library posters: the user's selected sources first,
-        // else TMDB when it has enough votes; always labelled with its source.
-        if let score = LuneShellFormat.posterRating(
-            rating: item.rating,
-            ratingVotes: item.ratingVotes,
-            externalRatings: item.externalRatings,
-            activeSources: session.activeRatingSources,
-            isEpisode: false
-        ) {
-            parts.append(score.plainText)
-        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func discoverBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
+        Self.discoverBadges(for: item, activeSources: session.activeRatingSources)
+    }
+
+    fileprivate static func discoverBadges(
+        for item: AnnotatedDiscoverItem,
+        activeSources: [RatingSource]
+    ) -> [LunePosterBadgeItem] {
+        var badges: [LunePosterBadgeItem] = []
         if item.inLibrary {
-            return [LunePosterBadgeItem(text: "IN LIBRARY", style: .standard)]
+            badges.append(LunePosterBadgeItem(text: "IN LIBRARY", style: .standard))
+        } else if let status = item.requestStatus, !status.isEmpty {
+            badges.append(statusBadge(for: status))
         }
-        if let status = item.requestStatus, !status.isEmpty {
-            return [statusBadge(for: status)]
+        // Same effective rating rule as library posters: the user's selected sources first,
+        // else TMDB when it has enough votes; shown on the poster like lune-web.
+        if let score = LuneShellFormat.posterRating(
+            rating: item.rating,
+            ratingVotes: item.ratingVotes,
+            externalRatings: item.externalRatings,
+            activeSources: activeSources,
+            isEpisode: false
+        ) {
+            badges.append(LunePosterBadgeItem(rating: score))
         }
-        return []
+        return badges
     }
 
     private func requestSubtitle(for req: MediaRequestDTO) -> String? {
@@ -390,6 +735,10 @@ struct RequestsView: View {
     }
 
     private func statusBadge(for status: String) -> LunePosterBadgeItem {
+        Self.statusBadge(for: status)
+    }
+
+    fileprivate static func statusBadge(for status: String) -> LunePosterBadgeItem {
         switch status.lowercased() {
         case "available":
             return LunePosterBadgeItem(text: "AVAILABLE", style: .standard)
@@ -404,6 +753,21 @@ struct RequestsView: View {
 
     // MARK: - Data Loading
 
+    private func buildDiscoverQuery(tab: String, page: Int) -> DiscoverQuery {
+        let range = discoverFilters.dateFilter.dateRangeParams()
+        return DiscoverQuery(
+            tab: tab,
+            page: page,
+            sort: discoverFilters.sort == .popularity ? nil : discoverFilters.sort.rawValue,
+            genre: discoverFilters.genreID,
+            year: discoverFilters.dateFilter.yearParam,
+            dateFrom: range?.from,
+            dateTo: range?.to,
+            minRating: discoverFilters.minRating.map(Double.init),
+            language: discoverFilters.language
+        )
+    }
+
     private func loadCurrentTab() async {
         loadGeneration += 1
         let generation = loadGeneration
@@ -411,10 +775,7 @@ struct RequestsView: View {
         errorMessage = nil
         if activeTab.isDiscover {
             isLoadingDiscover = true
-            let query = DiscoverQuery(
-                tab: activeTab.rawValue,
-                page: 1
-            )
+            let query = buildDiscoverQuery(tab: activeTab.rawValue, page: 1)
             do {
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
@@ -473,10 +834,7 @@ struct RequestsView: View {
             while hasMoreDiscoverPages && fetched < maxPagesPerLoad {
                 fetched += 1
                 let requested = nextDiscoverPage
-                let query = DiscoverQuery(
-                    tab: tab,
-                    page: requested
-                )
+                let query = buildDiscoverQuery(tab: tab, page: requested)
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
                 // Follow the server's next_page; never step backwards or stall.
@@ -936,6 +1294,7 @@ private struct RequestSearchSheet: View {
                                     title: item.title,
                                     subtitle: item.year.map(String.init),
                                     artworkPath: item.posterURL,
+                                    badges: RequestsView.discoverBadges(for: item, activeSources: session.activeRatingSources),
                                     isWatched: item.inLibrary
                                 ) {
                                     onSelect(item)
