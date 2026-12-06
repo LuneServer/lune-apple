@@ -24,6 +24,18 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable, Ide
     /// Fallback server availability when connected to an older server without `available_rating_sources`.
     public static let defaultAvailableSources: [RatingSource] = [.imdb, .tmdb]
 
+    /// Sources both enabled by the user and offered by the server, in display order. When the user
+    /// picked sources but the server offers none of them (e.g. only Rotten Tomatoes without an
+    /// MDBList key), TMDB stands in, as it does for the server's filters (`primaryRatingSource`).
+    /// An empty selection ("hide all") stays empty: no ratings. Same rule as lune-web.
+    public static func active(enabled: [RatingSource], available: [RatingSource]) -> [RatingSource] {
+        let availableSet = Set(available)
+        let enabledSet = Set(enabled)
+        let active = RatingSource.allCases.filter { availableSet.contains($0) && enabledSet.contains($0) }
+        if active.isEmpty, !enabled.isEmpty, availableSet.contains(.tmdb) { return [.tmdb] }
+        return active
+    }
+
     public var displayName: String {
         switch self {
         case .imdb: return "IMDb"
@@ -78,7 +90,8 @@ extension RatingSource {
     /// offers) the title has a value for. When none of them has one, TMDB stands in (even when it
     /// is not selected) if its score exists and its vote count is unknown or at least the
     /// threshold (`tmdbFallbackMinimumVotes(isEpisode:)`); a known count below it means no rating.
-    /// A selected TMDB is never a fallback, so it shows regardless of votes.
+    /// A selected TMDB is never a fallback, so it shows regardless of votes. An empty `selected`
+    /// (the user hid every source) means no rating at all, never the TMDB fallback.
     public static func effectiveSources(
         selected: [RatingSource],
         rating: Double?,
@@ -86,6 +99,7 @@ extension RatingSource {
         externalRatings: ExternalRatingsDTO?,
         isEpisode: Bool
     ) -> [RatingSource] {
+        guard !selected.isEmpty else { return [] }
         let withValue = selected.filter { $0.score(rating: rating, externalRatings: externalRatings) != nil }
         if !withValue.isEmpty { return withValue }
         guard !selected.contains(.tmdb),

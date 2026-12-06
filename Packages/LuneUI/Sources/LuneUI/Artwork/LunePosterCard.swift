@@ -78,14 +78,17 @@ public struct LunePosterCard: View {
 
                 // Top overlay: opt-in badges & watched indicator
                 VStack {
-                    HStack(alignment: .top) {
+                    // Badges and the watched check share one inset, one height and one
+                    // vertical centre (`LunePosterBadge.height` / `.inset`).
+                    HStack(alignment: .center, spacing: 6) {
                         LunePosterBadgeRow(badges: badges)
                         Spacer(minLength: 0)
                         if isWatched {
                             watchedCheckmark
                         }
                     }
-                    .padding(12)
+                    .frame(height: LunePosterBadge.height)
+                    .padding(LunePosterBadge.inset)
                     Spacer(minLength: 0)
                 }
 
@@ -125,7 +128,7 @@ public struct LunePosterCard: View {
         Image(systemName: "checkmark")
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(LuneColor.onMedia)
-            .frame(width: 28, height: 28)
+            .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
             .background(Color.black.opacity(0.62), in: Circle())
             .glassEffect(.clear, in: Circle())
             .overlay(

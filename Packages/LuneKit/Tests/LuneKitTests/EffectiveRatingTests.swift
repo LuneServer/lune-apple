@@ -23,6 +23,13 @@ struct EffectiveRatingTests {
         )
     }
 
+    @Test("No selected sources means no rating, not the TMDB fallback")
+    func emptySelectionShowsNothing() {
+        #expect(sources([], rating: 7.4, votes: 500) == [])
+        #expect(sources([], rating: 7.4, votes: nil) == [])
+        #expect(sources([], rating: 7.4, votes: 50, episode: true) == [])
+    }
+
     @Test("Selected sources with a value show in the user's order")
     func selectedInOrder() {
         #expect(sources([.imdb, .rtCritic], imdb: 8.1, rtCritic: 91) == [.imdb, .rtCritic])
@@ -37,7 +44,6 @@ struct EffectiveRatingTests {
         #expect(sources([.imdb], votes: 50) == [.tmdb])
         #expect(sources([.imdb], votes: 49) == [])
         #expect(sources([.imdb], rating: nil) == [])
-        #expect(sources([]) == [.tmdb])
     }
 
     @Test("Episodes need 10 TMDB votes for the fallback")
@@ -94,5 +100,13 @@ struct EffectiveRatingTests {
         """.utf8))
         #expect(old.resolvedNextPage(requested: 2) == 3)
         #expect(old.resolvedHasMore)
+    }
+
+    @Test("Active sources: hide all stays empty; picked but unavailable sources fall back to TMDB")
+    func activeSources() {
+        #expect(RatingSource.active(enabled: [], available: [.imdb, .tmdb]).isEmpty)
+        #expect(RatingSource.active(enabled: [.rtCritic], available: [.imdb, .tmdb]) == [.tmdb])
+        #expect(RatingSource.active(enabled: [.tmdb, .imdb], available: [.imdb, .tmdb]) == [.imdb, .tmdb])
+        #expect(RatingSource.active(enabled: [.rtCritic], available: [.imdb]).isEmpty)
     }
 }

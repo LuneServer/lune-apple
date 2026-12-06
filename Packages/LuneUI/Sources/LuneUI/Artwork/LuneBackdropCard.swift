@@ -109,7 +109,7 @@ public struct LuneBackdropCard: View {
 
                 // Top-right watched checkmark / trailing duration pill
                 VStack {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
                         Spacer(minLength: 0)
                         if let trailingBadge, !trailingBadge.isEmpty {
                             LunePosterBadge(trailingBadge)
@@ -155,7 +155,7 @@ public struct LuneBackdropCard: View {
         }
         .foregroundStyle(LuneColor.onMedia)
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .frame(height: LunePosterBadge.height)
         .background(Color.black.opacity(0.62), in: Capsule())
         .glassEffect(.clear, in: Capsule())
         .overlay(

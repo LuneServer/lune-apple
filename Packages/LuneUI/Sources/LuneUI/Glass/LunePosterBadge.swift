@@ -23,6 +23,10 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
     public let text: String
     public let style: LunePosterBadgeStyle
     public let systemImage: String?
+    /// For a `.rating` badge: the source and score, drawn as the source's logo chip
+    /// (`LuneRatingBadge`, compact) followed by the score. `text` is then its plain form
+    /// ("IMDb 7.4"), used for accessibility.
+    public let rating: LuneRatingBadgeItem?
 
     public init(
         id: String? = nil,
@@ -34,6 +38,16 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
         self.text = text
         self.style = style
         self.systemImage = systemImage
+        self.rating = nil
+    }
+
+    /// A rating badge drawn with the source's logo chip (IMDb, TMDB, RT, Metacritic) and score.
+    public init(rating: LuneRatingBadgeItem) {
+        self.id = "rating-\(rating.id)-\(rating.value)"
+        self.text = rating.plainText
+        self.style = .rating
+        self.systemImage = nil
+        self.rating = rating
     }
 
     /// Convenience builder honoring the user's opt-in `enabledBadges` preference list
@@ -44,8 +58,7 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
         hdrFormat: String? = nil,
         isDualAudio: Bool = false,
         seasonCount: Int? = nil,
-        ratingText: String? = nil,
-        ratingSystemImage: String? = nil
+        rating: LuneRatingBadgeItem? = nil
     ) -> [LunePosterBadgeItem] {
         guard !enabledBadges.isEmpty else { return [] }
         let enabled = Set(enabledBadges)
@@ -71,16 +84,8 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
             result.append(LunePosterBadgeItem(id: "seasons-\(seasonCount)", text: label, style: .standard))
         }
 
-        if enabled.contains(LunePosterBadgeKind.rating.rawValue),
-           let ratingText, !ratingText.isEmpty {
-            result.append(
-                LunePosterBadgeItem(
-                    id: "rating-\(ratingText)",
-                    text: ratingText,
-                    style: .rating,
-                    systemImage: ratingSystemImage
-                )
-            )
+        if enabled.contains(LunePosterBadgeKind.rating.rawValue), let rating {
+            result.append(LunePosterBadgeItem(rating: rating))
         }
 
         return result
@@ -90,7 +95,16 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
 /// Single opt-in poster overlay badge (`4K`, `HDR`, `DV`, `DUAL`, seasons, rating).
 /// Rendered with `.glassEffect(.clear, in: Capsule())` over a dark translucent backing
 /// for reliable legibility over bright poster artwork.
+///
+/// Every poster overlay (badges and the watched check) is exactly `LunePosterBadge.height` tall
+/// and sits `LunePosterBadge.inset` from the poster edges, centred on one line, so a top-left
+/// badge and a top-right badge always line up.
 public struct LunePosterBadge: View {
+    /// Shared height of every top-corner poster overlay.
+    public static let height: CGFloat = 28
+    /// Shared inset of top-corner poster overlays from the poster edges.
+    public static let inset: CGFloat = 12
+
     public let item: LunePosterBadgeItem
 
     public init(_ item: LunePosterBadgeItem) {
@@ -123,30 +137,48 @@ public struct LunePosterBadge: View {
         case .telemetry:
             return LuneColor.onMediaTelemetry.opacity(0.45)
         case .rating:
-            return LuneColor.onMediaWarning.opacity(0.38)
+            // Logo chips carry the colour; keep the frame neutral like the other badges.
+            return item.rating == nil ? LuneColor.onMediaWarning.opacity(0.38) : Color.white.opacity(0.18)
+        }
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if let rating = item.rating {
+            LuneRatingBadge(
+                rating,
+                size: .compact,
+                scoreColor: LuneColor.onMedia,
+                labelColor: LuneColor.onMedia.opacity(0.78)
+            )
+        } else {
+            HStack(spacing: 4) {
+                if let systemImage = item.systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                Text(item.text)
+                    .font(.system(size: 14, weight: .semibold))
+                    .tracking(0.4)
+                    .luneTabular()
+            }
+            .foregroundStyle(foregroundColor)
         }
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
-            if let systemImage = item.systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            Text(item.text)
-                .font(.system(size: 14, weight: .semibold))
-                .tracking(0.4)
-                .luneTabular()
-        }
-        .foregroundStyle(foregroundColor)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(Color.black.opacity(0.58), in: Capsule())
-        .glassEffect(.clear, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(borderColor, lineWidth: 0.75)
-        )
+        label
+            .lineLimit(1)
+            .padding(.horizontal, item.rating == nil ? 9 : 6)
+            .frame(height: Self.height)
+            .background(Color.black.opacity(0.58), in: Capsule())
+            .glassEffect(.clear, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(borderColor, lineWidth: 0.75)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.text)
     }
 }
 
@@ -160,7 +192,7 @@ public struct LunePosterBadgeRow: View {
 
     public var body: some View {
         if !badges.isEmpty {
-            HStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 ForEach(badges) { badge in
                     LunePosterBadge(badge)
                 }
