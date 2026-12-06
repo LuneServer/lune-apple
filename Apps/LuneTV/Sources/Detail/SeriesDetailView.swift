@@ -263,8 +263,10 @@ public struct SeriesDetailView: View {
         HStack(alignment: .center, spacing: 12) {
             let badges = LuneShellFormat.ratingBadges(
                 rating: item.rating,
+                ratingVotes: item.ratingVotes,
                 externalRatings: item.externalRatings,
-                activeSources: session.activeRatingSources
+                activeSources: session.activeRatingSources,
+                isEpisode: item.kind == "episode"
             )
             if !badges.isEmpty {
                 LuneRatingBadgesView(items: badges)
@@ -310,8 +312,10 @@ public struct SeriesDetailView: View {
         HStack(alignment: .center, spacing: 12) {
             let badges = LuneShellFormat.ratingBadges(
                 rating: detail.rating,
+                ratingVotes: detail.ratingVotes,
                 externalRatings: detail.externalRatings,
-                activeSources: session.activeRatingSources
+                activeSources: session.activeRatingSources,
+                isEpisode: false
             )
             if !badges.isEmpty {
                 LuneRatingBadgesView(items: badges)
@@ -526,8 +530,10 @@ public struct SeriesDetailView: View {
                     ForEach(similar.series) { show in
                         let score = LuneShellFormat.posterRating(
                             rating: show.rating,
+                            ratingVotes: show.ratingVotes,
                             externalRatings: show.externalRatings,
-                            activeSources: session.activeRatingSources
+                            activeSources: session.activeRatingSources,
+                            isEpisode: false
                         )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
@@ -555,8 +561,10 @@ public struct SeriesDetailView: View {
                     ForEach(similar.items) { item in
                         let score = LuneShellFormat.posterRating(
                             rating: item.rating,
+                            ratingVotes: item.ratingVotes,
                             externalRatings: item.externalRatings,
-                            activeSources: session.activeRatingSources
+                            activeSources: session.activeRatingSources,
+                            isEpisode: item.kind == "episode"
                         )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,

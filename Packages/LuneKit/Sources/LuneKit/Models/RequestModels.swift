@@ -11,6 +11,10 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
     public let posterURL: String?
     public let backdropURL: String?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
+    /// Cached IMDb / MDBList scores for the title, when the server has them.
+    public let externalRatings: ExternalRatingsDTO?
     public let isAnime: Bool
     public let inLibrary: Bool
     public let libraryItemID: String?
@@ -29,6 +33,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         posterURL: String? = nil,
         backdropURL: String? = nil,
         rating: Double? = nil,
+        ratingVotes: Int? = nil,
+        externalRatings: ExternalRatingsDTO? = nil,
         isAnime: Bool = false,
         inLibrary: Bool = false,
         libraryItemID: String? = nil,
@@ -46,6 +52,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         self.posterURL = posterURL
         self.backdropURL = backdropURL
         self.rating = rating
+        self.ratingVotes = ratingVotes
+        self.externalRatings = externalRatings
         self.isAnime = isAnime
         self.inLibrary = inLibrary
         self.libraryItemID = libraryItemID
@@ -62,6 +70,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         case originalTitle = "original_title"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case ratingVotes = "rating_votes"
+        case externalRatings = "external_ratings"
         case isAnime = "is_anime"
         case inLibrary = "in_library"
         case libraryItemID = "library_item_id"

@@ -63,7 +63,14 @@ public final class AuthSession {
         return RatingSource.allCases.filter { available.contains($0) && enabled.contains($0) }
     }
 
-    /// The source the server's minimum-rating filter and rating sort use for this user.
+    /// A stable key for `activeRatingSources`, for reloading views whose server-side rating
+    /// filter/sort depends on every selected source (not only the primary one).
+    public var activeRatingSourcesKey: String {
+        activeRatingSources.map(\.rawValue).joined(separator: ",")
+    }
+
+    /// The first selected source: the server's minimum-rating filter and rating sort read it first
+    /// (then the other selected sources, then an eligible TMDB fallback; see `RatingSource.effectiveScore`).
     public var primaryRatingSource: RatingSource {
         activeRatingSources.first ?? .tmdb
     }

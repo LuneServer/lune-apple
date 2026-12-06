@@ -137,25 +137,30 @@ enum LuneShellFormat {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// The one score a poster badge shows: the first active source the title has a value for.
+    /// The one score a poster badge shows: the first source of the effective rating rule
+    /// (`RatingSource.effectiveSources`): selected sources with a value, else an eligible TMDB fallback.
+    /// TMDB is always labelled ("TMDB 7.4") because it may stand in for a source the user did not pick.
     static func posterRating(
         rating: Double?,
+        ratingVotes: Int?,
         externalRatings: ExternalRatingsDTO?,
-        activeSources: [RatingSource]
+        activeSources: [RatingSource],
+        isEpisode: Bool
     ) -> (text: String?, systemImage: String?) {
-        for source in activeSources {
-            guard source.score(rating: rating, externalRatings: externalRatings) != nil,
-                  let badge = ratingBadges(rating: rating, externalRatings: externalRatings, activeSources: [source]).first
-            else { continue }
-            switch source {
-            case .imdb: return ("IMDb \(badge.value)", nil)
-            case .rtCritic: return ("RT \(badge.value)", nil)
-            case .rtAudience: return ("Aud \(badge.value)", nil)
-            case .metacritic: return ("MC \(badge.value)", nil)
-            case .tmdb: return (badge.value, "star.fill")
-            }
+        guard let badge = ratingBadges(
+            rating: rating,
+            ratingVotes: ratingVotes,
+            externalRatings: externalRatings,
+            activeSources: activeSources,
+            isEpisode: isEpisode
+        ).first else { return (nil, nil) }
+        switch badge.kind {
+        case .imdb: return ("IMDb \(badge.value)", nil)
+        case .rtCritic: return ("RT \(badge.value)", nil)
+        case .rtAudience: return ("Aud \(badge.value)", nil)
+        case .metacritic: return ("MC \(badge.value)", nil)
+        case .tmdb: return ("TMDB \(badge.value)", nil)
         }
-        return (nil, nil)
     }
 
     static func posterBadges(
@@ -164,7 +169,13 @@ enum LuneShellFormat {
         sources: [RatingSource]
     ) -> [LunePosterBadgeItem] {
         guard let enabled, !enabled.isEmpty else { return [] }
-        let score = posterRating(rating: item.rating, externalRatings: item.externalRatings, activeSources: sources)
+        let score = posterRating(
+            rating: item.rating,
+            ratingVotes: item.ratingVotes,
+            externalRatings: item.externalRatings,
+            activeSources: sources,
+            isEpisode: item.kind == "episode"
+        )
         return LunePosterBadgeItem.build(
             enabledBadges: enabled.map(\.rawValue),
             resolution: formatResolution(width: item.videoWidth, height: item.videoHeight),
@@ -182,7 +193,13 @@ enum LuneShellFormat {
         sources: [RatingSource]
     ) -> [LunePosterBadgeItem] {
         guard let enabled, !enabled.isEmpty else { return [] }
-        let score = posterRating(rating: series.rating, externalRatings: series.externalRatings, activeSources: sources)
+        let score = posterRating(
+            rating: series.rating,
+            ratingVotes: series.ratingVotes,
+            externalRatings: series.externalRatings,
+            activeSources: sources,
+            isEpisode: false
+        )
         return LunePosterBadgeItem.build(
             enabledBadges: enabled.map(\.rawValue),
             resolution: formatResolution(width: series.videoWidth, height: series.videoHeight),
@@ -204,13 +221,25 @@ enum LuneShellFormat {
         }
     }
 
+    /// Rating badges for a title under the effective rating rule (`RatingSource.effectiveSources`):
+    /// every selected source with a value in the user's order, else an eligible TMDB fallback
+    /// (vote count unknown or at least 50, or 10 for episodes), else nothing.
     static func ratingBadges(
         rating: Double?,
+        ratingVotes: Int?,
         externalRatings: ExternalRatingsDTO?,
-        activeSources: [RatingSource]
+        activeSources: [RatingSource],
+        isEpisode: Bool
     ) -> [LuneRatingBadgeItem] {
+        let sources = RatingSource.effectiveSources(
+            selected: activeSources,
+            rating: rating,
+            ratingVotes: ratingVotes,
+            externalRatings: externalRatings,
+            isEpisode: isEpisode
+        )
         var out: [LuneRatingBadgeItem] = []
-        for source in activeSources {
+        for source in sources {
             switch source {
             case .imdb:
                 if let imdb = externalRatings?.imdb, imdb > 0 {

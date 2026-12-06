@@ -407,8 +407,10 @@ struct HomeView: View {
             subtitleParts: subtitleParts,
             ratingBadges: LuneShellFormat.ratingBadges(
                 rating: item.rating,
+                ratingVotes: item.ratingVotes,
                 externalRatings: item.externalRatings,
-                activeSources: session.activeRatingSources
+                activeSources: session.activeRatingSources,
+                isEpisode: item.kind == "episode"
             ),
             contentRating: item.contentRating,
             technicalPills: pills,
@@ -449,8 +451,10 @@ struct HomeView: View {
                 subtitleParts: subtitleParts,
                 ratingBadges: LuneShellFormat.ratingBadges(
                     rating: series.rating,
+                    ratingVotes: series.ratingVotes,
                     externalRatings: series.externalRatings,
-                    activeSources: session.activeRatingSources
+                    activeSources: session.activeRatingSources,
+                    isEpisode: false
                 ),
                 contentRating: series.contentRating,
                 technicalPills: pills,
@@ -486,8 +490,10 @@ struct HomeView: View {
                 subtitleParts: subtitleParts,
                 ratingBadges: LuneShellFormat.ratingBadges(
                     rating: item.rating,
+                    ratingVotes: item.ratingVotes,
                     externalRatings: item.externalRatings,
-                    activeSources: session.activeRatingSources
+                    activeSources: session.activeRatingSources,
+                    isEpisode: item.kind == "episode"
                 ),
                 contentRating: item.contentRating,
                 technicalPills: pills,

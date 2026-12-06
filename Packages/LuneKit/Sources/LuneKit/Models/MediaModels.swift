@@ -173,6 +173,8 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let backdropURL: String?
     public let overview: String?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
     public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]?
@@ -207,6 +209,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         backdropURL: String? = nil,
         overview: String? = nil,
         rating: Double? = nil,
+        ratingVotes: Int? = nil,
         externalRatings: ExternalRatingsDTO? = nil,
         contentRating: String? = nil,
         genres: [String]? = nil,
@@ -240,6 +243,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.backdropURL = backdropURL
         self.overview = overview
         self.rating = rating
+        self.ratingVotes = ratingVotes
         self.externalRatings = externalRatings
         self.contentRating = contentRating
         self.genres = genres
@@ -268,6 +272,7 @@ public struct MediaItemSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case dualAudio = "dual_audio"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case ratingVotes = "rating_votes"
         case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case createdAt = "created_at"
@@ -489,6 +494,8 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let backdropURL: String?
     public let overview: String?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
     public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let createdAt: Date
@@ -547,6 +554,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         backdropURL = try c.decodeIfPresent(String.self, forKey: .backdropURL)
         overview = try c.decodeIfPresent(String.self, forKey: .overview)
         rating = try c.decodeIfPresent(Double.self, forKey: .rating)
+        ratingVotes = try c.decodeIfPresent(Int.self, forKey: .ratingVotes)
         externalRatings = try c.decodeIfPresent(ExternalRatingsDTO.self, forKey: .externalRatings)
         contentRating = try c.decodeIfPresent(String.self, forKey: .contentRating)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
@@ -606,6 +614,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
             backdropURL: backdropURL,
             overview: overview,
             rating: rating,
+            ratingVotes: ratingVotes,
             externalRatings: externalRatings,
             contentRating: contentRating,
             genres: genres,
@@ -637,6 +646,7 @@ public struct MediaItemDetailDTO: Codable, Sendable, Hashable, Identifiable {
         case dualAudio = "dual_audio"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case ratingVotes = "rating_votes"
         case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case createdAt = "created_at"

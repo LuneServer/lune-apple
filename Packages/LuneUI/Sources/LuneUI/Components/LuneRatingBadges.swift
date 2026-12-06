@@ -108,13 +108,27 @@ public struct LuneRatingBadgesView: View {
             }
 
         case .tmdb:
-            HStack(spacing: 5) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(LuneColor.warning)
+            // TMDB's brand chip (matching lune-web): #90CEA1 → #01B4E4 gradient, #0D253F text.
+            HStack(spacing: 7) {
+                Text("TMDB")
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(Color(red: 13 / 255, green: 37 / 255, blue: 63 / 255))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 144 / 255, green: 206 / 255, blue: 161 / 255),
+                                Color(red: 1 / 255, green: 180 / 255, blue: 228 / 255)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    )
                 Text(item.value)
                     .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(LuneColor.warning)
+                    .foregroundStyle(LuneColor.inkStrong)
                     .luneTabular()
             }
         }
