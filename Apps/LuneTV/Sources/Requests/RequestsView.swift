@@ -289,7 +289,7 @@ struct RequestsView: View {
                         requestsGridContent
                     }
                 }
-                .padding(.top, 28)
+                .padding(.top, 12)
                 .padding(.bottom, 80)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -350,28 +350,20 @@ struct RequestsView: View {
 
     // MARK: - Header & Filter Bar
 
+    private func tabLabel(for tab: RequestsSectionTab) -> String {
+        guard pendingCount > 0 else { return tab.label }
+        let badgeTab: RequestsSectionTab = isAdmin ? .allRequests : .myRequests
+        return tab == badgeTab ? "\(tab.label) (\(pendingCount))" : tab.label
+    }
+
     private var headerAndControls: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text("Requests")
-                    .font(LuneFont.sectionTitle)
-                    .tracking(LuneFont.Tracking.sectionTitle)
-                    .foregroundStyle(LuneColor.ink)
-
-                if pendingCount > 0 {
-                    LuneTelemetryPill("\(pendingCount) Pending")
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 80)
-
+        VStack(alignment: .leading, spacing: 18) {
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassEffectContainer(spacing: 14) {
                     HStack(spacing: 14) {
                         ForEach(availableTabs) { tab in
                             let isSelected = activeTab == tab
-                            LuneSecondaryGlassButton(tab.label, isActive: isSelected) {
+                            LuneSecondaryGlassButton(tabLabel(for: tab), isActive: isSelected) {
                                 activeTab = tab
                             }
                         }
