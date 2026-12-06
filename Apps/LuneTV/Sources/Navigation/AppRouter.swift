@@ -60,6 +60,8 @@ public struct PlaybackLaunchRequest: Identifiable, Hashable, Sendable {
 public final class AppRouter {
     public var activePlayback: PlaybackLaunchRequest?
     public var showProfileSwitcher: Bool = false
+    /// tvOS 27+: Settings is a footer button that opens full screen rather than a tab.
+    public var showSettings: Bool = false
     public var libraryRefreshEpoch: Int = 0
 
     /// When `libraryRefreshEpoch` last moved (or the app first loaded), for `refreshIfStale`.
