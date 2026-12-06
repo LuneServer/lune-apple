@@ -243,8 +243,10 @@ public struct ItemDetailView: View {
         HStack(alignment: .center, spacing: 12) {
             let badges = LuneShellFormat.ratingBadges(
                 rating: item.rating,
+                ratingVotes: item.ratingVotes,
                 externalRatings: item.externalRatings,
-                activeSources: session.activeRatingSources
+                activeSources: session.activeRatingSources,
+                isEpisode: item.kind == "episode"
             )
             if !badges.isEmpty {
                 LuneRatingBadgesView(items: badges)
@@ -741,8 +743,10 @@ public struct ItemDetailView: View {
                     ForEach(similar.series) { show in
                         let score = LuneShellFormat.posterRating(
                             rating: show.rating,
+                            ratingVotes: show.ratingVotes,
                             externalRatings: show.externalRatings,
-                            activeSources: session.activeRatingSources
+                            activeSources: session.activeRatingSources,
+                            isEpisode: false
                         )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,
@@ -770,8 +774,10 @@ public struct ItemDetailView: View {
                     ForEach(similar.items) { similarItem in
                         let score = LuneShellFormat.posterRating(
                             rating: similarItem.rating,
+                            ratingVotes: similarItem.ratingVotes,
                             externalRatings: similarItem.externalRatings,
-                            activeSources: session.activeRatingSources
+                            activeSources: session.activeRatingSources,
+                            isEpisode: similarItem.kind == "episode"
                         )
                         let badges = LunePosterBadgeItem.build(
                             enabledBadges: enabledPosterBadges,

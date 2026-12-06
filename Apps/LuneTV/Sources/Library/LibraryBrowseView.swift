@@ -27,7 +27,8 @@ private enum LibraryGridEntry: Identifiable, Sendable, Hashable {
         }
     }
 
-    /// Titles without a score from `source` sort last, as on the server.
+    /// The score from `source` (the user's primary rating source). Titles without one sort last,
+    /// as on the server; the TMDB fallback is for display only, never for filtering or sorting.
     func sortRating(_ source: RatingSource) -> Double {
         switch self {
         case let .series(s): return source.score(rating: s.rating, externalRatings: s.externalRatings) ?? 0

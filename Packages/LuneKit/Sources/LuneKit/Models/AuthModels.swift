@@ -40,7 +40,7 @@ public enum RatingSource: String, Codable, Sendable, Hashable, CaseIterable, Ide
         case .rtCritic: return "RT 92%"
         case .rtAudience: return "Audience 88%"
         case .metacritic: return "MC 78"
-        case .tmdb: return "★ 7.9"
+        case .tmdb: return "TMDB 7.9"
         }
     }
 }
@@ -58,6 +58,43 @@ extension RatingSource {
         }
         guard let value, value > 0 else { return nil }
         return value
+    }
+
+    /// Fewest TMDB votes a movie, series or Discover result needs before its TMDB score stands in
+    /// for selected sources that have no value. Matches the server and lune-web.
+    public static let tmdbFallbackMinimumVotes = 50
+
+    /// Fewest TMDB votes an episode needs before its TMDB score stands in as a fallback.
+    public static let tmdbFallbackMinimumEpisodeVotes = 10
+
+    /// The vote threshold for a TMDB fallback score on this kind of title.
+    public static func tmdbFallbackMinimumVotes(isEpisode: Bool) -> Int {
+        isEpisode ? tmdbFallbackMinimumEpisodeVotes : tmdbFallbackMinimumVotes
+    }
+
+    /// The effective rating rule shared with the server and lune-web.
+    ///
+    /// Returns, in the user's order, every `selected` source (already filtered to what the server
+    /// offers) the title has a value for. When none of them has one, TMDB stands in (even when it
+    /// is not selected) if its score exists and its vote count is unknown or at least the
+    /// threshold (`tmdbFallbackMinimumVotes(isEpisode:)`); a known count below it means no rating.
+    /// A selected TMDB is never a fallback, so it shows regardless of votes.
+    public static func effectiveSources(
+        selected: [RatingSource],
+        rating: Double?,
+        ratingVotes: Int?,
+        externalRatings: ExternalRatingsDTO?,
+        isEpisode: Bool
+    ) -> [RatingSource] {
+        let withValue = selected.filter { $0.score(rating: rating, externalRatings: externalRatings) != nil }
+        if !withValue.isEmpty { return withValue }
+        guard !selected.contains(.tmdb),
+              RatingSource.tmdb.score(rating: rating, externalRatings: externalRatings) != nil
+        else { return [] }
+        if let votes = ratingVotes, votes < tmdbFallbackMinimumVotes(isEpisode: isEpisode) {
+            return []
+        }
+        return [.tmdb]
     }
 
     /// A minimum-score choice (0–10) worded in this source's own scale.

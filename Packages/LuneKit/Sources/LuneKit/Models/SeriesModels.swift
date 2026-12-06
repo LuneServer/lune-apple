@@ -8,6 +8,8 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
     public let originalTitle: String?
     public let year: Int?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
     public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]?
@@ -29,6 +31,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         originalTitle: String? = nil,
         year: Int? = nil,
         rating: Double? = nil,
+        ratingVotes: Int? = nil,
         externalRatings: ExternalRatingsDTO? = nil,
         contentRating: String? = nil,
         genres: [String]? = nil,
@@ -49,6 +52,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         self.originalTitle = originalTitle
         self.year = year
         self.rating = rating
+        self.ratingVotes = ratingVotes
         self.externalRatings = externalRatings
         self.contentRating = contentRating
         self.genres = genres
@@ -69,6 +73,7 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
         case libraryID = "library_id"
         case libraryKind = "library_kind"
         case originalTitle = "original_title"
+        case ratingVotes = "rating_votes"
         case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case videoWidth = "video_width"
@@ -127,6 +132,8 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
     public let tagline: String?
     public let year: Int?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
     public let externalRatings: ExternalRatingsDTO?
     public let contentRating: String?
     public let genres: [String]
@@ -156,6 +163,7 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
         tagline = try c.decodeIfPresent(String.self, forKey: .tagline)
         year = try c.decodeIfPresent(Int.self, forKey: .year)
         rating = try c.decodeIfPresent(Double.self, forKey: .rating)
+        ratingVotes = try c.decodeIfPresent(Int.self, forKey: .ratingVotes)
         externalRatings = try c.decodeIfPresent(ExternalRatingsDTO.self, forKey: .externalRatings)
         contentRating = try c.decodeIfPresent(String.self, forKey: .contentRating)
         genres = try c.decodeIfPresent([String].self, forKey: .genres) ?? []
@@ -181,6 +189,7 @@ public struct SeriesDetailDTO: Codable, Sendable, Hashable, Identifiable {
         case libraryKind = "library_kind"
         case representativeItemID = "representative_item_id"
         case originalTitle = "original_title"
+        case ratingVotes = "rating_votes"
         case externalRatings = "external_ratings"
         case contentRating = "content_rating"
         case tmdbID = "tmdb_id"

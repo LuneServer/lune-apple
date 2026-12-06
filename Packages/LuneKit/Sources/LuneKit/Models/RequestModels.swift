@@ -11,6 +11,10 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
     public let posterURL: String?
     public let backdropURL: String?
     public let rating: Double?
+    /// TMDB vote count behind `rating`; `nil` when unknown (or from servers that predate it).
+    public let ratingVotes: Int?
+    /// Cached IMDb / MDBList scores for the title, when the server has them.
+    public let externalRatings: ExternalRatingsDTO?
     public let isAnime: Bool
     public let inLibrary: Bool
     public let libraryItemID: String?
@@ -29,6 +33,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         posterURL: String? = nil,
         backdropURL: String? = nil,
         rating: Double? = nil,
+        ratingVotes: Int? = nil,
+        externalRatings: ExternalRatingsDTO? = nil,
         isAnime: Bool = false,
         inLibrary: Bool = false,
         libraryItemID: String? = nil,
@@ -46,6 +52,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         self.posterURL = posterURL
         self.backdropURL = backdropURL
         self.rating = rating
+        self.ratingVotes = ratingVotes
+        self.externalRatings = externalRatings
         self.isAnime = isAnime
         self.inLibrary = inLibrary
         self.libraryItemID = libraryItemID
@@ -62,6 +70,8 @@ public struct AnnotatedDiscoverItem: Codable, Sendable, Hashable, Identifiable {
         case originalTitle = "original_title"
         case posterURL = "poster_url"
         case backdropURL = "backdrop_url"
+        case ratingVotes = "rating_votes"
+        case externalRatings = "external_ratings"
         case isAnime = "is_anime"
         case inLibrary = "in_library"
         case libraryItemID = "library_item_id"
@@ -76,11 +86,33 @@ public struct DiscoverResult: Codable, Sendable, Hashable {
     public let results: [AnnotatedDiscoverItem]
     public let page: Int
     public let totalPages: Int
+    /// The page to request next. A server filtering by a non-TMDB rating source can read several
+    /// TMDB pages into one response, so this may be more than `page + 1`. `nil` at the end and on
+    /// older servers.
+    public let nextPage: Int?
+    /// Whether `nextPage` exists. `nil` on older servers, where `page < totalPages` applies.
+    public let hasMore: Bool?
 
-    public init(results: [AnnotatedDiscoverItem], page: Int, totalPages: Int) {
+    public init(
+        results: [AnnotatedDiscoverItem],
+        page: Int,
+        totalPages: Int,
+        nextPage: Int? = nil,
+        hasMore: Bool? = nil
+    ) {
         self.results = results
         self.page = page
         self.totalPages = totalPages
+        self.nextPage = nextPage
+        self.hasMore = hasMore
+    }
+
+    /// Whether another page exists (`has_more`, else `page < total_pages`).
+    public var resolvedHasMore: Bool { hasMore ?? (page < totalPages) }
+
+    /// The page to request next (`next_page`, else `page + 1`), never before `requested + 1`.
+    public func resolvedNextPage(requested: Int) -> Int {
+        max(nextPage ?? (page + 1), requested + 1)
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,11 +120,15 @@ public struct DiscoverResult: Codable, Sendable, Hashable {
         self.results = try c.decodeIfPresent([AnnotatedDiscoverItem].self, forKey: .results) ?? []
         self.page = try c.decodeIfPresent(Int.self, forKey: .page) ?? 1
         self.totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 1
+        self.nextPage = try c.decodeIfPresent(Int.self, forKey: .nextPage)
+        self.hasMore = try c.decodeIfPresent(Bool.self, forKey: .hasMore)
     }
 
     enum CodingKeys: String, CodingKey {
         case results, page
         case totalPages = "total_pages"
+        case nextPage = "next_page"
+        case hasMore = "has_more"
     }
 }
 

@@ -63,7 +63,8 @@ public final class AuthSession {
         return RatingSource.allCases.filter { available.contains($0) && enabled.contains($0) }
     }
 
-    /// The source the server's minimum-rating filter and rating sort use for this user.
+    /// The first selected source: the only one the server's minimum-rating filter and rating sort
+    /// use (titles without it are filtered out or sort last; the TMDB fallback is display-only).
     public var primaryRatingSource: RatingSource {
         activeRatingSources.first ?? .tmdb
     }

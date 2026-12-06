@@ -42,8 +42,10 @@ struct RequestsView: View {
     @State private var showSearchSheet: Bool = false
 
     @State private var discoverItems: [AnnotatedDiscoverItem] = []
-    @State private var currentPage: Int = 1
-    @State private var totalPages: Int = 1
+    /// The Discover page to request next (the server's `next_page`, which can skip pages it
+    /// already read into one response) and whether it exists.
+    @State private var nextDiscoverPage: Int = 2
+    @State private var serverHasMorePages: Bool = false
     @State private var isLoadingDiscover: Bool = false
     @State private var isLoadingMore: Bool = false
     /// Bumped on every tab reload so an in-flight `loadNextDiscoverPageIfNeeded()`
@@ -54,8 +56,12 @@ struct RequestsView: View {
     /// end scrolls into view (two rows of the 6-column grid).
     private let prefetchThreshold = 12
 
+    /// Most Discover pages one `loadNextDiscoverPageIfNeeded()` call fetches while looking
+    /// for a visible card (empty or fully filtered pages).
+    private let maxPagesPerLoad = 10
+
     private var hasMoreDiscoverPages: Bool {
-        currentPage < totalPages
+        serverHasMorePages
     }
 
     @State private var requestsList: [MediaRequestDTO] = []
@@ -346,8 +352,16 @@ struct RequestsView: View {
         } else {
             parts.append(item.mediaType == "tv" ? "Series" : "Movie")
         }
-        if let rating = item.rating, rating > 0 {
-            parts.append(String(format: "★ %.1f", rating))
+        // Same effective rating rule as library posters: the user's selected sources first,
+        // else TMDB when it has enough votes; always labelled with its source.
+        if let score = LuneShellFormat.posterRating(
+            rating: item.rating,
+            ratingVotes: item.ratingVotes,
+            externalRatings: item.externalRatings,
+            activeSources: session.activeRatingSources,
+            isEpisode: false
+        ).text {
+            parts.append(score)
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -405,8 +419,8 @@ struct RequestsView: View {
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
                 discoverItems = result.results
-                currentPage = result.page
-                totalPages = result.totalPages
+                nextDiscoverPage = result.resolvedNextPage(requested: 1)
+                serverHasMorePages = result.resolvedHasMore
             } catch is CancellationError {
                 return
             } catch {
@@ -415,7 +429,9 @@ struct RequestsView: View {
             }
             if generation == loadGeneration {
                 isLoadingDiscover = false
-                if hideInLibrary && visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
+                // A short or empty first page (or one that is all in-library under
+                // "Not in Library") must not end the list while more pages exist.
+                if visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
                     await loadNextDiscoverPageIfNeeded()
                 }
             }
@@ -448,24 +464,29 @@ struct RequestsView: View {
         let tab = activeTab.rawValue
 
         do {
-            // Keep paging until at least one visible card is appended so a page
-            // made up entirely of already-in-library items (when "Not in Library"
-            // is active) or duplicates doesn't stall infinite scroll.
-            while hasMoreDiscoverPages {
-                let nextPage = currentPage + 1
+            // Keep paging while the server has more (`has_more`, else `page < total_pages`) until at least one visible card
+            // is appended, so short or empty pages (the server can drop titles from a
+            // TMDB page), already-in-library pages under "Not in Library", or
+            // duplicates don't stall infinite scroll. Capped per call so a long run
+            // of empty pages can't spin; the next card that scrolls into view continues.
+            var fetched = 0
+            while hasMoreDiscoverPages && fetched < maxPagesPerLoad {
+                fetched += 1
+                let requested = nextDiscoverPage
                 let query = DiscoverQuery(
                     tab: tab,
-                    page: nextPage
+                    page: requested
                 )
                 let result = try await session.client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
-                currentPage = result.page
-                totalPages = result.results.isEmpty ? result.page : result.totalPages
+                // Follow the server's next_page; never step backwards or stall.
+                nextDiscoverPage = result.resolvedNextPage(requested: requested)
+                serverHasMorePages = result.resolvedHasMore
                 let existingIDs = Set(discoverItems.map(\.id))
                 let appended = result.results.filter { !existingIDs.contains($0.id) }
                 discoverItems.append(contentsOf: appended)
                 let visibleAdded = hideInLibrary ? appended.filter { !$0.inLibrary } : appended
-                if !visibleAdded.isEmpty || result.results.isEmpty { break }
+                if !visibleAdded.isEmpty { break }
             }
         } catch {
             // Keep existing items on pagination failure; the next card that
@@ -492,6 +513,8 @@ struct RequestsView: View {
                 posterURL: item.posterURL,
                 backdropURL: item.backdropURL,
                 rating: item.rating,
+                ratingVotes: item.ratingVotes,
+                externalRatings: item.externalRatings,
                 isAnime: item.isAnime,
                 inLibrary: item.inLibrary,
                 libraryItemID: item.libraryItemID,
@@ -523,6 +546,8 @@ struct RequestsView: View {
                 posterURL: item.posterURL,
                 backdropURL: item.backdropURL,
                 rating: item.rating,
+                ratingVotes: item.ratingVotes,
+                externalRatings: item.externalRatings,
                 isAnime: item.isAnime,
                 inLibrary: item.inLibrary,
                 libraryItemID: item.libraryItemID,
@@ -615,8 +640,15 @@ private struct RequestDiscoverSheet: View {
                                 .foregroundStyle(LuneColor.inkSecondary)
                                 .luneTabular()
                         }
-                        if let rating = item.rating, rating > 0 {
-                            LuneGlassPill(String(format: "%.1f", rating), systemImage: "star.fill", foregroundColor: LuneColor.warning)
+                        let ratingBadges = LuneShellFormat.ratingBadges(
+                            rating: item.rating,
+                            ratingVotes: item.ratingVotes,
+                            externalRatings: item.externalRatings,
+                            activeSources: session.activeRatingSources,
+                            isEpisode: false
+                        )
+                        if !ratingBadges.isEmpty {
+                            LuneRatingBadgesView(items: ratingBadges)
                         }
                         if item.inLibrary {
                             LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
