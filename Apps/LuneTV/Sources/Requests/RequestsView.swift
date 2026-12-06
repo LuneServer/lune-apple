@@ -289,7 +289,7 @@ struct RequestsView: View {
                         requestsGridContent
                     }
                 }
-                .padding(.top, 28)
+                .padding(.top, 12)
                 .padding(.bottom, 80)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -350,28 +350,20 @@ struct RequestsView: View {
 
     // MARK: - Header & Filter Bar
 
+    private func tabLabel(for tab: RequestsSectionTab) -> String {
+        guard pendingCount > 0 else { return tab.label }
+        let badgeTab: RequestsSectionTab = isAdmin ? .allRequests : .myRequests
+        return tab == badgeTab ? "\(tab.label) (\(pendingCount))" : tab.label
+    }
+
     private var headerAndControls: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text("Requests")
-                    .font(LuneFont.sectionTitle)
-                    .tracking(LuneFont.Tracking.sectionTitle)
-                    .foregroundStyle(LuneColor.ink)
-
-                if pendingCount > 0 {
-                    LuneTelemetryPill("\(pendingCount) Pending")
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 80)
-
+        VStack(alignment: .leading, spacing: 18) {
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassEffectContainer(spacing: 14) {
                     HStack(spacing: 14) {
                         ForEach(availableTabs) { tab in
                             let isSelected = activeTab == tab
-                            LuneSecondaryGlassButton(tab.label, isActive: isSelected) {
+                            LuneSecondaryGlassButton(tabLabel(for: tab), isActive: isSelected) {
                                 activeTab = tab
                             }
                         }
@@ -570,7 +562,8 @@ struct RequestsView: View {
                             title: item.title,
                             subtitle: discoverSubtitle(for: item),
                             artworkPath: item.posterURL,
-                            badges: discoverBadges(for: item),
+                            badges: Self.discoverTypeBadges(for: item),
+                            trailingBadges: Self.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
                             isWatched: item.inLibrary
                         ) {
                             selectedDiscoverItem = item
@@ -681,44 +674,57 @@ struct RequestsView: View {
     }
 
     private func discoverSubtitle(for item: AnnotatedDiscoverItem) -> String? {
+        Self.discoverSubtitleText(for: item)
+    }
+
+    fileprivate static func discoverSubtitleText(for item: AnnotatedDiscoverItem) -> String? {
         var parts: [String] = []
         if let year = item.year, year > 0 {
             parts.append(String(year))
         }
-        if item.isAnime {
-            parts.append("Anime")
-        } else {
-            parts.append(item.mediaType == "tv" ? "Series" : "Movie")
+        if item.inLibrary {
+            parts.append("In Library")
+        } else if let status = item.requestStatus, !status.isEmpty {
+            parts.append(statusLabel(for: status))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private func discoverBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
-        Self.discoverBadges(for: item, activeSources: session.activeRatingSources)
+    /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
+    fileprivate static func discoverTypeBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
+        if item.isAnime {
+            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: "sparkles")]
+        }
+        if item.mediaType == "tv" {
+            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: "tv")]
+        }
+        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: "film")]
     }
 
-    fileprivate static func discoverBadges(
+    /// Top-right rating badge using the effective rating rule, matching lune-web.
+    fileprivate static func discoverRatingBadges(
         for item: AnnotatedDiscoverItem,
         activeSources: [RatingSource]
     ) -> [LunePosterBadgeItem] {
-        var badges: [LunePosterBadgeItem] = []
-        if item.inLibrary {
-            badges.append(LunePosterBadgeItem(text: "IN LIBRARY", style: .standard))
-        } else if let status = item.requestStatus, !status.isEmpty {
-            badges.append(statusBadge(for: status))
-        }
-        // Same effective rating rule as library posters: the user's selected sources first,
-        // else TMDB when it has enough votes; shown on the poster like lune-web.
-        if let score = LuneShellFormat.posterRating(
+        guard let score = LuneShellFormat.posterRating(
             rating: item.rating,
             ratingVotes: item.ratingVotes,
             externalRatings: item.externalRatings,
             activeSources: activeSources,
             isEpisode: false
-        ) {
-            badges.append(LunePosterBadgeItem(rating: score))
+        ) else {
+            return []
         }
-        return badges
+        return [LunePosterBadgeItem(rating: score)]
+    }
+
+    private static func statusLabel(for status: String) -> String {
+        switch status.lowercased() {
+        case "available": return "Available"
+        case "approved", "processing": return "Approved"
+        case "declined": return "Declined"
+        default: return "Requested"
+        }
     }
 
     private func requestSubtitle(for req: MediaRequestDTO) -> String? {
@@ -1255,6 +1261,7 @@ private struct RequestSearchSheet: View {
     @State private var results: [AnnotatedDiscoverItem] = []
     @State private var isSearching = false
     @State private var hasSearched = false
+    @State private var errorMessage: String?
 
     private let gridColumns = Array(
         repeating: GridItem(.fixed(250), spacing: 40, alignment: .top),
@@ -1279,6 +1286,18 @@ private struct RequestSearchSheet: View {
                 } else if isSearching && results.isEmpty {
                     ProgressView()
                         .tint(LuneColor.inkSecondary)
+                } else if let errorMessage, results.isEmpty {
+                    VStack(spacing: 16) {
+                        LuneHorizonMark(size: 52)
+                        Text("Search Failed")
+                            .font(LuneFont.sectionTitle)
+                            .foregroundStyle(LuneColor.ink)
+                        Text(errorMessage)
+                            .font(LuneFont.body)
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 720)
+                    }
                 } else if hasSearched && results.isEmpty {
                     VStack(spacing: 16) {
                         LuneHorizonMark(size: 52)
@@ -1292,9 +1311,10 @@ private struct RequestSearchSheet: View {
                             ForEach(results) { item in
                                 LunePosterCard(
                                     title: item.title,
-                                    subtitle: item.year.map(String.init),
+                                    subtitle: RequestsView.discoverSubtitleText(for: item),
                                     artworkPath: item.posterURL,
-                                    badges: RequestsView.discoverBadges(for: item, activeSources: session.activeRatingSources),
+                                    badges: RequestsView.discoverTypeBadges(for: item),
+                                    trailingBadges: RequestsView.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
                                     isWatched: item.inLibrary
                                 ) {
                                     onSelect(item)
@@ -1312,17 +1332,28 @@ private struct RequestSearchSheet: View {
                 guard !trimmed.isEmpty else {
                     results = []
                     hasSearched = false
+                    errorMessage = nil
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
                 isSearching = true
+                errorMessage = nil
                 defer { isSearching = false }
-                if let response = try? await session.client.discoverRequests(
-                    query: DiscoverQuery(tab: "search", query: trimmed, page: 1)
-                ) {
+                do {
+                    let response = try await session.client.discoverRequests(
+                        query: DiscoverQuery(tab: "trending", query: trimmed, page: 1)
+                    )
+                    guard !Task.isCancelled else { return }
                     results = response.results
                     hasSearched = true
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    results = []
+                    hasSearched = true
+                    errorMessage = error.localizedDescription
                 }
             }
         }
