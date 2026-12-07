@@ -64,22 +64,24 @@ struct RecentLibraryView: View {
                         LazyVGrid(columns: columns, spacing: 56) {
                             ForEach(entries) { entry in
                                 switch entry {
-                                case let .series(series, newEpisodeCount, _, _):
+                                case let .series(series, newEpisodeCount, _, _, watched):
                                     DetailPosterNavCard(
                                         destination: .series(libraryID: series.libraryID, title: series.title),
                                         title: series.title,
                                         subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                         artworkPath: series.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
+                                        badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources),
+                                        isWatched: watched
                                     )
 
-                                case let .item(item, _):
+                                case let .item(item, _, watched):
                                     DetailPosterNavCard(
                                         destination: .item(id: item.id),
                                         title: LuneShellFormat.cardTitle(for: item),
                                         subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                         artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
+                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources),
+                                        isWatched: watched
                                     )
                                 }
                             }

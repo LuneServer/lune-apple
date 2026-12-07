@@ -219,6 +219,7 @@ struct DetailPosterNavCard: View {
     let subtitle: String?
     let artworkPath: String?
     let badges: [LunePosterBadgeItem]
+    let isWatched: Bool
     let width: CGFloat
     let height: CGFloat
 
@@ -230,6 +231,7 @@ struct DetailPosterNavCard: View {
         subtitle: String? = nil,
         artworkPath: String?,
         badges: [LunePosterBadgeItem] = [],
+        isWatched: Bool = false,
         width: CGFloat = 250,
         height: CGFloat = 375
     ) {
@@ -238,6 +240,7 @@ struct DetailPosterNavCard: View {
         self.subtitle = subtitle
         self.artworkPath = artworkPath
         self.badges = badges
+        self.isWatched = isWatched
         self.width = width
         self.height = height
     }
@@ -249,9 +252,16 @@ struct DetailPosterNavCard: View {
                     LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMarkSize: 52)
                         .frame(width: width, height: height)
 
-                    if !badges.isEmpty {
-                        LunePosterBadgeRow(badges: badges)
-                            .padding(LunePosterBadge.inset)
+                    if !badges.isEmpty || isWatched {
+                        HStack(alignment: .center, spacing: 6) {
+                            LunePosterBadgeRow(badges: badges)
+                            Spacer(minLength: 0)
+                            if isWatched {
+                                LunePosterWatchedBadge()
+                            }
+                        }
+                        .frame(height: LunePosterBadge.height)
+                        .padding(LunePosterBadge.inset)
                     }
                 }
                 .frame(width: width, height: height)

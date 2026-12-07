@@ -64,7 +64,7 @@ struct NewEpisodesTests {
         let encoder = LuneDateCoding.makeEncoder()
         let json = """
         {"items":[
-          {"type":"item","added_at":"2026-12-05T20:18:06Z",
+          {"type":"item","added_at":"2026-12-05T20:18:06Z","watched":true,
            "item":{"id":"caught-2","library_id":"lib","kind":"episode","title":"Followup","series_title":"Caught Up","season_number":1,"episode_number":2,"duration_ms":1000,"created_at":"2026-12-05T20:18:06Z"}},
           {"type":"series","added_at":"2026-12-05T18:28:06Z","new_episode_count":3,
            "series":{"library_id":"lib","title":"Season Drop","season_count":1,"episode_count":3,"latest_added_at":"2026-12-05T18:28:06Z"},
@@ -73,12 +73,14 @@ struct NewEpisodesTests {
         """
         let response = try decoder.decode(RecentlyAddedResponse.self, from: Data(json.utf8))
         #expect(response.items.count == 2)
-        guard case let .item(item, _) = response.items[0] else {
+        guard case let .item(item, _, itemWatched) = response.items[0] else {
             Issue.record("expected an item card first")
             return
         }
         #expect(item.id == "caught-2")
-        guard case let .series(series, count, latest, addedAt) = response.items[1] else {
+        #expect(itemWatched == true)
+        #expect(response.items[0].watched == true)
+        guard case let .series(series, count, latest, addedAt, seriesWatched) = response.items[1] else {
             Issue.record("expected a series card second")
             return
         }
@@ -86,6 +88,8 @@ struct NewEpisodesTests {
         #expect(count == 3)
         #expect(latest.id == "drop-1")
         #expect(addedAt == response.items[1].addedAt)
+        #expect(seriesWatched == false)
+        #expect(response.items[1].watched == false)
         #expect(response.items[1].id == "series:lib::Season Drop")
 
         let roundTrip = try decoder.decode(RecentlyAddedResponse.self, from: try encoder.encode(response))

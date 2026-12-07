@@ -198,21 +198,23 @@ struct HomeView: View {
                                 ) {
                                     ForEach(shelf.entries) { entry in
                                         switch entry {
-                                        case let .series(series, newEpisodeCount, _, _):
+                                        case let .series(series, newEpisodeCount, _, _, watched):
                                             LunePosterCard(
                                                 title: series.title,
                                                 subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
                                                 artworkPath: series.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources)
+                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources),
+                                                isWatched: watched
                                             ) {
                                                 navigate(.series(libraryID: series.libraryID, title: series.title))
                                             }
-                                        case let .item(item, _):
+                                        case let .item(item, _, watched):
                                             LunePosterCard(
                                                 title: LuneShellFormat.cardTitle(for: item),
                                                 subtitle: LuneShellFormat.recentCardSubtitle(for: item),
                                                 artworkPath: item.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
+                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources),
+                                                isWatched: watched
                                             ) {
                                                 navigate(.item(id: item.id))
                                             }
@@ -430,7 +432,7 @@ struct HomeView: View {
 
     private func makeHero(from entry: RecentlyAddedEntryDTO, libraryName: String) -> HeroBannerContent {
         switch entry {
-        case let .series(series, _, _, _):
+        case let .series(series, _, _, _, _):
             var subtitleParts: [String] = []
             if let year = series.year, year > 0 { subtitleParts.append(String(year)) }
             if series.seasonCount > 0 {
@@ -467,7 +469,7 @@ struct HomeView: View {
                 detailDestination: .series(libraryID: series.libraryID, title: series.title)
             )
 
-        case let .item(item, _):
+        case let .item(item, _, _):
             var subtitleParts: [String] = []
             if item.kind == "episode", let episodeLine = LuneShellFormat.recentCardSubtitle(for: item) {
                 subtitleParts.append(episodeLine)
