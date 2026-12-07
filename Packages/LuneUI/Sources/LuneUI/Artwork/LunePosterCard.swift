@@ -88,7 +88,7 @@ public struct LunePosterCard: View {
                         Spacer(minLength: 0)
                         LunePosterBadgeRow(badges: trailingBadges)
                         if isWatched {
-                            watchedCheckmark
+                            LunePosterWatchedBadge()
                         }
                     }
                     .frame(height: LunePosterBadge.height)
@@ -128,20 +128,6 @@ public struct LunePosterCard: View {
         #endif
     }
 
-    private var watchedCheckmark: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(LuneColor.onMedia)
-            .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
-            .background(Color.black.opacity(0.62), in: Circle())
-            .glassEffect(.clear, in: Circle())
-            .overlay(
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
-            )
-            .accessibilityLabel("Watched")
-    }
-
     private func progressBar(_ value: Double) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
@@ -155,5 +141,24 @@ public struct LunePosterCard: View {
         .frame(height: 5)
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
+    }
+}
+
+/// Circular Liquid Glass watched checkmark sized to `LunePosterBadge.height` for top-right poster overlays.
+public struct LunePosterWatchedBadge: View {
+    public init() {}
+
+    public var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(LuneColor.onMedia)
+            .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
+            .background(Color.black.opacity(0.62), in: Circle())
+            .glassEffect(.clear, in: Circle())
+            .overlay(
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+            )
+            .accessibilityLabel("Watched")
     }
 }

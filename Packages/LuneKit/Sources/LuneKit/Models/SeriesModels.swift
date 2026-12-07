@@ -311,26 +311,33 @@ public struct NextEpisodeResponse: Codable, Sendable, Hashable {
 /// One Recently Added card (`GET /api/v1/libraries/{id}/recent`).
 public enum RecentlyAddedEntryDTO: Codable, Sendable, Hashable, Identifiable {
     /// A movie, other video, or an episode added on its own.
-    case item(MediaItemSummaryDTO, addedAt: Date)
+    case item(MediaItemSummaryDTO, addedAt: Date, watched: Bool = false)
     /// Two or more episodes of a series added within 24 h of the newest; `latestEpisode` is the newest.
-    case series(SeriesSummaryDTO, newEpisodeCount: Int, latestEpisode: MediaItemSummaryDTO, addedAt: Date)
+    case series(SeriesSummaryDTO, newEpisodeCount: Int, latestEpisode: MediaItemSummaryDTO, addedAt: Date, watched: Bool = false)
 
     public var id: String {
         switch self {
-        case let .item(item, _): return "item:\(item.id)"
-        case let .series(series, _, _, _): return "series:\(series.id)"
+        case let .item(item, _, _): return "item:\(item.id)"
+        case let .series(series, _, _, _, _): return "series:\(series.id)"
         }
     }
 
     public var addedAt: Date {
         switch self {
-        case let .item(_, addedAt), let .series(_, _, _, addedAt): return addedAt
+        case let .item(_, addedAt, _), let .series(_, _, _, addedAt, _): return addedAt
+        }
+    }
+
+    public var watched: Bool {
+        switch self {
+        case let .item(_, _, watched), let .series(_, _, _, _, watched): return watched
         }
     }
 
     enum CodingKeys: String, CodingKey {
         case type
         case addedAt = "added_at"
+        case watched
         case item
         case series
         case newEpisodeCount = "new_episode_count"
@@ -340,28 +347,32 @@ public enum RecentlyAddedEntryDTO: Codable, Sendable, Hashable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let addedAt = try c.decode(Date.self, forKey: .addedAt)
+        let watched = try c.decodeIfPresent(Bool.self, forKey: .watched) ?? false
         if try c.decode(String.self, forKey: .type) == "series" {
             self = .series(
                 try c.decode(SeriesSummaryDTO.self, forKey: .series),
                 newEpisodeCount: try c.decodeIfPresent(Int.self, forKey: .newEpisodeCount) ?? 0,
                 latestEpisode: try c.decode(MediaItemSummaryDTO.self, forKey: .latestEpisode),
-                addedAt: addedAt
+                addedAt: addedAt,
+                watched: watched
             )
         } else {
-            self = .item(try c.decode(MediaItemSummaryDTO.self, forKey: .item), addedAt: addedAt)
+            self = .item(try c.decode(MediaItemSummaryDTO.self, forKey: .item), addedAt: addedAt, watched: watched)
         }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .item(item, addedAt):
+        case let .item(item, addedAt, watched):
             try c.encode("item", forKey: .type)
             try c.encode(addedAt, forKey: .addedAt)
+            if watched { try c.encode(true, forKey: .watched) }
             try c.encode(item, forKey: .item)
-        case let .series(series, count, latest, addedAt):
+        case let .series(series, count, latest, addedAt, watched):
             try c.encode("series", forKey: .type)
             try c.encode(addedAt, forKey: .addedAt)
+            if watched { try c.encode(true, forKey: .watched) }
             try c.encode(series, forKey: .series)
             try c.encode(count, forKey: .newEpisodeCount)
             try c.encode(latest, forKey: .latestEpisode)
