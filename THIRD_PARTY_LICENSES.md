@@ -10,8 +10,8 @@ This document lists the third-party Swift packages linked into the `LuneTV` app,
 
 | Package | Version | License | Copyright |
 |---|---|---|---|
-| [`AetherEngine`](https://github.com/superuser404notfound/AetherEngine) | `7.76.0` | LGPL-3.0 with an App Store / DRM exception | Copyright (C) 2026 Vincent Herbst |
-| [`FFmpegBuild`](https://github.com/superuser404notfound/FFmpegBuild) *(via AetherEngine)* | `3.19.3` | LGPL-2.1-or-later, plus the component licenses below | FFmpeg developers; packaging by Vincent Herbst |
+| [`AetherEngine`](https://github.com/superuser404notfound/AetherEngine) | `7.79.1` | LGPL-3.0 with an App Store / DRM exception | Copyright (C) 2026 Vincent Herbst |
+| [`FFmpegBuild`](https://github.com/superuser404notfound/FFmpegBuild) *(via AetherEngine)* | `4.0.1` | LGPL-2.1-or-later, plus the component licenses below | FFmpeg developers; packaging by Vincent Herbst |
 | [`LibDovi`](https://github.com/superuser404notfound/LibDovi) *(via AetherEngine)* | `2.2.0` | MIT | Copyright (c) 2026 Vincent Herbst (packaging); libdovi: Copyright (c) quietvoid and contributors |
 | [`SMBClient`](https://github.com/kishikawakatsumi/SMBClient) *(via AetherEngine)* | `0.3.1` | MIT | Copyright (c) 2024 Kishikawa Katsumi |
 

@@ -13,7 +13,7 @@ packages:
     path: Packages/LuneUI
   AetherEngine:
     url: https://github.com/superuser404notfound/AetherEngine
-    from: 7.76.0
+    from: 7.79.1
 
 targets:
   LuneTV:
