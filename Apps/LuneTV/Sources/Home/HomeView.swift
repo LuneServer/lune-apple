@@ -521,7 +521,7 @@ struct HomeView: View {
         let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
             for (index, library) in targetLibraries.enumerated() {
                 group.addTask {
-                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15)
+                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15) ?? []
                     return (index, HomeLibraryShelf(library: library, entries: entries))
                 }
             }
@@ -548,6 +548,7 @@ struct HomeView: View {
         errorMessage = nil
 
         let client = session.client
+        let previousShelves = Dictionary(uniqueKeysWithValues: libraryShelves.map { ($0.library.id, $0.entries) })
         let targetLibraries: [LibraryDTO]
         if libraries.isEmpty {
             targetLibraries = (try? await client.libraries()) ?? []
@@ -561,8 +562,9 @@ struct HomeView: View {
 
         let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
             for (index, library) in targetLibraries.enumerated() {
+                let fallback = previousShelves[library.id] ?? []
                 group.addTask {
-                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15)
+                    let entries = await Self.fetchRecentEntries(for: library, client: client, limit: 15) ?? fallback
                     return (index, HomeLibraryShelf(library: library, entries: entries))
                 }
             }
@@ -575,6 +577,7 @@ struct HomeView: View {
             return indexed.sorted { $0.0 < $1.0 }.map(\.1)
         }
 
+        guard !Task.isCancelled else { return }
         continueItems = await fetchedContinue
         nextUpItems = await fetchedNextUp
         watchlistItems = await fetchedWatchlist
@@ -586,8 +589,8 @@ struct HomeView: View {
         for library: LibraryDTO,
         client: LuneClient,
         limit: Int
-    ) async -> [RecentlyAddedEntryDTO] {
-        (try? await client.recentlyAdded(libraryID: library.id, limit: limit)) ?? []
+    ) async -> [RecentlyAddedEntryDTO]? {
+        try? await client.recentlyAdded(libraryID: library.id, limit: limit)
     }
 
     // MARK: - Context Menu Mutations
