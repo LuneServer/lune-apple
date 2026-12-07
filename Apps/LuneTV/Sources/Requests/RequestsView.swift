@@ -227,6 +227,7 @@ struct RequestsView: View {
 
     @State private var errorMessage: String?
     @State private var selectedDiscoverItem: AnnotatedDiscoverItem?
+    @State private var pendingLibraryDestination: AppDestination?
     @State private var selectedRequest: MediaRequestDTO?
 
     private var isAdmin: Bool {
@@ -321,12 +322,19 @@ struct RequestsView: View {
                 }
             )
         }
-        .sheet(item: $selectedDiscoverItem) { item in
+        .sheet(item: $selectedDiscoverItem, onDismiss: {
+            if let destination = pendingLibraryDestination {
+                pendingLibraryDestination = nil
+                navigate(destination)
+            }
+        }) { item in
             RequestDiscoverSheet(
                 item: item,
                 onOpenInLibrary: { destination in
+                    // Defer pushing onto the NavigationStack until the sheet has finished
+                    // dismissing; pushing mid-dismissal wedges tvOS's back transition & focus.
+                    pendingLibraryDestination = destination
                     selectedDiscoverItem = nil
-                    navigate(destination)
                 },
                 onRequestCreated: { created in
                     applyCreatedRequest(created)
@@ -373,7 +381,7 @@ struct RequestsView: View {
                         }
                         .padding(.leading, 12)
                     }
-                    .padding(.horizontal, 80)
+                    .padding(.horizontal, LuneSpacing.tabRootGridInset)
                     .padding(.vertical, 10)
                 }
             }
@@ -531,7 +539,7 @@ struct RequestsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 80)
+            .padding(.horizontal, LuneSpacing.tabRootGridInset)
             .padding(.vertical, 10)
         }
         .scrollClipDisabled()
@@ -575,7 +583,8 @@ struct RequestsView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 80)
+                // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
+                .padding(.horizontal, LuneSpacing.tabRootGridInset)
                 .focusSection()
 
                 // Non-focusable footer matching LibraryBrowseView so focus never drops.
@@ -618,7 +627,8 @@ struct RequestsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 80)
+            // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
+            .padding(.horizontal, LuneSpacing.tabRootGridInset)
             .focusSection()
         }
     }
@@ -1098,7 +1108,8 @@ private struct RequestDiscoverSheet: View {
                 } else if currentStatus == "pending", let reqID = currentRequestID {
                     LuneSecondaryGlassButton(
                         isSubmitting ? "Cancelling…" : "Cancel Request",
-                        systemImage: "xmark.circle"
+                        systemImage: "xmark.circle",
+                        minHeight: 60
                     ) {
                         Task { await cancelRequest(id: reqID) }
                     }
@@ -1106,7 +1117,7 @@ private struct RequestDiscoverSheet: View {
                     .focused($defaultFocus, equals: .primary)
                 }
 
-                LuneSecondaryGlassButton("Close") {
+                LuneSecondaryGlassButton("Close", minHeight: 60) {
                     dismiss()
                 }
             }
@@ -1160,6 +1171,9 @@ private struct ExistingRequestSheet: View {
     @State private var isDeleting = false
     @State private var errorMessage: String?
 
+    private enum SheetFocus: Hashable { case primary }
+    @FocusState private var defaultFocus: SheetFocus?
+
     var body: some View {
         ZStack {
             LuneColor.canvas.ignoresSafeArea()
@@ -1168,9 +1182,11 @@ private struct ExistingRequestSheet: View {
                 LuneArtworkImage(path: request.posterURL, fallbackMarkSize: 56)
                     .frame(width: 280, height: 420)
                     .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+                    .fixedSize()
 
                 VStack(alignment: .leading, spacing: 20) {
                     LuneTelemetryPill(request.status.uppercased())
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(request.title)
                         .font(.system(size: 48, weight: .semibold))
@@ -1189,6 +1205,7 @@ private struct ExistingRequestSheet: View {
                             .font(LuneFont.cardSubtitle)
                             .foregroundStyle(LuneColor.inkSecondary)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
 
                     if let note = request.statusNote, !note.isEmpty {
                         Text(note)
@@ -1216,7 +1233,8 @@ private struct ExistingRequestSheet: View {
                             if canDelete {
                                 LuneSecondaryGlassButton(
                                     isDeleting ? "Removing…" : "Remove Request",
-                                    systemImage: "trash"
+                                    systemImage: "trash",
+                                    minHeight: 60
                                 ) {
                                     Task { await deleteRequest() }
                                 }
@@ -1225,6 +1243,7 @@ private struct ExistingRequestSheet: View {
                             LunePrimaryButton("Done") {
                                 dismiss()
                             }
+                            .focused($defaultFocus, equals: .primary)
                         }
                     }
                     .padding(.top, 12)
@@ -1235,6 +1254,10 @@ private struct ExistingRequestSheet: View {
             }
             .padding(.horizontal, 100)
             .padding(.vertical, 60)
+        }
+        .defaultFocus($defaultFocus, .primary)
+        .onAppear {
+            defaultFocus = .primary
         }
     }
 
@@ -1321,7 +1344,8 @@ private struct RequestSearchSheet: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 80)
+                        // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
+                        .padding(.horizontal, LuneSpacing.tabRootGridInset)
                         .padding(.vertical, 32)
                     }
                 }

@@ -3,13 +3,16 @@ import UIKit
 import LuneUI
 
 /// A full, never-clamped block of body text that is exactly as tall as its content until it runs
-/// out of room, and from then on scrolls with the Siri Remote.
+/// out of room, and from then on scrolls with the Siri Remote (both touch-surface swipes and
+/// clickpad / D-pad arrow presses).
 ///
 /// SwiftUI can't scroll a single text block taller than its viewport on tvOS (a focused view is
 /// only scrolled into view, not panned through), so this wraps a selectable, non-editable
-/// `UITextView`, which tvOS makes focusable and pans with touch-surface swipes. It only accepts
-/// focus while its text overflows, so a short overview never becomes an extra focus stop, and
-/// at the scroll ends the focus engine moves on to the neighbouring views (no focus trap).
+/// `UITextView`, which tvOS makes focusable and pans with touch-surface swipes while
+/// `FocusableTextView` also handles `.upArrow`/`.downArrow` presses and keeps focus inside until
+/// the scroll reaches an edge. It only accepts focus while its text overflows, so a short overview
+/// never becomes an extra focus stop, and at the scroll ends the focus engine moves on to the
+/// neighbouring views (no focus trap).
 ///
 /// Height: `sizeThatFits` reports `min(text height, offered height)`, so inside a `VStack` it
 /// takes only the space left after the fixed header and buttons.
@@ -63,8 +66,10 @@ private struct OverviewTextView: UIViewRepresentable {
     func makeUIView(context: Context) -> FocusableTextView {
         let view = FocusableTextView()
         view.backgroundColor = .clear
+        view.isUserInteractionEnabled = true
         view.isSelectable = true
         view.isScrollEnabled = true
+        view.bounces = true
         view.showsVerticalScrollIndicator = true
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -86,6 +91,7 @@ private struct OverviewTextView: UIViewRepresentable {
         if view.attributedText != attributed {
             view.attributedText = attributed
             view.setContentOffset(.zero, animated: false)
+            view.setNeedsLayout()
         }
         view.onFocusChange = { focused in
             if isFocused != focused { isFocused = focused }
@@ -127,10 +133,32 @@ final class FocusableTextView: UITextView {
     var onFocusChange: ((Bool) -> Void)?
     var onScrollableChange: ((Bool) -> Void)?
     private var lastScrollable = false
+    private var consumedPressTypes: Set<UIPress.PressType> = []
+
+    /// Full laid-out height of the text at the current width.
+    /// TextKit 2 updates `contentSize` lazily, so measuring via `sizeThatFits`
+    /// keeps overflow detection and scroll limits accurate on the first layout pass.
+    private var effectiveContentHeight: CGFloat {
+        guard bounds.width > 0 else { return contentSize.height }
+        let measured = ceil(sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+        return max(contentSize.height, measured)
+    }
+
+    private var maxOffsetY: CGFloat {
+        max(0, effectiveContentHeight - bounds.height)
+    }
 
     /// True while the text is taller than the visible area.
     private var overflows: Bool {
-        contentSize.height > bounds.height + 1
+        maxOffsetY > 1
+    }
+
+    private var canScrollUp: Bool {
+        overflows && contentOffset.y > 1
+    }
+
+    private var canScrollDown: Bool {
+        overflows && contentOffset.y < maxOffsetY - 1
     }
 
     override var canBecomeFocused: Bool {
@@ -139,19 +167,86 @@ final class FocusableTextView: UITextView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let textLayoutManager {
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
+        }
         let scrollable = overflows
         if scrollable != lastScrollable {
             lastScrollable = scrollable
-            onScrollableChange?(scrollable)
+            let callback = onScrollableChange
+            DispatchQueue.main.async {
+                callback?(scrollable)
+            }
             setNeedsFocusUpdate()
         }
+    }
+
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        guard context.previouslyFocusedView === self,
+              context.nextFocusedView !== self else {
+            return super.shouldUpdateFocus(in: context)
+        }
+        if context.focusHeading.contains(.down), canScrollDown {
+            return false
+        }
+        if context.focusHeading.contains(.up), canScrollUp {
+            return false
+        }
+        return super.shouldUpdateFocus(in: context)
     }
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         let focused = context.nextFocusedView === self
-        if focused || context.previouslyFocusedView === self {
-            onFocusChange?(focused)
+        if focused {
+            flashScrollIndicators()
         }
+        if focused || context.previouslyFocusedView === self {
+            let callback = onFocusChange
+            DispatchQueue.main.async {
+                callback?(focused)
+            }
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var remaining: Set<UIPress> = []
+        for press in presses {
+            switch press.type {
+            case .downArrow where canScrollDown:
+                consumedPressTypes.insert(press.type)
+                scrollByStep(direction: 1)
+            case .upArrow where canScrollUp:
+                consumedPressTypes.insert(press.type)
+                scrollByStep(direction: -1)
+            default:
+                remaining.insert(press)
+            }
+        }
+        if !remaining.isEmpty {
+            super.pressesBegan(remaining, with: event)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let remaining = presses.filter { consumedPressTypes.remove($0.type) == nil }
+        if !remaining.isEmpty {
+            super.pressesEnded(remaining, with: event)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let remaining = presses.filter { consumedPressTypes.remove($0.type) == nil }
+        if !remaining.isEmpty {
+            super.pressesCancelled(remaining, with: event)
+        }
+    }
+
+    private func scrollByStep(direction: CGFloat) {
+        let step = max(140, floor(bounds.height * 0.5))
+        let targetY = min(maxOffsetY, max(0, contentOffset.y + direction * step))
+        guard abs(targetY - contentOffset.y) > 0.5 else { return }
+        setContentOffset(CGPoint(x: contentOffset.x, y: targetY), animated: true)
+        flashScrollIndicators()
     }
 }
