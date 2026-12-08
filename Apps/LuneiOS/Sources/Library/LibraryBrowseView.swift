@@ -17,7 +17,7 @@ struct LibraryBrowseView: View {
 
     init(library: LibraryDTO) {
         self.library = library
-        _model = State(initialValue: LibraryBrowseModel(library: library))
+        _model = State(initialValue: LibraryBrowseModel(library: library, prefetchThreshold: 18))
     }
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
@@ -98,7 +98,7 @@ struct LibraryBrowseView: View {
     private var grid: some View {
         VStack(spacing: 20) {
             LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
-                let prefetchIDs = Set(model.entries.suffix(model.prefetchThreshold).map(\.id))
+                let prefetchIDs = model.prefetchIDs
                 ForEach(model.entries) { entry in
                     card(for: entry)
                         .onAppear {

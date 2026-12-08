@@ -44,12 +44,13 @@ struct PlayerSkipPill: View {
     }
 }
 
-// MARK: - Up Next Card
+// MARK: - Up Next
 
-/// The corner card over the closing credits (or the last frame): the next episode, Play Next
-/// with its countdown, and Watch Credits / Close. Runs the countdown itself and calls
-/// `onPlayNext` when it reaches zero.
-struct PlayerUpNextCard: View {
+/// Up Next over `UpNextBackdrop`, while the host's picture plays on in the corner
+/// (`.upNextPicture`): the next episode's details bottom-left, Play Next with its countdown
+/// sweeping across, and Watch Credits (credits) or Cancel (after the end). Runs the countdown
+/// itself and calls `onPlayNext` when it reaches zero.
+struct PlayerUpNextOverlay: View {
     let next: MediaItemSummaryDTO
     let phase: UpNextPhase
     @Binding var countdown: Int?
@@ -57,23 +58,95 @@ struct PlayerUpNextCard: View {
     let isDismissed: () -> Bool
     /// Shown instead of `countdown` when set: a credits auto-skip countdown replaces Up Next's.
     var displayedSeconds: Int?
-    var bottomPadding: CGFloat = 24
+    /// What the shown countdown started from, so the Play Next fill can sweep across.
+    var countdownTotal: Int?
     let onPlayNext: () -> Void
     let onDismiss: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isRegular: Bool { sizeClass == .regular && verticalSizeClass == .regular }
+
+    private var shownSeconds: Int? { displayedSeconds ?? countdown }
+
+    private var eyebrow: String {
+        if let code = DetailFormatting.episodeCode(
+            season: next.seasonNumber,
+            episode: next.episodeNumber,
+            absolute: next.absoluteEpisodeNumber
+        ) {
+            return "UP NEXT · \(code)"
+        }
+        return "UP NEXT"
+    }
+
+    private var metadata: String? {
+        let parts = [
+            next.seriesTitle.flatMap { $0.isEmpty ? nil : $0 },
+            DetailFormatting.durationLabel(ms: next.durationMS),
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var progress: Double {
+        let total = countdownTotal ?? phase.countdownSeconds
+        guard let shownSeconds, total > 0 else { return 0 }
+        return min(1, max(0, Double(total - shownSeconds) / Double(total)))
+    }
 
     var body: some View {
-        VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                card
+        VStack(alignment: .leading, spacing: isRegular ? 10 : 6) {
+            Spacer(minLength: 0)
+
+            Text(eyebrow)
+                .font(.caption.weight(.bold))
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.7))
+                .luneTabular()
+
+            Text(next.title)
+                .font(isRegular ? .largeTitle.weight(.bold) : .title2.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+
+            if let metadata {
+                Text(metadata)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .luneTabular()
+                    .lineLimit(1)
             }
-            .padding(.horizontal, sizeClass == .regular ? 32 : 24)
-            .padding(.bottom, bottomPadding)
+
+            // Compact height (iPhone landscape) has no room for the overview under the picture.
+            if verticalSizeClass == .regular, let overview = next.overview, !overview.isEmpty {
+                Text(overview)
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(3)
+            }
+
+            HStack(spacing: 12) {
+                Button(action: onPlayNext) {
+                    UpNextPlayNextLabel(
+                        title: shownSeconds.map { "Play Next in \($0)" } ?? "Play Next",
+                        progress: progress
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button(phase == .credits ? "Watch Credits" : "Cancel", action: onDismiss)
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+            }
+            .padding(.top, isRegular ? 10 : 6)
         }
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        .frame(maxWidth: isRegular ? 620 : 460, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .padding(.horizontal, isRegular ? 32 : 20)
+        .padding(.bottom, isRegular ? 32 : 16)
+        .transition(.opacity)
         .task(id: "\(next.id)-\(phase)") {
             countdown = UpNextTiming.startingCountdown(for: phase, current: countdown)
             while let remaining = countdown, remaining > 0 {
@@ -82,64 +155,38 @@ struct PlayerUpNextCard: View {
                 countdown = remaining - 1
             }
             if !Task.isCancelled && !isDismissed() {
-                // Not awaited by the host: loading the next episode removes this card and cancels
-                // its task, and a cancelled task would abort the next episode's request.
+                // Not awaited by the host: loading the next episode removes this overlay and
+                // cancels its task, and a cancelled task would abort the next episode's request.
                 onPlayNext()
             }
         }
     }
+}
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                LuneArtworkImage(
-                    path: next.backdropURL ?? next.posterURL,
-                    alignment: .center,
-                    fallbackMonogram: next.title,
-                    fallbackMarkSize: 24,
-                    knownSize: CGSize(width: 128, height: 72)
-                )
-                .frame(width: 128, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous))
+/// "Play Next in N": a white capsule with a darker fill sweeping left to right as it counts.
+private struct UpNextPlayNextLabel: View {
+    let title: String
+    let progress: Double
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("UP NEXT")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.8)
-                        .foregroundStyle(.white.opacity(0.7))
-                    if let code = DetailFormatting.episodeCode(
-                        season: next.seasonNumber,
-                        episode: next.episodeNumber,
-                        absolute: next.absoluteEpisodeNumber
-                    ), next.title.uppercased() != code {
-                        Text(code)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .luneTabular()
-                    }
-                    Text(next.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
+    var body: some View {
+        Label(title, systemImage: "play.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.black)
+            .luneTabular()
+            .padding(.horizontal, 22)
+            .frame(minHeight: 48)
+            .background(Capsule().fill(.white))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(Color.black.opacity(0.12))
+                        .frame(width: proxy.size.width * progress)
+                        .animation(.linear(duration: 0.95), value: progress)
                 }
+                .clipShape(Capsule())
+                .allowsHitTesting(false)
             }
-
-            HStack(spacing: 10) {
-                Button(action: onPlayNext) {
-                    Text((displayedSeconds ?? countdown).map { "Play Next in \($0)" } ?? "Play Next")
-                        .luneTabular()
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(LunePrimaryCTAStyle())
-
-                Button(phase == .ended ? "Close" : "Watch Credits", action: onDismiss)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.glass)
-            }
-        }
-        .padding(16)
-        .frame(width: 340)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: LuneRadius.lg, style: .continuous))
+            .contentShape(Capsule())
     }
 }
 

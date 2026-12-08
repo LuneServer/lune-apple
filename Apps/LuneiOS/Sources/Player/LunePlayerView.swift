@@ -68,6 +68,8 @@ struct LunePlayerView: View {
     @State private var pip = PlayerPictureInPicture()
     @State private var didTearDown = false
     @State private var showInfoSheet = false
+    /// Where Up Next shrinks the picture, measured from the screen and its safe area.
+    @State private var upNextLayout = UpNextPictureLayout.standard
     /// An Audio & Subtitles or Quality menu is open: the HUD stays up under it.
     @State private var isMenuOpen = false
 
@@ -188,11 +190,18 @@ struct LunePlayerView: View {
             Color.black.ignoresSafeArea()
 
             if let engine {
+                if isUpNextVisible, let nextEpisode {
+                    UpNextBackdrop(nextEpisode: nextEpisode)
+                }
+
                 AetherPlayerSurface(engine: engine)
+                    .upNextPicture(isActive: isUpNextVisible, videoSize: videoSize, layout: upNextLayout)
                     .ignoresSafeArea()
                     .background(bindEngineObservers(engine))
 
-                gestureLayer
+                if !isUpNextVisible {
+                    gestureLayer
+                }
 
                 if !isUpNextVisible {
                     AetherSubtitleOverlayView(
@@ -219,7 +228,7 @@ struct LunePlayerView: View {
                 }
 
                 if let phase = upNextPhase, let nextEpisode {
-                    upNextCard(nextEpisode, phase: phase)
+                    upNextOverlay(nextEpisode, phase: phase)
                 }
 
                 statusOverlay
@@ -231,6 +240,9 @@ struct LunePlayerView: View {
                     .tint(.white)
             }
         }
+        .onGeometryChange(for: UpNextPictureLayout.self) { proxy in
+            UpNextPictureLayout.touch(safeAreaSize: proxy.size, safeArea: proxy.safeAreaInsets)
+        } action: { upNextLayout = $0 }
         .preferredColorScheme(.dark)
         .statusBarHidden(!isHUDVisible)
         .persistentSystemOverlays(isHUDVisible ? .automatic : .hidden)
@@ -649,13 +661,14 @@ struct LunePlayerView: View {
         .animation(.easeOut(duration: 0.2), value: isHUDVisible)
     }
 
-    private func upNextCard(_ next: MediaItemSummaryDTO, phase: UpNextPhase) -> some View {
-        PlayerUpNextCard(
+    private func upNextOverlay(_ next: MediaItemSummaryDTO, phase: UpNextPhase) -> some View {
+        PlayerUpNextOverlay(
             next: next,
             phase: phase,
             countdown: $upNextCountdown,
             isDismissed: { upNextDismissed },
             displayedSeconds: upNextDisplayedCountdown.seconds,
+            countdownTotal: upNextDisplayedCountdown.total,
             onPlayNext: { Task { await playNextEpisode(next) } },
             onDismiss: { dismissUpNext(phase) }
         )

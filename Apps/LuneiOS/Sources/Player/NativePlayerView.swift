@@ -8,7 +8,8 @@ import LuneUI
 /// `PlaybackController`, like the Apple TV fallback. AVKit draws the transport controls, its ✕ (which
 /// closes the player), Picture in Picture, AirPlay and Now Playing. Lune adds the rest on top: synced
 /// WebVTT subtitles, Audio / Subtitles / Subtitle Style / Quality menus built from the server's plan,
-/// the Info sheet, the skip pill with auto-skip, and Up Next.
+/// the Info sheet, the skip pill with auto-skip, and Up Next (the picture shrinks into a corner card
+/// over the next episode, as on Apple TV).
 ///
 /// iOS has no `transportBarCustomMenuItems` or `contextualActions`, so the Lune controls are SwiftUI
 /// over the player. They follow AVKit's controls: a tap shows or hides both, and they stay up while
@@ -37,6 +38,8 @@ struct NativePlayerView: View {
     @State private var showInfoSheet = false
     /// An Audio & Subtitles or Quality menu is open: the controls stay up under it.
     @State private var isMenuOpen = false
+    /// Where Up Next shrinks the picture, measured from the screen and its safe area.
+    @State private var upNextLayout = UpNextPictureLayout.standard
 
     init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -76,6 +79,14 @@ struct NativePlayerView: View {
         return nil
     }
 
+    private func videoSize(for controller: PlaybackController) -> CGSize? {
+        if let size = controller.presentationSize { return size }
+        if let width = itemDetail?.videoWidth, let height = itemDetail?.videoHeight, width > 0, height > 0 {
+            return CGSize(width: CGFloat(width), height: CGFloat(height))
+        }
+        return nil
+    }
+
     private func resolvedChapters(for controller: PlaybackController) -> [ChapterInfo] {
         if let chapters = controller.plan?.chapters, !chapters.isEmpty { return chapters }
         return itemDetail?.chapters ?? []
@@ -88,6 +99,10 @@ struct NativePlayerView: View {
             if let controller {
                 let phase = upNextPhase(for: controller)
 
+                if phase != nil, let nextEpisode = controller.nextEpisode {
+                    UpNextBackdrop(nextEpisode: nextEpisode)
+                }
+
                 NativePlayerSurface(
                     controller: controller,
                     itemDetail: itemDetail,
@@ -95,6 +110,7 @@ struct NativePlayerView: View {
                     isUpNextShowing: phase != nil,
                     onTap: toggleChrome
                 )
+                .upNextPicture(isActive: phase != nil, videoSize: videoSize(for: controller), layout: upNextLayout)
                 .ignoresSafeArea()
                 .onChange(of: autoSkipPolicy(for: controller), initial: true) { _, policy in
                     controller.autoSkipPolicy = policy
@@ -117,12 +133,15 @@ struct NativePlayerView: View {
                 }
 
                 if let phase, let nextEpisode = controller.nextEpisode {
-                    PlayerUpNextCard(
+                    PlayerUpNextOverlay(
                         next: nextEpisode,
                         phase: phase,
                         countdown: $upNextCountdown,
                         isDismissed: { upNextDismissed },
                         displayedSeconds: upNextDisplayedSeconds(for: controller),
+                        countdownTotal: upNextDisplayedSeconds(for: controller) == nil
+                            ? phase.countdownSeconds
+                            : SkipSegmentTracker.countdownSeconds,
                         onPlayNext: { Task { await playNextEpisode(nextEpisode, with: controller) } },
                         onDismiss: { dismissUpNext(phase, with: controller) }
                     )
@@ -136,6 +155,9 @@ struct NativePlayerView: View {
                     .tint(.white)
             }
         }
+        .onGeometryChange(for: UpNextPictureLayout.self) { proxy in
+            UpNextPictureLayout.touch(safeAreaSize: proxy.size, safeArea: proxy.safeAreaInsets)
+        } action: { upNextLayout = $0 }
         .preferredColorScheme(.dark)
         .statusBarHidden(!isChromeVisible)
         .persistentSystemOverlays(isChromeVisible ? .automatic : .hidden)
@@ -498,7 +520,7 @@ private struct NativePlayerSurface: UIViewControllerRepresentable {
     let controller: PlaybackController
     let itemDetail: MediaItemDetailDTO?
     let subtitleStyle: SubtitleStyle
-    /// Up Next covers the bottom corner: no transport controls or subtitles under it.
+    /// Up Next has shrunk the picture into its corner card: no transport controls or subtitles.
     let isUpNextShowing: Bool
     let onTap: () -> Void
 

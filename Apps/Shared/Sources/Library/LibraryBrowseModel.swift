@@ -44,7 +44,7 @@ enum LibraryBrowseEntry: Identifiable, Sendable, Hashable {
     }
 }
 
-/// Library grid loading with infinite scroll, ported from the tvOS `LibraryBrowseView`:
+/// Library grid loading with infinite scroll, used by the tvOS and iOS `LibraryBrowseView`s:
 /// - favorites, series and the first items page are fetched concurrently;
 /// - `loadMore()` keeps paging until a page adds a visible card (pages of filtered-out episodes
 ///   would otherwise stall the grid, since no new card's `onAppear` fires);
@@ -70,11 +70,18 @@ final class LibraryBrowseModel {
     let pageSize = 60
     /// Server maximum for `GET /api/v1/items?limit=`.
     private let maxPageSize = 200
-    /// Start fetching the next page once a card this close to the end appears.
-    let prefetchThreshold = 18
+    /// Start fetching the next page once a card this close to the end appears (a couple of rows:
+    /// 12 on the 6-column tvOS grid, 18 on the adaptive touch grid).
+    let prefetchThreshold: Int
 
-    init(library: LibraryDTO) {
+    init(library: LibraryDTO, prefetchThreshold: Int) {
         self.library = library
+        self.prefetchThreshold = prefetchThreshold
+    }
+
+    /// Cards whose `onAppear` should fetch the next page.
+    var prefetchIDs: Set<String> {
+        Set(entries.suffix(prefetchThreshold).map(\.id))
     }
 
     private var kind: String { library.kind.lowercased() }

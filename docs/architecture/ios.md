@@ -10,7 +10,7 @@ The `LuneiOS` target (`dev.luneserver.lune.ios`, iOS / iPadOS 26+, iPhone and iP
 |---|---|---|
 | Networking, DTOs, auth, playback negotiation, skip segments, Up Next timing | `Packages/LuneKit` | Unchanged per platform. `AppleTVCapabilities` already picks the `.longFormVideo` audio policy on iOS. |
 | Design tokens & components | `Packages/LuneUI` | `LuneFont`, `LuneMetaLine`, `LunePosterBadge`, `LuneRatingBadges` and `LuneAppearance` carry **per-platform constants** (`#if os(tvOS)`): tvOS keeps its exact 10-foot values; iOS uses Dynamic Type styles and smaller badge geometry. Never derive iOS sizes from tvOS ones by ratio. |
-| App code used by both apps | `Apps/Shared/Sources` | `AppRouter` (+ typed `AppDestination`, `luneNavigate`), `LuneShellFormat`, `ArtworkLoader+Provider`, `DetailFormatting`, `LibraryFilterState`, `AetherEngineHolder`, `AetherTrackLabels` / `AetherSubtitleStart`, `AetherSubtitleOverlayView`, `SubtitleOverlayView` (WebVTT, sized per platform), `SubtitleAppearance`, `TrickplayPreviewStore`, `PlayerExternalMetadata`, `MediaStreamLabels`, `ProfileRules`, `RequestsBrowseModel` + `RequestsFormat`. |
+| App code used by both apps | `Apps/Shared/Sources` | `AppRouter` (+ typed `AppDestination`, `luneNavigate`), `LuneShellFormat`, `ArtworkLoader+Provider`, `DetailFormatting`, `LibraryFilterState`, `AetherEngineHolder`, `AetherTrackLabels` / `AetherSubtitleStart`, `AetherSubtitleOverlayView`, `SubtitleOverlayView` (WebVTT, sized per platform), `SubtitleAppearance`, `TrickplayPreviewStore`, `PlayerExternalMetadata`, `MediaStreamLabels`, `ProfileRules`, `RequestsBrowseModel` + `RequestsFormat`, `LibraryBrowseModel`, `UpNextPicture` (backdrop + shrinking picture). |
 | Shared assets | `Apps/Shared/Resources/SharedAssets.xcassets` | Profile icons, TMDB logo (universal idiom). |
 | iOS-only UI | `Apps/LuneiOS/Sources` | Shell, screens and the touch player below. |
 
@@ -37,11 +37,13 @@ Artwork bands (Home hero, item / series / collection headers) use `.luneCinemaBa
 
 ## 4. Library Paging
 
-`LibraryBrowseModel` carries the tvOS infinite-scroll fixes: `prefetchThreshold` cards from the end trigger the next page; `loadGeneration` drops pages from a superseded filter; `loadMore` keeps paging until a page adds a visible card (pages of filtered episodes otherwise stall); a refresh with an unchanged filter key is *soft* and refetches the loaded depth (up to 200) so the grid doesn't jump back after playback. Sort and filters live in a toolbar menu with removable chips; anime libraries get an All / Series / Films segmented control.
+`LibraryBrowseModel` (shared with the tvOS grid, which uses a 12-card threshold; iOS uses 18) holds the infinite-scroll rules: `prefetchThreshold` cards from the end trigger the next page; `loadGeneration` drops pages from a superseded filter; `loadMore` keeps paging until a page adds a visible card (pages of filtered episodes otherwise stall); a refresh with an unchanged filter key is *soft* and refetches the loaded depth (up to 200) so the grid doesn't jump back after playback. Sort and filters live in a toolbar menu with removable chips; anime libraries get an All / Series / Films segmented control.
 
 ## 5. Player
 
 Settings ▸ Player Engine picks the engine, as on tvOS (`PlayerEnginePreference`, read when playback starts): `LunePlayerView` (AetherEngine, the default) or `NativePlayerView` (Apple Native Player).
+
+**Up Next** works as on Apple TV in both players: the shared `UpNextBackdrop` under the picture, `.upNextPicture(isActive:videoSize:layout:)` on the player surface (before `.ignoresSafeArea()`) and `PlayerUpNextOverlay` on top (details bottom-left, **Play Next in N** with its fill sweep, **Watch Credits** / **Cancel**; it runs the countdown). The card size comes from `UpNextPictureLayout.touch(safeAreaSize:safeArea:)`, measured on the player's root view, so it sits inside the safe area (clear of the Dynamic Island) at about a third of the screen width. The overview is dropped at compact height (iPhone landscape).
 
 ### AetherEngine (`LunePlayerView`)
 
@@ -63,7 +65,7 @@ Touch-specific:
 `AVPlayerViewController` driven by LuneKit's `PlaybackController`, with the same lifecycle as the tvOS AVKit wrapper (start positions, explicit subtitles Off, auto-skip policy, credits that end the media, Up Next, admin stop, quality reload). iOS has no `transportBarCustomMenuItems`, `contextualActions` or `customInfoViewControllers`, so:
 - Info, Audio & Subtitles (with Subtitle Style) and Quality are SwiftUI glass buttons centred in AVKit's top row, clear of its ✕ / PiP (leading) and volume (trailing). A tap recogniser on the player view toggles them with AVKit's controls.
 - AVKit's ✕ closes the player: `onDisappear` stops the controller and clears `router.activePlayback`.
-- WebVTT cues render in `contentOverlayView`; the skip pill and Up Next card are SwiftUI overlays (AVKit controls are hidden while Up Next shows).
+- WebVTT cues render in `contentOverlayView`; the skip pill and Up Next details are SwiftUI overlays (AVKit controls are hidden while Up Next shows).
 - AVKit seeks the `AVPlayer` directly, so `AVPlayerItem.timeJumpedNotification` calls `handleUserScrub` (tvOS uses the `timeToSeekAfterUserNavigatedFrom` delegate, which iOS lacks).
 - PiP, AirPlay and Now Playing come from AVKit (`externalMetadata` via the shared `PlayerExternalMetadata`).
 
@@ -73,6 +75,3 @@ The same synced preferences as tvOS (languages, anime Sub/Dub, autoplay, Combine
 
 Media Requests (Discover with filters, TMDB search, My / All Requests, request and cancel) shares `RequestsBrowseModel` with tvOS. Household profiles: the switcher can add profiles (`CreateProfileView`, limits and ratings from `ProfileRules`) and customise the avatar.
 
-## 7. Not Yet on iOS
-
-The Up Next shrinking-picture layout (iOS shows a corner card instead). The tvOS library grid still has its own copy of the paging logic; moving it onto `LibraryBrowseModel` is a follow-up.
