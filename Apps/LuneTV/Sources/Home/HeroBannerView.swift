@@ -48,6 +48,8 @@ struct HeroBannerView: View {
                 .padding(.bottom, 52)
         }
         .frame(height: 680)
+        // Artwork stays dark in Light mode too (lune-web's dark hero band).
+        .luneCinemaBand()
         .focusSection()
     }
 
@@ -76,12 +78,7 @@ struct HeroBannerView: View {
                     LuneGlassPill(contentRating)
                 }
 
-                if !content.subtitleParts.isEmpty {
-                    Text(content.subtitleParts.joined(separator: " · "))
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(LuneColor.inkSecondary)
-                        .luneTabular()
-                }
+                LuneMetaLine(content.subtitleParts)
 
                 ForEach(content.technicalPills, id: \.self) { pill in
                     LuneGlassPill(pill)

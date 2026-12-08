@@ -63,6 +63,15 @@ private struct OverviewTextView: UIViewRepresentable {
     @Binding var isFocused: Bool
     @Binding var isScrollable: Bool
 
+    /// The SwiftUI colour scheme, which a forced-dark sheet (`luneCinemaBand`) sets without
+    /// changing the window's: the text view follows it, not the window, or adaptive ink stays
+    /// dark grey on the dark sheet in Light mode.
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var userInterfaceStyle: UIUserInterfaceStyle {
+        colorScheme == .dark ? .dark : .light
+    }
+
     func makeUIView(context: Context) -> FocusableTextView {
         let view = FocusableTextView()
         view.backgroundColor = .clear
@@ -87,6 +96,7 @@ private struct OverviewTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: FocusableTextView, context: Context) {
+        view.overrideUserInterfaceStyle = userInterfaceStyle
         let attributed = attributedText
         if view.attributedText != attributed {
             view.attributedText = attributed
@@ -122,7 +132,7 @@ private struct OverviewTextView: UIViewRepresentable {
             string: text,
             attributes: [
                 .font: UIFont.systemFont(ofSize: fontSize, weight: .regular),
-                .foregroundColor: color,
+                .foregroundColor: color.resolvedColor(with: UITraitCollection(userInterfaceStyle: userInterfaceStyle)),
                 .paragraphStyle: paragraph
             ]
         )

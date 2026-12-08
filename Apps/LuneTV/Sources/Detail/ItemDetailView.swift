@@ -214,6 +214,8 @@ public struct ItemDetailView: View {
             .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
         }
         .clipped()
+        // Artwork stays dark in Light mode too (lune-web's dark header band).
+        .luneCinemaBand()
         .focusSection()
     }
 
@@ -260,19 +262,10 @@ public struct ItemDetailView: View {
                 LuneGlassPill(edition)
             }
 
-            if let year = item.year {
-                Text(String(year))
-                    .font(LuneFont.cardSubtitle)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
-
-            if let duration = DetailFormatting.durationLabel(ms: item.durationMS) {
-                Text(duration)
-                    .font(LuneFont.cardSubtitle)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
+            LuneMetaLine([
+                item.year.flatMap { $0 > 0 ? String($0) : nil },
+                DetailFormatting.durationLabel(ms: item.durationMS),
+            ])
 
             if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
                 LuneGlassPill(res)
