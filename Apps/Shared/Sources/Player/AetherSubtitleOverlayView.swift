@@ -37,6 +37,7 @@ struct AetherSubtitleOverlayView: View {
         GeometryReader { proxy in
             let videoRect = computeVideoRect(in: proxy.size)
             let active = activeItems
+            let scale = Self.metricsScale(for: proxy.size)
 
             ZStack {
                 ForEach(active) { item in
@@ -45,9 +46,10 @@ struct AetherSubtitleOverlayView: View {
                         bitmapCueView(subImage, videoRect: videoRect)
                     case .text(let block):
                         positionedTextCue(
-                            attributed: attributedText(block.runs),
+                            attributed: attributedText(block.runs, scale: scale),
                             placement: block.placement,
-                            videoRect: videoRect
+                            videoRect: videoRect,
+                            scale: scale
                         )
                     }
                 }
@@ -97,7 +99,8 @@ struct AetherSubtitleOverlayView: View {
     private func positionedTextCue(
         attributed: AttributedString,
         placement: SubtitleTextPlacement?,
-        videoRect: CGRect
+        videoRect: CGRect,
+        scale: CGFloat
     ) -> some View {
         let alignmentNum = placement?.alignment ?? 2 // ASS default: bottom-center
         let textAlignment = horizontalTextAlignment(for: alignmentNum)
@@ -108,13 +111,13 @@ struct AetherSubtitleOverlayView: View {
         // Cap the width without `.frame(maxWidth:)`: that frame grows to whatever width it is
         // offered, so every box measured ~1440 pt wide and `\an1`/`\an3` signs were drawn ~720 pt
         // away from their anchor (a right-aligned title card landed mid-screen).
-        let label = SubtitleWidthCap(maxWidth: min(videoRect.width - 140, 1440)) {
+        let label = SubtitleWidthCap(maxWidth: min(videoRect.width - 140 * scale, 1440 * scale)) {
             Text(attributed)
                 .multilineTextAlignment(textAlignment)
-                .lineSpacing(6)
+                .lineSpacing(6 * scale)
                 .subtitleGlyphEffects(style, shadowOpacity: 0.95)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 22 * scale)
+                .padding(.vertical, 8 * scale)
                 .subtitleBox(style, opacity: 0.62)
         }
 
@@ -133,8 +136,8 @@ struct AetherSubtitleOverlayView: View {
             }
         } else {
             let boxAlignment = swiftUIAlignment(for: alignmentNum)
-            let insetX: CGFloat = 70
-            let insetY: CGFloat = 44
+            let insetX: CGFloat = 70 * scale
+            let insetY: CGFloat = 44 * scale
             Color.clear
                 .frame(width: videoRect.width, height: videoRect.height)
                 .overlay(alignment: boxAlignment) {
@@ -153,16 +156,30 @@ struct AetherSubtitleOverlayView: View {
         return sign
     }
 
-    private func attributedText(_ runs: [SubtitleTextRun]) -> AttributedString {
+    /// Point sizes and insets are authored for the 1920 × 1080 pt tvOS canvas (scale 1). On
+    /// iPhone and iPad they scale with the stage height, with a floor so captions stay readable
+    /// on a phone (and in portrait, where the picture is a letterboxed band).
+    static func metricsScale(for stageSize: CGSize) -> CGFloat {
+        #if os(tvOS)
+        return 1
+        #else
+        guard stageSize.height > 0 else { return 1 }
+        let shortSide = min(stageSize.width, stageSize.height)
+        return min(1, max(0.42, shortSide / 1080 * 1.12))
+        #endif
+    }
+
+    private func attributedText(_ runs: [SubtitleTextRun], scale: CGFloat) -> AttributedString {
         var result = AttributedString()
         for run in runs {
             var segment = AttributedString(run.text)
             let pointSize: CGFloat
             if let fs = run.fontSize, fs > 0 {
-                // ASS play-res font sizes typically range ~20–72; map smoothly onto tvOS 10-foot scale.
-                pointSize = min(max(CGFloat(fs) * 1.15, 26), 60) * style.fontScale
+                // ASS play-res font sizes typically range ~20–72; map smoothly onto the 10-foot scale
+                // (then `scale` brings it down to the phone / tablet stage).
+                pointSize = min(max(CGFloat(fs) * 1.15, 26), 60) * style.fontScale * scale
             } else {
-                pointSize = 40 * style.fontScale
+                pointSize = 40 * style.fontScale * scale
             }
             var font = Font.system(size: pointSize, weight: run.isBold ? .bold : .medium)
             if run.isItalic {

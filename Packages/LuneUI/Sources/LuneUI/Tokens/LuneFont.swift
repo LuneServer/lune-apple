@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// 10-foot living-room SF Pro typography scale for Lune on Apple TV.
+/// SF Pro typography scale for Lune: the 10-foot living-room scale on Apple TV, Dynamic Type
+/// text styles on iPhone and iPad.
 ///
 /// Apply `.luneTabular()` to all durations, years, episode codes, counts,
 /// resolution/bitrate badges, and player timecodes.
 public enum LuneFont {
+    #if os(tvOS)
     /// 64pt SemiBold — Full-bleed Home Hero & Detail title (recommended tracking: `-1.5`).
     public static let heroTitle = Font.system(size: 64, weight: .semibold)
 
@@ -25,14 +27,47 @@ public enum LuneFont {
 
     /// 76pt Bold — RFC 8628 device pairing code (`ABCD-1234`; tracking: `+12`).
     public static let pairingCode = Font.system(size: 76, weight: .bold)
+    #else
+    // iPhone / iPad: the same hierarchy on Dynamic Type text styles, so every screen scales with
+    // the user's text size.
 
-    /// Recommended letter-spacing constants matching the 10-foot scale.
+    /// Title 1 SemiBold — Home hero & detail title.
+    public static let heroTitle = Font.title.weight(.bold)
+
+    /// Title 3 SemiBold — Shelf headers ("Continue Watching", "Recently Added").
+    public static let sectionTitle = Font.title3.weight(.semibold)
+
+    /// Subheadline Medium — Poster and backdrop card primary label.
+    public static let cardTitle = Font.subheadline.weight(.medium)
+
+    /// Caption 1 — Card metadata (`S01E04 · 48m`).
+    public static let cardSubtitle = Font.caption
+
+    /// Body — Detail overview and synopsis copy.
+    public static let body = Font.body
+
+    /// Caption 1 SemiBold — Eyebrows and technical pills.
+    public static let pill = Font.caption.weight(.semibold)
+
+    /// 34pt Bold — device pairing code entry / display.
+    public static let pairingCode = Font.system(size: 34, weight: .bold, design: .monospaced)
+    #endif
+
+    /// Recommended letter-spacing constants matching the type scale.
     public enum Tracking {
+        #if os(tvOS)
         public static let heroTitle: CGFloat = -1.5
         public static let sectionTitle: CGFloat = -0.5
         public static let cardTitle: CGFloat = -0.2
         public static let pill: CGFloat = 0.4
         public static let pairingCode: CGFloat = 12
+        #else
+        public static let heroTitle: CGFloat = -0.6
+        public static let sectionTitle: CGFloat = -0.3
+        public static let cardTitle: CGFloat = -0.1
+        public static let pill: CGFloat = 0.3
+        public static let pairingCode: CGFloat = 6
+        #endif
     }
 }
 

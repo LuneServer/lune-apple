@@ -1,0 +1,772 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Media Requests & TMDB Discover, like the Apple TV Requests tab: Trending / Movies / TV Shows /
+/// Anime with sort, genre, year, score and language filters, My Requests (and All Requests for
+/// admins), and a TMDB search. Loading and paging live in the shared `RequestsBrowseModel`.
+/// Shown only when `requests_enabled` is on and the user may request.
+struct RequestsView: View {
+    @Environment(AuthSession.self) private var session
+    @Environment(\.luneNavigate) private var navigate
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @State private var model = RequestsBrowseModel()
+    @State private var showSearchSheet = false
+    @State private var selectedDiscoverItem: AnnotatedDiscoverItem?
+    @State private var pendingLibraryDestination: AppDestination?
+    @State private var selectedRequest: MediaRequestDTO?
+
+    private var layout: LuneLayout { LuneLayout(sizeClass) }
+
+    private var isAdmin: Bool {
+        session.currentUser?.role == "admin"
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18, pinnedViews: []) {
+                sectionTabs
+                if model.activeTab.isDiscover {
+                    DiscoverFilterBar(model: model, ratingSource: session.primaryRatingSource)
+                }
+
+                if let errorMessage = model.errorMessage, model.discoverItems.isEmpty && model.requestsList.isEmpty {
+                    MessageStateView(
+                        title: "Couldn't Load Requests",
+                        message: errorMessage,
+                        systemImage: "exclamationmark.triangle",
+                        actionTitle: "Try Again",
+                        action: { Task { await model.loadCurrentTab(client: session.client) } }
+                    )
+                    .padding(.top, 60)
+                } else if model.activeTab.isDiscover {
+                    discoverGrid
+                } else {
+                    requestsGrid
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .background(LuneColor.canvas.ignoresSafeArea())
+        .navigationTitle("Requests")
+        .refreshable {
+            await model.loadCurrentTab(client: session.client)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showSearchSheet = true
+                } label: {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+            }
+            AccountToolbarItem()
+        }
+        .task(id: model.reloadKey(ratingSource: session.primaryRatingSource)) {
+            await model.loadCurrentTab(client: session.client)
+        }
+        .onChange(of: model.hideInLibrary) { _, isHiding in
+            if isHiding && model.activeTab.isDiscover && model.visibleDiscoverItems.isEmpty && model.hasMoreDiscoverPages {
+                Task { await model.loadNextPageIfNeeded(client: session.client) }
+            }
+        }
+        .sheet(isPresented: $showSearchSheet) {
+            RequestSearchSheet { item in
+                showSearchSheet = false
+                selectedDiscoverItem = item
+            }
+        }
+        .sheet(item: $selectedDiscoverItem, onDismiss: {
+            if let destination = pendingLibraryDestination {
+                pendingLibraryDestination = nil
+                navigate(destination)
+            }
+        }) { item in
+            RequestDiscoverSheet(
+                item: item,
+                onOpenInLibrary: { destination in
+                    // Push once the sheet has gone, so the navigation lands on the tab below.
+                    pendingLibraryDestination = destination
+                    selectedDiscoverItem = nil
+                },
+                onRequestCreated: { created in
+                    model.applyCreatedRequest(created)
+                },
+                onRequestCancelled: { requestID in
+                    model.applyCancelledRequest(requestID: requestID)
+                }
+            )
+        }
+        .sheet(item: $selectedRequest) { request in
+            ExistingRequestSheet(
+                request: request,
+                canDelete: request.status == "pending" || isAdmin,
+                onDeleted: { deletedID in
+                    selectedRequest = nil
+                    model.applyCancelledRequest(requestID: deletedID)
+                }
+            )
+        }
+    }
+
+    // MARK: - Section Tabs
+
+    private var sectionTabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(model.availableTabs(isAdmin: isAdmin)) { tab in
+                        let isSelected = model.activeTab == tab
+                        Button {
+                            model.activeTab = tab
+                        } label: {
+                            Text(model.tabLabel(for: tab, isAdmin: isAdmin))
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? LuneColor.onAccent : LuneColor.ink)
+                                .padding(.horizontal, 4)
+                        }
+                        .buttonStyle(.glass)
+                        .tint(isSelected ? LuneColor.accent : nil)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, layout.horizontalInset)
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    // MARK: - Discover Grid
+
+    @ViewBuilder
+    private var discoverGrid: some View {
+        let items = model.visibleDiscoverItems
+        if (model.isLoadingDiscover || model.isLoadingMore) && items.isEmpty {
+            LoadingStateView(message: "Discovering titles…")
+                .padding(.top, 60)
+        } else if items.isEmpty {
+            let empty = model.discoverEmptyState
+            MessageStateView(title: empty.title, message: empty.message)
+                .padding(.top, 60)
+        } else {
+            let prefetchIDs = model.prefetchIDs
+            LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
+                ForEach(items) { item in
+                    Button {
+                        selectedDiscoverItem = item
+                    } label: {
+                        FlexiblePosterCard(
+                            title: item.title,
+                            subtitle: RequestsFormat.discoverSubtitle(for: item),
+                            artworkPath: item.posterURL,
+                            badges: RequestsFormat.typeBadges(for: item),
+                            trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),
+                            isWatched: item.inLibrary
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        if prefetchIDs.contains(item.id) {
+                            Task { await model.loadNextPageIfNeeded(client: session.client) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, layout.horizontalInset)
+
+            if model.hasMoreDiscoverPages {
+                ProgressView()
+                    .opacity(model.isLoadingMore ? 1 : 0)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+            }
+        }
+    }
+
+    // MARK: - My / All Requests
+
+    @ViewBuilder
+    private var requestsGrid: some View {
+        if model.isLoadingRequests && model.requestsList.isEmpty {
+            LoadingStateView(message: "Loading requests…")
+                .padding(.top, 60)
+        } else if model.requestsList.isEmpty {
+            MessageStateView(
+                title: model.requestsEmptyTitle,
+                message: "Browse Trending, Movies, TV Shows, or Anime above to request titles for your server."
+            )
+            .padding(.top, 60)
+        } else {
+            LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
+                ForEach(model.requestsList) { request in
+                    Button {
+                        selectedRequest = request
+                    } label: {
+                        FlexiblePosterCard(
+                            title: request.title,
+                            subtitle: RequestsFormat.requestSubtitle(for: request, showsRequester: model.activeTab == .allRequests),
+                            artworkPath: request.posterURL,
+                            badges: [RequestsFormat.statusBadge(for: request.status)]
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, layout.horizontalInset)
+        }
+    }
+}
+
+// MARK: - Discover Filter Bar
+
+/// Sort, Genre, Year, Score and Language menus, the Not in Library toggle and Clear: the same
+/// filters (and wording) as the Apple TV bar.
+private struct DiscoverFilterBar: View {
+    @Bindable var model: RequestsBrowseModel
+    let ratingSource: RatingSource
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Menu {
+                        Picker("Sort By", selection: $model.filters.sort) {
+                            ForEach(DiscoverSortOption.allCases, id: \.self) { option in
+                                Text(option.label).tag(option)
+                            }
+                        }
+                    } label: {
+                        pill(model.filters.sort.label, systemImage: "arrow.up.arrow.down", isActive: model.filters.sort != .popularity)
+                    }
+
+                    Menu {
+                        Picker("Genre", selection: $model.filters.genreID) {
+                            Text("All Genres").tag(Int?.none)
+                            ForEach(model.availableGenres) { genre in
+                                Text(genre.name).tag(Optional(genre.id))
+                            }
+                        }
+                    } label: {
+                        pill(model.selectedGenreName ?? "Genre", systemImage: "tag", isActive: model.filters.genreID != nil)
+                    }
+
+                    Menu {
+                        Button {
+                            model.filters.dateFilter = .any
+                        } label: {
+                            checkLabel("Any Year", isOn: model.filters.dateFilter == .any)
+                        }
+                        Button {
+                            model.filters.dateFilter = .last90Days
+                        } label: {
+                            checkLabel("Last 90 Days", isOn: model.filters.dateFilter == .last90Days)
+                        }
+                        Section("Decades") {
+                            ForEach(DiscoverFilterCatalog.decades, id: \.self) { decade in
+                                Button {
+                                    model.filters.dateFilter = .decade(decade)
+                                } label: {
+                                    checkLabel("\(decade)s", isOn: model.filters.dateFilter == .decade(decade))
+                                }
+                            }
+                        }
+                        Menu("Years") {
+                            ForEach(DiscoverFilterCatalog.years, id: \.self) { year in
+                                Button {
+                                    model.filters.dateFilter = .year(year)
+                                } label: {
+                                    checkLabel(String(year), isOn: model.filters.dateFilter == .year(year))
+                                }
+                            }
+                        }
+                    } label: {
+                        pill(model.filters.dateFilter.label, systemImage: "calendar", isActive: model.filters.dateFilter != .any)
+                    }
+
+                    Menu {
+                        Picker("Minimum Score", selection: $model.filters.minRating) {
+                            Text("Any Score").tag(Int?.none)
+                            ForEach([7, 8, 9], id: \.self) { minimum in
+                                Text(ratingSource.minimumScoreLabel(minimum)).tag(Optional(minimum))
+                            }
+                        }
+                    } label: {
+                        pill(
+                            model.filters.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
+                            systemImage: "star",
+                            isActive: model.filters.minRating != nil
+                        )
+                    }
+
+                    Menu {
+                        Picker("Language", selection: $model.filters.language) {
+                            Text("Any Language").tag(String?.none)
+                            ForEach(DiscoverFilterCatalog.languages) { language in
+                                Text(language.label).tag(Optional(language.code))
+                            }
+                        }
+                    } label: {
+                        pill(model.selectedLanguageLabel ?? "Language", systemImage: "globe", isActive: model.filters.language != nil)
+                    }
+
+                    Button {
+                        model.hideInLibrary.toggle()
+                    } label: {
+                        pill(
+                            "Not in Library",
+                            systemImage: model.hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
+                            isActive: model.hideInLibrary
+                        )
+                    }
+                    .accessibilityAddTraits(model.hideInLibrary ? .isSelected : [])
+
+                    if model.hasAnyDiscoverFilter {
+                        Button {
+                            model.clearFilters()
+                        } label: {
+                            pill("Clear", systemImage: "xmark", isActive: false)
+                        }
+                    }
+                }
+                .buttonStyle(.glass)
+                .padding(.horizontal, LuneLayout(sizeClass).horizontalInset)
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private func pill(_ title: String, systemImage: String, isActive: Bool) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.subheadline.weight(isActive ? .semibold : .medium))
+            .foregroundStyle(isActive ? LuneColor.inkStrong : LuneColor.ink)
+    }
+
+    @ViewBuilder
+    private func checkLabel(_ title: String, isOn: Bool) -> some View {
+        if isOn {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+}
+
+// MARK: - Request Sheet
+
+/// A Discover title: artwork, details and Request Title / Cancel Request / Open in Library.
+private struct RequestDiscoverSheet: View {
+    let item: AnnotatedDiscoverItem
+    let onOpenInLibrary: (AppDestination) -> Void
+    let onRequestCreated: (MediaRequestDTO) -> Void
+    let onRequestCancelled: (String) -> Void
+
+    @Environment(AuthSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var currentStatus: String?
+    @State private var currentRequestID: String?
+
+    init(
+        item: AnnotatedDiscoverItem,
+        onOpenInLibrary: @escaping (AppDestination) -> Void,
+        onRequestCreated: @escaping (MediaRequestDTO) -> Void,
+        onRequestCancelled: @escaping (String) -> Void
+    ) {
+        self.item = item
+        self.onOpenInLibrary = onOpenInLibrary
+        self.onRequestCreated = onRequestCreated
+        self.onRequestCancelled = onRequestCancelled
+        _currentStatus = State(initialValue: item.requestStatus)
+        _currentRequestID = State(initialValue: item.requestID)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    RequestSheetHeader(
+                        backdropPath: item.backdropURL ?? item.posterURL,
+                        posterPath: item.posterURL
+                    )
+
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(RequestsFormat.typeEyebrow(for: item))
+                            .font(.caption.weight(.semibold))
+                            .tracking(1.4)
+                            .foregroundStyle(LuneColor.inkSecondary)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                                .font(LuneFont.heroTitle)
+                                .foregroundStyle(LuneColor.ink)
+                                .lineLimit(3)
+                            if RequestsFormat.showsOriginalTitle(for: item), let original = item.originalTitle {
+                                Text(original)
+                                    .font(.subheadline)
+                                    .foregroundStyle(LuneColor.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        metaRow
+
+                        if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                            Text(overview)
+                                .font(.body)
+                                .foregroundStyle(LuneColor.inkSecondary)
+                        }
+
+                        if let errorMessage {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(LuneColor.danger)
+                        }
+
+                        actionButton
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 32)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+            .background(LuneColor.canvas.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        // A title page over its artwork: dark in both themes, like the item page.
+        .luneCinemaBand()
+        .presentationDetents([.large])
+    }
+
+    private var metaRow: some View {
+        FlowLayout(spacing: 10, lineSpacing: 8) {
+            if let year = item.year, year > 0 {
+                Text(String(year))
+                    .font(.subheadline)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .luneTabular()
+            }
+            let ratingBadges = LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                ratingVotes: item.ratingVotes,
+                externalRatings: item.externalRatings,
+                activeSources: session.activeRatingSources,
+                isEpisode: false
+            )
+            if !ratingBadges.isEmpty {
+                LuneRatingBadgesView(items: ratingBadges)
+            }
+            if item.inLibrary {
+                LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
+            } else if let status = currentStatus, !status.isEmpty {
+                LuneTelemetryPill(status.capitalized)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionButton: some View {
+        if item.inLibrary, let destination = RequestsFormat.libraryDestination(for: item) {
+            Button {
+                onOpenInLibrary(destination)
+            } label: {
+                Label("Open in Library", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(LunePrimaryCTAStyle())
+        } else if currentStatus == nil {
+            Button {
+                Task { await submitRequest() }
+            } label: {
+                Label(isSubmitting ? "Requesting…" : "Request Title", systemImage: "plus")
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(LunePrimaryCTAStyle())
+            .disabled(isSubmitting)
+        } else if currentStatus == "pending", let requestID = currentRequestID {
+            Button {
+                Task { await cancelRequest(id: requestID) }
+            } label: {
+                Label(isSubmitting ? "Cancelling…" : "Cancel Request", systemImage: "xmark.circle")
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.glass)
+            .disabled(isSubmitting)
+        }
+    }
+
+    private func submitRequest() async {
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            let created = try await session.client.createRequest(
+                mediaType: item.mediaType,
+                tmdbID: item.tmdbID,
+                isAnime: item.isAnime
+            )
+            currentStatus = created.status
+            currentRequestID = created.id
+            onRequestCreated(created)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func cancelRequest(id: String) async {
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            try await session.client.deleteRequest(id: id)
+            currentStatus = nil
+            currentRequestID = nil
+            onRequestCancelled(id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Existing Request Sheet
+
+/// One of My / All Requests: status, requester, note, and Remove Request.
+private struct ExistingRequestSheet: View {
+    let request: MediaRequestDTO
+    let canDelete: Bool
+    let onDeleted: (String) -> Void
+
+    @Environment(AuthSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isDeleting = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    RequestSheetHeader(backdropPath: request.posterURL, posterPath: request.posterURL)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        LuneTelemetryPill(request.status.uppercased())
+
+                        Text(request.title)
+                            .font(LuneFont.heroTitle)
+                            .foregroundStyle(LuneColor.ink)
+                            .lineLimit(3)
+
+                        HStack(spacing: 10) {
+                            if let year = request.year, year > 0 {
+                                Text(String(year)).luneTabular()
+                            }
+                            Text("Requested by \(request.displayName)")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+
+                        if let note = request.statusNote, !note.isEmpty {
+                            Text(note)
+                                .font(.subheadline)
+                                .foregroundStyle(LuneColor.warning)
+                        }
+
+                        if let overview = request.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                            Text(overview)
+                                .font(.body)
+                                .foregroundStyle(LuneColor.inkSecondary)
+                        }
+
+                        if let errorMessage {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(LuneColor.danger)
+                        }
+
+                        if canDelete {
+                            Button(role: .destructive) {
+                                Task { await deleteRequest() }
+                            } label: {
+                                Label(isDeleting ? "Removing…" : "Remove Request", systemImage: "trash")
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(isDeleting)
+                            .padding(.top, 6)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 32)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+            .background(LuneColor.canvas.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .luneCinemaBand()
+        .presentationDetents([.large])
+    }
+
+    private func deleteRequest() async {
+        isDeleting = true
+        errorMessage = nil
+        defer { isDeleting = false }
+        do {
+            try await session.client.deleteRequest(id: request.id)
+            onDeleted(request.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+/// Faded backdrop with the poster over its lower edge, at the top of both request sheets.
+private struct RequestSheetHeader: View {
+    let backdropPath: String?
+    let posterPath: String?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .frame(height: 220)
+                .overlay {
+                    LuneArtworkImage(path: backdropPath, contentMode: .fill, fallbackMarkSize: 48)
+                        .opacity(0.45)
+                }
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, LuneColor.canvas], startPoint: .center, endPoint: .bottom)
+                }
+
+            LuneArtworkImage(path: posterPath, fallbackMarkSize: 32)
+                .frame(width: 104, height: 156)
+                .clipShape(RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous))
+                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+                .padding(.leading, 20)
+                .offset(y: 56)
+        }
+        .padding(.bottom, 72)
+    }
+}
+
+// MARK: - TMDB Request Search
+
+/// Searches TMDB for a title to request (`/api/v1/requests/discover?query=`).
+private struct RequestSearchSheet: View {
+    let onSelect: (AnnotatedDiscoverItem) -> Void
+
+    @Environment(AuthSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @State private var query = ""
+    @State private var results: [AnnotatedDiscoverItem] = []
+    @State private var isSearching = false
+    @State private var hasSearched = false
+    @State private var errorMessage: String?
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if trimmedQuery.isEmpty {
+                    MessageStateView(
+                        title: "Search for a Movie, Show, or Anime",
+                        message: "Type or dictate a title above to request it for your Lune server."
+                    )
+                    .padding(.top, 60)
+                } else if isSearching && results.isEmpty {
+                    ProgressView().padding(.top, 60)
+                } else if let errorMessage, results.isEmpty {
+                    MessageStateView(title: "Search Failed", message: errorMessage)
+                        .padding(.top, 60)
+                } else if hasSearched && results.isEmpty {
+                    MessageStateView(title: "No Matches Found", message: "Try another title or spelling.")
+                        .padding(.top, 60)
+                } else {
+                    let layout = LuneLayout(sizeClass)
+                    LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
+                        ForEach(results) { item in
+                            Button {
+                                onSelect(item)
+                            } label: {
+                                FlexiblePosterCard(
+                                    title: item.title,
+                                    subtitle: RequestsFormat.discoverSubtitle(for: item),
+                                    artworkPath: item.posterURL,
+                                    badges: RequestsFormat.typeBadges(for: item),
+                                    trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),
+                                    isWatched: item.inLibrary
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, layout.horizontalInset)
+                    .padding(.vertical, 12)
+                }
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .background(LuneColor.canvas.ignoresSafeArea())
+            .navigationTitle("Request a Title")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Request a Title"
+            )
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .task(id: trimmedQuery) {
+                await search(trimmedQuery)
+            }
+        }
+    }
+
+    private func search(_ term: String) async {
+        guard !term.isEmpty else {
+            results = []
+            hasSearched = false
+            errorMessage = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        isSearching = true
+        errorMessage = nil
+        defer { isSearching = false }
+        do {
+            let response = try await session.client.discoverRequests(
+                query: DiscoverQuery(tab: "trending", query: term, page: 1)
+            )
+            guard !Task.isCancelled else { return }
+            results = response.results
+            hasSearched = true
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            results = []
+            hasSearched = true
+            errorMessage = error.localizedDescription
+        }
+    }
+}

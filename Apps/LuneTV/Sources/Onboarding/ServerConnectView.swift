@@ -57,7 +57,7 @@ struct ServerConnectView: View {
                 LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Connect to Your Lune Server")
+                            Text("Connect to Lune")
                                 .font(.system(size: 36, weight: .semibold))
                                 .foregroundStyle(LuneColor.ink)
 

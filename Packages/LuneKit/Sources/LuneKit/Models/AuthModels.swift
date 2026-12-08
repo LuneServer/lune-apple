@@ -906,6 +906,29 @@ public struct DeviceTokenRequest: Codable, Sendable, Hashable {
     }
 }
 
+/// `POST /api/v1/auth/device/approve` body: a signed-in device approves another device's
+/// RFC 8628 user code (e.g. the iPhone approving the code an Apple TV shows). The server
+/// normalizes case, spaces and the dash, so `abcd1234` and `ABCD-1234` both work.
+public struct DeviceApproveRequest: Codable, Sendable, Hashable {
+    public let userCode: String
+
+    public init(userCode: String) {
+        self.userCode = userCode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case userCode = "user_code"
+    }
+}
+
+public struct DeviceApproveResponse: Codable, Sendable, Hashable {
+    public let approved: Bool
+
+    public init(approved: Bool) {
+        self.approved = approved
+    }
+}
+
 public struct UpdateSelfProfileRequest: Codable, Sendable, Hashable {
     public var displayName: String?
     public var avatarIcon: String?

@@ -4,26 +4,6 @@ import UIKit
 import LuneKit
 import LuneUI
 
-/// Holds a single app-lifetime `AetherEngine` instance per AetherEngine's host contract
-/// so display-criteria switches and audio session ownership stay seamless across episodes.
-@MainActor
-final class AetherEngineHolder {
-    static let shared = AetherEngineHolder()
-
-    private var cachedEngine: AetherEngine?
-
-    func engine() throws -> AetherEngine {
-        if let cachedEngine {
-            return cachedEngine
-        }
-        let created = try AetherEngine()
-        created.nativeAudioSessionActivationEnabled = true
-        created.deactivatesAudioSessionOnStop = true
-        cachedEngine = created
-        return created
-    }
-}
-
 /// Full-viewport Apple TV playback experience powered by `AetherEngine`:
 /// true MKV Direct Play, hardware VideoToolbox / dav1d decode, HDR10 / Dolby Vision
 /// display switching, E-AC-3 Atmos passthrough, styled ASS (`libass`) & PGS subtitles,
@@ -250,7 +230,7 @@ struct AetherPlayerView: View {
             pills.append(resolution)
         }
         if videoFormat != .sdr {
-            pills.append(formatBadgeLabel(videoFormat))
+            pills.append(AetherTrackLabels.videoFormatLabel(videoFormat))
         }
         if let track = audioTracks.first(where: { $0.id == activeAudioTrackIndex }) {
             if track.isAtmos {
@@ -916,64 +896,11 @@ struct AetherPlayerView: View {
 
     // MARK: - Menu Builders (UIKit-backed to avoid tvOS 26 SwiftUI Menu blink)
 
-    /// Container track names that only repeat the codec ("PGS", "SRT", "AC3"…) and say nothing
-    /// a viewer can choose by; these are replaced by the language name.
-    private static let codecOnlyTrackNames: Set<String> = [
-        "pgs", "pgssub", "hdmv_pgs_subtitle", "sup", "srt", "subrip", "ass", "ssa",
-        "vobsub", "dvd_subtitle", "dvdsub", "dvb_subtitle", "dvbsub", "webvtt", "vtt",
-        "mov_text", "tx3g", "text", "subtitle", "subtitles",
-        "aac", "ac3", "eac3", "e-ac-3", "dts", "dts-hd", "truehd", "flac", "opus", "mp3", "pcm",
-    ]
-
-    private func descriptiveTrackName(_ track: TrackInfo, languageName: String?) -> String? {
-        let name = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = name.lowercased()
-        guard !name.isEmpty,
-              lower != track.codec.lowercased(),
-              !Self.codecOnlyTrackNames.contains(lower),
-              lower != languageName?.lowercased()
-        else { return nil }
-        return name
-    }
-
-    private func subtitleFormatLabel(_ codec: String) -> String? {
-        switch codec.lowercased() {
-        case "hdmv_pgs_subtitle", "pgssub": return "PGS"
-        case "subrip", "srt": return "SRT"
-        case "ass", "ssa": return "ASS"
-        case "dvd_subtitle": return "VobSub"
-        case "dvb_subtitle": return "DVB"
-        case "webvtt": return "WebVTT"
-        case "mov_text": return "TX3G"
-        case "": return nil
-        default: return codec.uppercased()
-        }
-    }
-
-    private func languageName(for track: TrackInfo) -> String? {
-        guard let lang = track.language, !lang.isEmpty else { return nil }
-        return DetailFormatting.languageDisplayName(lang)
-    }
-
     private func audioMenuItems(engine: AetherEngine) -> [AetherMenuItem] {
         audioTracks.map { track in
-            let language = languageName(for: track)
-            var parts: [String] = []
-            if let language { parts.append(language) }
-            if let name = descriptiveTrackName(track, languageName: language) {
-                parts.append(name)
-            }
-            if track.isCommentary { parts.append("Commentary") }
-            if track.isVisualImpaired { parts.append("AD") }
-            if track.isAtmos {
-                parts.append("Atmos")
-            } else if track.channels > 0, let ch = DetailFormatting.audioChannelsLabel(track.channels) {
-                parts.append(ch)
-            }
-            let title = parts.isEmpty ? "Track \(track.id)" : parts.joined(separator: " · ")
-            return AetherMenuItem(
+            AetherMenuItem(
                 id: "audio-\(track.id)",
-                title: title,
+                title: AetherTrackLabels.audioTitle(track),
                 isSelected: activeAudioTrackIndex == track.id
             ) {
                 engine.selectAudioTrack(index: track.id)
@@ -994,34 +921,10 @@ struct AetherPlayerView: View {
             }
         ]
         for track in subtitleTracks {
-            let language = languageName(for: track)
-            // Prefer Lune's own label for this stream when it is descriptive.
-            let serverLabel = plan?.subtitles
-                .first(where: { $0.streamIndex == track.id })?
-                .label.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = descriptiveTrackName(track, languageName: language)
-                ?? serverLabel.flatMap { label in
-                    let lower = label.lowercased()
-                    return label.isEmpty || Self.codecOnlyTrackNames.contains(lower)
-                        || lower == language?.lowercased() ? nil : label
-                }
-
-            var parts: [String] = []
-            parts.append(language ?? name ?? "Subtitle \(track.id)")
-            if language != nil, let name { parts.append(name) }
-            if track.isForced && !(name?.localizedCaseInsensitiveContains("forced") ?? false) {
-                parts.append("Forced")
-            }
-            if track.isHearingImpaired && !(name?.localizedCaseInsensitiveContains("sdh") ?? false) {
-                parts.append("SDH")
-            }
-            if track.isCommentary { parts.append("Commentary") }
-            if let format = subtitleFormatLabel(track.codec) { parts.append(format) }
-
             items.append(
                 AetherMenuItem(
                     id: "sub-\(track.id)",
-                    title: parts.joined(separator: " · "),
+                    title: AetherTrackLabels.subtitleTitle(track, plan: plan),
                     isSelected: activeSubtitleTrackIndex == track.id
                 ) {
                     engine.selectSubtitleTrack(index: track.id)
@@ -1390,8 +1293,7 @@ struct AetherPlayerView: View {
             options.externalSubtitles = externalSubs
             // Start on the tracks the server picked from the user's preferences (it applies the
             // anime Sub/Dub choice to anime only), unless the viewer chose one explicitly.
-            options.initialSubtitleTrackID = Self.initialSubtitleTrackID(
-                subtitleStart,
+            options.initialSubtitleTrackID = subtitleStart.initialTrackID(
                 plan: negotiated,
                 sidecarPositions: sidecarPositions
             )
@@ -1430,52 +1332,7 @@ struct AetherPlayerView: View {
         }
     }
 
-    /// Which subtitle track a load starts on.
-    enum SubtitleStart: Equatable {
-        /// The server's `selected_subtitle_index` (none means off).
-        case serverDefault
-        case off
-        /// An entry of `PlaybackPlan.subtitles`, by its `index`.
-        case catalog(Int)
-        /// An AetherEngine `TrackInfo.id`, to keep the current track across a reload.
-        case engineTrack(Int)
-
-        /// From `PlaybackLaunchRequest.subtitleID`: "off", a catalog index, or nil for the server's pick.
-        init(requestID: String?) {
-            if requestID == PlaybackLaunchRequest.subtitlesOffID {
-                self = .off
-            } else if let index = requestID.flatMap(Int.init) {
-                self = .catalog(index)
-            } else {
-                self = .serverDefault
-            }
-        }
-    }
-
-    /// Maps a `SubtitleStart` to the engine track id to activate at load: an embedded track's
-    /// stream index (AetherEngine draws bitmap tracks itself), or `externalSubtitleTrackIDBase` +
-    /// position for a registered sidecar.
-    static func initialSubtitleTrackID(
-        _ start: SubtitleStart,
-        plan: PlaybackPlan,
-        sidecarPositions: [Int: Int]
-    ) -> Int? {
-        let catalogIndex: Int
-        switch start {
-        case .off: return nil
-        case .engineTrack(let id): return id
-        case .catalog(let index): catalogIndex = index
-        case .serverDefault:
-            guard let index = plan.selectedSubtitleIndex else { return nil }
-            catalogIndex = index
-        }
-        guard let sub = plan.subtitles.first(where: { $0.index == catalogIndex }) else { return nil }
-        if sub.source == "sidecar" {
-            guard let position = sidecarPositions[sub.index] else { return nil }
-            return AetherEngine.externalSubtitleTrackIDBase + position
-        }
-        return sub.streamIndex
-    }
+    typealias SubtitleStart = AetherSubtitleStart
 
     // MARK: - Skip Segments
 
@@ -1532,6 +1389,8 @@ struct AetherPlayerView: View {
     }
 
     private func playNextEpisode(_ next: MediaItemSummaryDTO) async {
+        let finishedItemID = activeItemID
+        let finishedPositionMS = Int64(max(0, currentTime) * 1000.0)
         upNextDismissed = false
         upNextCountdown = nil
         playbackEnded = false
@@ -1540,9 +1399,21 @@ struct AetherPlayerView: View {
         itemDetail = nil
         nextEpisode = nil
 
-        if let oldSession = plan?.sessionID {
-            let client = session.client
-            Task.detached { try? await client.stopPlaybackSession(sessionID: oldSession) }
+        // Moving on to the next episode means this one is finished: mark it watched before
+        // stopping its session, so the watched count and Next Up move on. Otherwise it keeps
+        // the last periodic sync (often ~80% from the credits) and reads as unwatched.
+        let client = session.client
+        let oldSession = plan?.sessionID
+        Task.detached {
+            _ = try? await client.updateProgress(
+                itemID: finishedItemID,
+                positionMS: finishedPositionMS,
+                completed: true,
+                sessionID: oldSession
+            )
+            if let oldSession {
+                try? await client.stopPlaybackSession(sessionID: oldSession)
+            }
         }
         engine?.stop(resetDisplayCriteria: false)
 
@@ -1625,15 +1496,6 @@ struct AetherPlayerView: View {
         }
     }
 
-    private func formatBadgeLabel(_ format: VideoFormat) -> String {
-        switch format {
-        case .sdr: return "SDR"
-        case .hdr10: return "HDR10"
-        case .hdr10Plus: return "HDR10+"
-        case .hlg: return "HLG"
-        case .dolbyVision: return "Dolby Vision"
-        }
-    }
 }
 
 // MARK: - Non-Blinking UIKit Menu Button (tvOS 26 / AetherEngine#29)

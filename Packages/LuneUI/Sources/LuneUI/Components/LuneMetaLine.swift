@@ -14,10 +14,16 @@ public struct LuneMetaLine: View {
             .filter { !$0.isEmpty }
     }
 
+    #if os(tvOS)
+    private static let font = Font.system(size: 22, weight: .medium)
+    #else
+    private static let font = Font.subheadline.weight(.medium)
+    #endif
+
     public var body: some View {
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))
-                .font(.system(size: 22, weight: .medium))
+                .font(Self.font)
                 .foregroundStyle(LuneColor.inkSecondary)
                 .luneTabular()
                 .lineLimit(1)

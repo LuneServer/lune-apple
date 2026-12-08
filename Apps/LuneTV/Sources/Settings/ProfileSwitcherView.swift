@@ -26,12 +26,8 @@ struct ProfileSwitcherView: View {
 
     /// Household owners (not managed or Kids profiles) can add up to 10 managed profiles.
     private var canAddProfile: Bool {
-        guard let user = session.currentUser, !user.isManaged, !user.isKids, !isLoading else { return false }
-        return profiles.filter(\.isManaged).count < Self.maxManagedProfiles
+        !isLoading && ProfileRules.canAddProfile(currentUser: session.currentUser, profiles: profiles)
     }
-
-    /// Mirrors `auth.MaxManagedProfilesPerHousehold` on the server.
-    private static let maxManagedProfiles = 10
 
     private var currentAvatarIcon: String? {
         session.currentUser?.avatarIcon
@@ -115,13 +111,11 @@ struct ProfileSwitcherView: View {
                     .tracking(LuneFont.Tracking.heroTitle)
                     .foregroundStyle(LuneColor.ink)
 
-                Text(
-                    profiles.count == 1 && !isLoading
-                        ? (canAddProfile
-                            ? "Add a profile for everyone who watches."
-                            : "This is the only profile in your household.")
-                        : "Select a profile in your household."
-                )
+                Text(ProfileRules.switcherSubtitle(
+                    profileCount: profiles.count,
+                    isLoading: isLoading,
+                    canAddProfile: canAddProfile
+                ))
                 .font(LuneFont.body)
                 .foregroundStyle(LuneColor.inkSecondary)
             }

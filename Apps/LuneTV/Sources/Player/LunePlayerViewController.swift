@@ -159,36 +159,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         guard coordinator.lastMetadataSignature != signature else { return }
         coordinator.lastMetadataSignature = signature
 
-        var items: [AVMetadataItem] = []
-
-        let titleItem = AVMutableMetadataItem()
-        titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = detail.title as NSString
-        titleItem.extendedLanguageTag = "und"
-        items.append(titleItem)
-
-        if detail.kind == "episode", let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
-            let code = DetailFormatting.episodeCode(
-                season: detail.seasonNumber,
-                episode: detail.episodeNumber,
-                absolute: detail.absoluteEpisodeNumber
-            )
-            let subtitleText = [code, seriesTitle].compactMap { $0 }.joined(separator: " · ")
-            let subtitleItem = AVMutableMetadataItem()
-            subtitleItem.identifier = .iTunesMetadataTrackSubTitle
-            subtitleItem.value = subtitleText as NSString
-            subtitleItem.extendedLanguageTag = "und"
-            items.append(subtitleItem)
-        }
-
-        if let overview = detail.overview, !overview.isEmpty {
-            let descItem = AVMutableMetadataItem()
-            descItem.identifier = .commonIdentifierDescription
-            descItem.value = overview as NSString
-            descItem.extendedLanguageTag = "und"
-            items.append(descItem)
-        }
-
+        let items = PlayerExternalMetadata.items(for: detail)
         playerItem.externalMetadata = items
     }
 

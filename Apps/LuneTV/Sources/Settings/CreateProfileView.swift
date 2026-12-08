@@ -24,21 +24,19 @@ struct CreateProfileView: View {
     @State private var showRatingDialog = false
     @FocusState private var isNameFocused: Bool
 
-    /// Mirrors `store.DefaultKidsMaxContentRating` on the server.
-    private static let kidsDefaultRating = "PG"
-    private static let ratings = ["G", "PG", "PG-13", "R", "NC-17"]
+    private static let kidsDefaultRating = ProfileRules.kidsDefaultRating
+    private static let ratings = ProfileRules.contentRatings
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var canCreate: Bool {
-        !trimmedName.isEmpty && trimmedName.count <= 64 && !isSaving
+        !trimmedName.isEmpty && trimmedName.count <= ProfileRules.maxNameLength && !isSaving
     }
 
     private var ratingLabel: String {
-        if let maxRating { return maxRating }
-        return isKids ? "\(Self.kidsDefaultRating) (Kids default)" : "No Limit"
+        ProfileRules.ratingLabel(maxRating: maxRating, isKids: isKids)
     }
 
     var body: some View {

@@ -6,11 +6,12 @@
     <img src="https://raw.githubusercontent.com/LuneServer/lune-brand/main/svg/lune-lockup-dark.svg" alt="Lune" width="216" />
   </picture>
 
-  <p><strong>Lune for Apple TV</strong></p>
-  <p>A native tvOS client for your Lune media server, built in SwiftUI with Liquid Glass.</p>
+  <p><strong>Lune for Apple TV, iPhone and iPad</strong></p>
+  <p>Native tvOS and iOS clients for your Lune media server, built in SwiftUI with Liquid Glass.</p>
 
   <p>
     <a href="https://developer.apple.com/tvos/"><img src="https://img.shields.io/badge/tvOS-26%2B-F5F5F7?style=flat-square&logo=apple&logoColor=F5F5F7&labelColor=09090B" alt="tvOS 26+" height="20" /></a>
+    <a href="https://developer.apple.com/ios/"><img src="https://img.shields.io/badge/iOS_%26_iPadOS-26%2B-F5F5F7?style=flat-square&logo=apple&logoColor=F5F5F7&labelColor=09090B" alt="iOS and iPadOS 26+" height="20" /></a>
     <a href="https://www.swift.org/"><img src="https://img.shields.io/badge/Swift-6_Strict_Concurrency-F05138?style=flat-square&logo=swift&logoColor=F5F5F7&labelColor=09090B" alt="Swift 6" height="20" /></a>
     <a href="https://developer.apple.com/xcode/swiftui/"><img src="https://img.shields.io/badge/SwiftUI-Liquid_Glass-64D2FF?style=flat-square&labelColor=09090B" alt="SwiftUI Liquid Glass" height="20" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-F5F5F7?style=flat-square&labelColor=09090B" alt="AGPL-3.0 License" height="20" /></a>
@@ -78,6 +79,7 @@
 ## Features
 
 - **Made for the living room.** Liquid Glass sidebar navigation, focus-driven Home hero, parallax cards, and System / Light / Dark appearance. Playback always stays cinema-dark.
+- **On iPhone and iPad too.** Tab bar on iPhone, a sidebar like the Apple TV app on iPad, Dynamic Type, a touch player with double-tap skips and trickplay scrubbing, Picture in Picture, AirPlay, background audio and lock-screen controls. Approve an Apple TV's sign-in code from Settings.
 - **Plays almost anything, directly.** The default [AetherEngine](https://github.com/superuser404notfound/AetherEngine) player uses FFmpeg + VideoToolbox to Direct Play MKV, WebM, TS and MP4, including Hi10P anime, HDR10 / HDR10+ / Dolby Vision with display switching, and E-AC-3 Atmos passthrough. Apple's native `AVPlayerViewController` is available as a fallback in Settings.
 - **Subtitles done properly.** Styled ASS/SSA signs anchored where the typesetter put them, PGS / DVB / DVD bitmap subtitles, and a subtitle style (size, colour, background, outline) synced with lune-web.
 - **Skip the boring bits.** Skip Intro, Recap and Credits from container chapters and TheIntroDB / IntroDB community timestamps, with per-segment auto-skip (off, countdown or instant). Up Next takes over when the credits start.
@@ -92,7 +94,7 @@
 
 - A Mac with **Xcode 26** or later (tvOS 26 SDK). Use Apple silicon to build for the Simulator (see below).
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- An Apple TV 4K or the tvOS Simulator, running **tvOS 26** or later
+- An Apple TV 4K or the tvOS Simulator, running **tvOS 26** or later, and/or an iPhone / iPad or the iOS Simulator, running **iOS 26** or later
 - A running [Lune Server](https://github.com/LuneServer/lune), reachable over the LAN (`http://<host>:5863`), HTTPS or Tailscale
 
 ## Building
@@ -112,11 +114,14 @@ Or build for the Simulator from the command line:
 ```bash
 xcodebuild -project Lune.xcodeproj -scheme LuneTV \
   -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)' build
+
+xcodebuild -project Lune.xcodeproj -scheme LuneiOS \
+  -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
 
-> AetherEngine's Dolby Vision library ships arm64 only, so build against a concrete Apple silicon simulator. `generic/platform=tvOS Simulator` also links x86_64 and fails.
+> AetherEngine's Dolby Vision library ships arm64 only, so build against a concrete Apple silicon simulator. `generic/platform=tvOS Simulator` (or `iOS Simulator`) also links x86_64 and fails.
 
-To run on a real Apple TV, open the project in Xcode, pick your development team under **Signing & Capabilities**, and choose your Apple TV as the run destination.
+To run on a real device, open the project in Xcode, pick your development team under **Signing & Capabilities** for the `LuneTV` or `LuneiOS` target, and choose your Apple TV, iPhone or iPad as the run destination.
 
 ### Tests
 
@@ -126,7 +131,7 @@ swift test --package-path Packages/LuneKit
 
 ### Brand assets
 
-The layered parallax app icon and Top Shelf images are generated from [`lune-brand`](https://github.com/LuneServer/lune-brand) geometry:
+The layered tvOS parallax icon, the Top Shelf images and the iOS app icon are generated from [`lune-brand`](https://github.com/LuneServer/lune-brand) geometry:
 
 ```bash
 swift Scripts/generate_brand_assets.swift
@@ -139,6 +144,8 @@ swift Scripts/generate_brand_assets.swift
 | Module | Path | Purpose |
 |---|---|---|
 | **LuneTV** | [`Apps/LuneTV`](Apps/LuneTV) | The tvOS app: navigation, Home, libraries, detail pages, search, requests, settings, and both players. |
+| **LuneiOS** | [`Apps/LuneiOS`](Apps/LuneiOS) | The iPhone / iPad app: tab and sidebar shell, Home, libraries, detail pages, search, settings, and the touch player. |
+| **Shared** | [`Apps/Shared`](Apps/Shared) | App code compiled into both apps: routing, formatting, artwork loading, filter state and AetherEngine helpers. |
 | **LuneKit** | [`Packages/LuneKit`](Packages/LuneKit) | Swift 6 API client and DTOs matching Lune's OpenAPI schema, device pairing and token refresh, Keychain storage, the artwork cache, and playback negotiation. |
 | **LuneUI** | [`Packages/LuneUI`](Packages/LuneUI) | Liquid Glass design system: `lune-brand` colour and type tokens, the Horizon mark, cards, scrims and badges. |
 

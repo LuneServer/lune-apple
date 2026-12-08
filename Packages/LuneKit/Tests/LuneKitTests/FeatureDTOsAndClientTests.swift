@@ -607,6 +607,25 @@ struct LuneClientFeatureTests {
         #expect(detail.items[0].title == "Dune")
     }
 
+    @Test("approveDevice posts the user code with Bearer auth and decodes approval")
+    func approveDeviceEndpoint() async throws {
+        let (client, _) = await makeAuthenticatedClient()
+
+        FeatureMockURLProtocol.handler = { request in
+            let url = request.url!
+            #expect(url.path == "/api/v1/auth/device/approve")
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true)
+            let json = try JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any]
+            #expect(json?["user_code"] as? String == "ABCD-1234")
+            let body = #"{"approved": true}"#
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+
+        let response = try await client.approveDevice(userCode: "ABCD-1234")
+        #expect(response.approved)
+    }
+
     @Test("listProfiles, switchProfile, PIN challenge, and setPin work as expected")
     func profilesEndpoints() async throws {
         let (client, store) = await makeAuthenticatedClient()

@@ -37,7 +37,7 @@ lune-apple/
 ├── THIRD_PARTY_LICENSES.md             # Swift package licences (AetherEngine, FFmpegBuild, LibDovi, SMBClient); update when dependencies change
 ├── docs/
 │   └── screenshots/                    # README screenshots (1920px JPEG, Dark appearance, tvOS Simulator); fictional demo library only, never real titles or TMDB artwork
-├── project.yml                         # XcodeGen manifest (LuneTV target, tvOS 26+, Swift 6, local packages)
+├── project.yml                         # XcodeGen manifest (LuneTV tvOS 26+ and LuneiOS iOS 26+ targets, Swift 6, local packages)
 ├── .gitignore                          # Xcode / SwiftPM / macOS ignores
 ├── Scripts/
 │   └── generate_brand_assets.swift     # Zero-dependency CoreGraphics/ImageIO generator for tvOS parallax icons & Top Shelf
@@ -45,14 +45,18 @@ lune-apple/
 │   ├── LuneKit/                        # Shared Swift 6 networking, OpenAPI DTOs, RFC 8628 + Bearer/Refresh auth, Keychain store, artwork cache, playback negotiation
 │   └── LuneUI/                         # Shared SwiftUI Liquid Glass design system, LuneColor/LuneFont/LuneSpacing tokens, HorizonMark, cards, scrims, badges
 └── Apps/
+    ├── Shared/                         # Compiled into both LuneTV and LuneiOS (see docs/architecture/ios.md)
+    │   ├── Sources/                    # AppRouter + AppDestination, LuneShellFormat, artwork provider, DetailFormatting, LibraryFilterState, Aether helpers
+    │   └── Resources/SharedAssets.xcassets/
+    │       ├── ProfileIcons/           # 10 bundled Lune celestial profile avatars (profile_<key>.imageset, 384px JPEG: largest use is a 168pt card at 1.08x focus, @2x)
+    │       └── tmdb_logo.imageset/     # Official unmodified TMDB short SVG logo (blue_short) shown in Settings ▸ About Lune
+    ├── LuneiOS/                        # iPhone / iPad app (docs/architecture/ios.md)
     └── LuneTV/
-        ├── Sources/                    # tvOS app entrypoint, navigation, Home, Libraries, Detail, Search, Requests, Settings, AVPlayerViewController player
+        ├── Sources/                    # tvOS app entrypoint, navigation, Home, Libraries, Detail, Search, Requests, Settings, Aether & AVKit players
         └── Resources/
             ├── Info.plist              # Bundle metadata, UIUserInterfaceStyle=Automatic, NSAppTransportSecurity (local LAN/Tailscale HTTP)
             └── Assets.xcassets/
                 ├── Contents.json
-                ├── ProfileIcons/                       # 10 bundled Lune celestial profile avatars (profile_<key>.imageset, 384px JPEG: largest use is a 168pt card at 1.08x focus, @2x)
-                ├── tmdb_logo.imageset/                 # Official unmodified TMDB short SVG logo (blue_short) shown in Settings ▸ About Lune
                 └── AppIcon.brandassets/
                     ├── Contents.json
                     ├── App Icon.imagestack/              # 400x240 @1x & 800x480 @2x (Front, Middle, Back)
