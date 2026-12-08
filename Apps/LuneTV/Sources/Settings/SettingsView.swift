@@ -243,7 +243,7 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsSectionHeader("Playback")
+                SettingsSectionHeader("Player")
                 Button {
                     showEngineDialog = true
                 } label: {
@@ -279,8 +279,14 @@ struct SettingsView: View {
                             }
                         )
                     )
+                    SettingsSectionFooter(
+                        "Outputs uncompressed LPCM (up to 7.1) while keeping Atmos passthrough intact. Turn off for legacy ARC receivers."
+                    )
                 }
+            }
 
+            Section {
+                SettingsSectionHeader("Playback")
                 Button {
                     showAudioLanguageDialog = true
                 } label: {
@@ -393,7 +399,7 @@ struct SettingsView: View {
                     )
                 )
                 SettingsSectionFooter(
-                    "Lossless Audio decodes DTS, TrueHD, and non-Atmos Dolby Digital / E-AC-3 tracks to uncompressed LPCM (up to 7.1) while keeping Dolby Atmos passthrough intact; turn it off for legacy ARC receivers. When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
+                    "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
                 )
             }
 

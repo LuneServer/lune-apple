@@ -158,7 +158,11 @@ struct SettingsView: View {
         } header: {
             Text("Playback")
         } footer: {
-            Text("AetherEngine plays almost any file directly; Lossless Audio decodes DTS, TrueHD, and non-Atmos Dolby Digital / E-AC-3 tracks to uncompressed LPCM (up to 7.1) while keeping Dolby Atmos passthrough intact. Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+            if playerEngine == .aether {
+                Text("AetherEngine plays most files directly. Lossless Audio outputs uncompressed LPCM (up to 7.1) while keeping Atmos intact. Applies to this device only.")
+            } else {
+                Text("Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+            }
         }
     }
 
