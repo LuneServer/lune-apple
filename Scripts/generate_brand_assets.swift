@@ -260,6 +260,34 @@ private func generateIconFront(width: Int, height: Int, to url: URL) throws {
     try writePNG(from: ctx, to: url, opaque: false)
 }
 
+// MARK: - iOS / iPadOS App Icon
+
+/// Flattened, opaque 1024 × 1024 iPhone / iPad icon built from the same three layers as the tvOS
+/// parallax stack (Obsidian back, lunar glow + Horizon reflection bars, rising moon). The 64 × 64
+/// mark box is 0.66 of the side so the mark keeps >= 25% clearspace inside the system squircle.
+private func generateIOSIcon(side: Int, to url: URL) throws {
+    let s = CGFloat(side)
+    let ctx = makeContext(width: side, height: side, opaque: true)
+    drawDiagonalObsidianBackground(in: ctx, width: s, height: s)
+    drawRadialLunarGlow(
+        in: ctx,
+        center: CGPoint(x: s * 0.50, y: s * 0.40),
+        radius: s * 0.62,
+        peakOpacity: 0.12
+    )
+
+    let boxSize = s * 0.66
+    let scale = boxSize / 64.0
+    ctx.saveGState()
+    ctx.translateBy(x: (s - boxSize) / 2.0, y: (s - boxSize) / 2.0 - (0.18 * scale))
+    ctx.scaleBy(x: scale, y: scale)
+    drawReflectionBars(in: ctx)
+    drawMoon(in: ctx)
+    ctx.restoreGState()
+
+    try writePNG(from: ctx, to: url, opaque: true)
+}
+
 // MARK: - Top Shelf Banners
 
 private func drawTextLine(
@@ -571,6 +599,31 @@ private func run() throws {
     )
 
     print("Generated tvOS brand assets in \(brandAssetsURL.path)")
+
+    // 5. iPhone / iPad app icon (single 1024 × 1024 universal image)
+    let iosIconSetURL = repoRoot
+        .appendingPathComponent("Apps")
+        .appendingPathComponent("LuneiOS")
+        .appendingPathComponent("Resources")
+        .appendingPathComponent("Assets.xcassets")
+        .appendingPathComponent("AppIcon.appiconset")
+    try FileManager.default.createDirectory(at: iosIconSetURL, withIntermediateDirectories: true)
+    try generateIOSIcon(side: 1024, to: iosIconSetURL.appendingPathComponent("AppIcon-1024.png"))
+    try writeJSON(
+        [
+            "images": [
+                [
+                    "filename": "AppIcon-1024.png",
+                    "idiom": "universal",
+                    "platform": "ios",
+                    "size": "1024x1024",
+                ],
+            ],
+            "info": xcodeInfo,
+        ],
+        to: iosIconSetURL.appendingPathComponent("Contents.json")
+    )
+    print("Generated iOS app icon in \(iosIconSetURL.path)")
 }
 
 do {

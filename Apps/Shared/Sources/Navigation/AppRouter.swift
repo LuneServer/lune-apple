@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import LuneKit
 
 public enum DiscoverFilterKind: String, Hashable, Sendable {
@@ -22,6 +23,10 @@ public enum AppDestination: Hashable, Sendable {
     case discover(kind: DiscoverFilterKind, value: String)
     case recent(libraryID: String, name: String)
     case collection(id: String)
+    /// A library grid. The iPhone Library tab pushes these; the iPad / tvOS sidebars show them as tabs.
+    case library(LibraryDTO)
+    case myList
+    case collections
 }
 
 public struct PlaybackLaunchRequest: Identifiable, Hashable, Sendable {
@@ -110,5 +115,18 @@ public final class AppRouter {
     private func bumpRefreshEpoch() {
         lastRefreshAt = Date()
         libraryRefreshEpoch &+= 1
+    }
+}
+
+// MARK: - Navigation Action Environment
+
+private struct LuneNavigateKey: EnvironmentKey {
+    static let defaultValue: @MainActor (AppDestination) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var luneNavigate: @MainActor (AppDestination) -> Void {
+        get { self[LuneNavigateKey.self] }
+        set { self[LuneNavigateKey.self] = newValue }
     }
 }

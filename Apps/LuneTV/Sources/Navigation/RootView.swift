@@ -3,19 +3,6 @@ import UIKit
 import LuneKit
 import LuneUI
 
-// MARK: - Navigation Action Environment
-
-private struct LuneNavigateKey: EnvironmentKey {
-    static let defaultValue: @MainActor (AppDestination) -> Void = { _ in }
-}
-
-extension EnvironmentValues {
-    var luneNavigate: @MainActor (AppDestination) -> Void {
-        get { self[LuneNavigateKey.self] }
-        set { self[LuneNavigateKey.self] = newValue }
-    }
-}
-
 // MARK: - Root View
 
 public struct RootView: View {
@@ -529,6 +516,12 @@ private struct LuneTabNavigationStack<Content: View>: View {
             RecentLibraryView(libraryID: libraryID, libraryName: name)
         case let .collection(id):
             CollectionDetailView(collectionID: id)
+        case let .library(library):
+            LibraryBrowseView(library: library)
+        case .myList:
+            MyListView()
+        case .collections:
+            CollectionsView()
         }
     }
 }

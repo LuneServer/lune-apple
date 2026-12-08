@@ -1,0 +1,217 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+struct HomeHeroContent: Hashable {
+    let eyebrow: String
+    let title: String
+    let metaParts: [String]
+    let ratings: [LuneRatingBadgeItem]
+    let contentRating: String?
+    let technicalPills: [String]
+    let isDualAudio: Bool
+    let overview: String?
+    let backdropPath: String?
+    let primaryLabel: String
+    let primarySystemImage: String
+    let playbackRequest: PlaybackLaunchRequest?
+    let detailDestination: AppDestination
+
+    /// From a Continue Watching / Next Up entry: Resume plays from the saved position (nil start
+    /// lets the server resume), and the line shows the time left.
+    init(entry: HomeUpNextItem, sources: [RatingSource]) {
+        let item = entry.item
+        let isEpisode = item.kind == "episode"
+        let displayTitle = LuneShellFormat.cardTitle(for: item)
+        var parts: [String] = []
+        if isEpisode {
+            let code = LuneShellFormat.episodeCode(
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                absolute: item.absoluteEpisodeNumber
+            )
+            if let code { parts.append(code) }
+            // Skip titles that only repeat the series name or the code (no metadata yet).
+            let title = item.title.trimmingCharacters(in: .whitespaces)
+            if !title.isEmpty, title != displayTitle, title.uppercased() != code {
+                parts.append(title)
+            }
+        } else if let year = item.year, year > 0 {
+            parts.append(String(year))
+        }
+        if let time = LuneShellFormat.formatRemaining(progress: entry.progress, itemDurationMS: item.durationMS)
+            ?? LuneShellFormat.formatDuration(ms: item.durationMS) {
+            parts.append(time)
+        }
+        let isResuming = (entry.progress?.positionMS ?? 0) > 0
+        self.eyebrow = entry.isNextUp ? "Next Up" : "Continue Watching"
+        self.title = displayTitle
+        self.metaParts = parts
+        self.ratings = LuneShellFormat.ratingBadges(
+            rating: item.rating,
+            ratingVotes: item.ratingVotes,
+            externalRatings: item.externalRatings,
+            activeSources: sources,
+            isEpisode: isEpisode
+        )
+        self.contentRating = item.contentRating
+        self.technicalPills = [
+            LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight),
+            LuneShellFormat.formatHDR(item.videoHDR),
+        ].compactMap { $0 }
+        self.isDualAudio = item.dualAudio ?? false
+        self.overview = item.overview
+        self.backdropPath = item.backdropURL ?? item.posterURL
+        self.primaryLabel = isResuming ? "Resume" : "Play"
+        self.primarySystemImage = "play.fill"
+        self.playbackRequest = PlaybackLaunchRequest(
+            itemID: item.id,
+            title: item.title,
+            startPositionMs: entry.progress?.positionMS
+        )
+        self.detailDestination = .item(id: item.id)
+    }
+
+    init(entry: RecentlyAddedEntryDTO, libraryName: String, sources: [RatingSource]) {
+        self.eyebrow = "New in \(libraryName)"
+        switch entry {
+        case let .series(series, _, _, _, _):
+            var parts: [String] = []
+            if let year = series.year, year > 0 { parts.append(String(year)) }
+            if series.seasonCount > 0 {
+                parts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+            }
+            self.title = series.title
+            self.metaParts = parts
+            self.ratings = LuneShellFormat.ratingBadges(
+                rating: series.rating,
+                ratingVotes: series.ratingVotes,
+                externalRatings: series.externalRatings,
+                activeSources: sources,
+                isEpisode: false
+            )
+            self.contentRating = series.contentRating
+            self.technicalPills = [
+                LuneShellFormat.formatResolution(width: series.videoWidth, height: series.videoHeight),
+                LuneShellFormat.formatHDR(series.videoHDR),
+            ].compactMap { $0 }
+            self.isDualAudio = series.dualAudio ?? false
+            self.overview = series.overview
+            self.backdropPath = series.backdropURL ?? series.posterURL
+            self.primaryLabel = "Open Series"
+            self.primarySystemImage = "play.tv"
+            self.playbackRequest = nil
+            self.detailDestination = .series(libraryID: series.libraryID, title: series.title)
+        case let .item(item, _, _):
+            var parts: [String] = []
+            if item.kind == "episode", let line = LuneShellFormat.recentCardSubtitle(for: item) {
+                parts.append(line)
+            } else if let year = item.year, year > 0 {
+                parts.append(String(year))
+            }
+            if let duration = LuneShellFormat.formatDuration(ms: item.durationMS) { parts.append(duration) }
+            self.title = LuneShellFormat.cardTitle(for: item)
+            self.metaParts = parts
+            self.ratings = LuneShellFormat.ratingBadges(
+                rating: item.rating,
+                ratingVotes: item.ratingVotes,
+                externalRatings: item.externalRatings,
+                activeSources: sources,
+                isEpisode: item.kind == "episode"
+            )
+            self.contentRating = item.contentRating
+            self.technicalPills = [
+                LuneShellFormat.formatResolution(width: item.videoWidth, height: item.videoHeight),
+                LuneShellFormat.formatHDR(item.videoHDR),
+            ].compactMap { $0 }
+            self.isDualAudio = item.dualAudio ?? false
+            self.overview = item.overview
+            self.backdropPath = item.backdropURL ?? item.posterURL
+            self.primaryLabel = "Play"
+            self.primarySystemImage = "play.fill"
+            self.playbackRequest = PlaybackLaunchRequest(itemID: item.id, title: item.title)
+            self.detailDestination = .item(id: item.id)
+        }
+    }
+}
+
+/// Full-width artwork hero. The band stays dark in Light mode (`.luneCinemaBand()`), so a light
+/// scrim never washes the artwork out; the shelves below follow the app appearance.
+struct HomeHeroView: View {
+    let content: HomeHeroContent
+    let onPrimary: () -> Void
+    let onDetails: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var isRegular: Bool { sizeClass == .regular }
+
+    var body: some View {
+        let height: CGFloat = isRegular ? 520 : 470
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .overlay {
+                    LuneArtworkImage(path: content.backdropPath, alignment: .top, fallbackMarkSize: 64)
+                }
+                .clipped()
+
+            LuneHeroScrim(includeLeftScrim: isRegular, includeTopVignette: false)
+
+            VStack(alignment: .leading, spacing: 12) {
+                EyebrowText(text: content.eyebrow)
+
+                Text(content.title)
+                    .font(LuneFont.heroTitle)
+                    .tracking(LuneFont.Tracking.heroTitle)
+                    .foregroundStyle(LuneColor.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+
+                MetadataRow(
+                    ratings: content.ratings,
+                    contentRating: content.contentRating,
+                    metaParts: content.metaParts,
+                    technicalPills: content.technicalPills,
+                    isDualAudio: content.isDualAudio
+                )
+
+                if let overview = content.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .lineLimit(isRegular ? 3 : 2)
+                        .frame(maxWidth: 560, alignment: .leading)
+                }
+
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button(action: onPrimary) {
+                            Label(content.primaryLabel, systemImage: content.primarySystemImage)
+                                .frame(minWidth: isRegular ? 140 : 0)
+                                .frame(maxWidth: isRegular ? nil : .infinity)
+                        }
+                        .buttonStyle(LunePrimaryCTAStyle())
+
+                        if content.playbackRequest != nil {
+                            Button(action: onDetails) {
+                                Label("Details", systemImage: "info.circle")
+                                    .font(.headline)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, isRegular ? 28 : 16)
+            .padding(.bottom, 18)
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .luneCinemaBand()
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onDetails)
+    }
+}

@@ -114,7 +114,7 @@ struct SearchView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
-        .searchable(text: $query, prompt: "Movies, shows, anime, or original titles")
+        .searchable(text: $query, prompt: "Search")
         .task {
             await loadSuggestedGenres()
         }

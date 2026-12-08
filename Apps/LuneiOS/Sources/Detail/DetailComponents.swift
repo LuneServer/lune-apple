@@ -1,0 +1,516 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+// MARK: - Hero Band
+
+/// Artwork band at the top of item / series pages. Like every artwork band it stays dark in Light
+/// mode (`.luneCinemaBand()`): the artwork fades into the dark canvas, and the title, metadata and
+/// actions sit on that dark ground. The page below it follows the app appearance.
+struct DetailHeroBand<Content: View>: View {
+    let artworkPath: String?
+    let fallbackTitle: String
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// Width-to-height ratio of the artwork. A landscape iPhone (compact height) gets a short
+    /// band so the title and actions stay on screen.
+    private var artworkAspect: CGFloat {
+        if verticalSizeClass == .compact { return 16.0 / 5.0 }
+        return LuneLayout(sizeClass).isRegular ? 16.0 / 7.0 : 4.0 / 3.0
+    }
+
+    var body: some View {
+        let layout = LuneLayout(sizeClass)
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .aspectRatio(artworkAspect, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMonogram: fallbackTitle, fallbackMarkSize: 64)
+                }
+                .clipped()
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.35), location: 0),
+                            .init(color: .clear, location: 0.22),
+                            .init(color: .clear, location: 0.5),
+                            .init(color: LuneColor.canvas, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .allowsHitTesting(false)
+                }
+
+            VStack(alignment: .leading, spacing: 14) {
+                content()
+            }
+            .frame(maxWidth: layout.isRegular ? 720 : .infinity, alignment: .leading)
+            .padding(.horizontal, layout.horizontalInset)
+            .padding(.top, layout.isRegular ? -96 : -56)
+            .padding(.bottom, 24)
+        }
+        .luneCinemaBand()
+    }
+}
+
+/// Hero title with an optional original-language title underneath.
+struct DetailTitle: View {
+    let title: String
+    var originalTitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(LuneFont.heroTitle)
+                .tracking(LuneFont.Tracking.heroTitle)
+                .foregroundStyle(LuneColor.ink)
+                .lineLimit(3)
+                .minimumScaleFactor(0.8)
+            if let originalTitle, !originalTitle.isEmpty,
+               originalTitle.caseInsensitiveCompare(title) != .orderedSame {
+                Text(originalTitle)
+                    .font(.subheadline)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// Square glass icon button for the detail action row (watchlist, favorite, watched…).
+struct DetailIconButton: View {
+    let systemImage: String
+    let accessibilityLabel: String
+    var isActive = false
+    var activeColor: Color?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isActive ? (activeColor ?? LuneColor.inkStrong) : LuneColor.ink)
+                .frame(width: 24, height: 24)
+                .padding(4)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+// MARK: - Sections
+
+/// A titled page section with the standard inset.
+struct DetailSection<Content: View>: View {
+    let title: String
+    var trailing: AnyView?
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let layout = LuneLayout(sizeClass)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(LuneFont.sectionTitle)
+                    .tracking(LuneFont.Tracking.sectionTitle)
+                    .foregroundStyle(LuneColor.ink)
+                Spacer()
+                if let trailing { trailing }
+            }
+            .padding(.horizontal, layout.horizontalInset)
+            content()
+        }
+    }
+}
+
+/// Horizontal shelf without a heading (the heading comes from `DetailSection`).
+struct DetailShelf<Content: View>: View {
+    var spacing: CGFloat?
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let layout = LuneLayout(sizeClass)
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: spacing ?? layout.shelfSpacing) {
+                content()
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, layout.horizontalInset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollClipDisabled()
+    }
+}
+
+// MARK: - Chapters
+
+struct ChapterCard: View {
+    let chapter: ChapterInfo
+    let fallbackArtwork: String?
+    let width: CGFloat
+
+    private var title: String {
+        if let title = chapter.title, !title.isEmpty { return title }
+        return "Chapter \(chapter.index + 1)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LuneArtworkImage(
+                path: chapter.thumbnailURL?.isEmpty == false ? chapter.thumbnailURL : fallbackArtwork,
+                alignment: .center,
+                fallbackMonogram: title,
+                fallbackMarkSize: 28,
+                knownSize: CGSize(width: width, height: width * 9 / 16)
+            )
+            .frame(width: width, height: width * 9 / 16)
+            .overlay(alignment: .topTrailing) {
+                if chapter.isSkippable {
+                    Text(chapter.kind.capitalized)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(LuneColor.onMedia)
+                        .padding(.horizontal, 6)
+                        .frame(height: LunePosterBadge.height)
+                        .background(Color.black.opacity(0.58), in: Capsule())
+                        .padding(LunePosterBadge.inset)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous))
+
+            Text(title)
+                .font(LuneFont.cardTitle)
+                .foregroundStyle(LuneColor.ink)
+                .lineLimit(1)
+            Text(chapterTiming)
+                .font(LuneFont.cardSubtitle)
+                .foregroundStyle(LuneColor.inkSecondary)
+                .luneTabular()
+        }
+        .frame(width: width, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var chapterTiming: String {
+        var parts = [DetailFormatting.timecode(ms: chapter.startMS)]
+        if chapter.endMS > chapter.startMS, let duration = DetailFormatting.durationLabel(ms: chapter.endMS - chapter.startMS) {
+            parts.append(duration)
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Cast
+
+struct CastShelf: View {
+    let people: [CreditPersonDTO]
+
+    @Environment(\.luneNavigate) private var navigate
+
+    var body: some View {
+        DetailSection(title: "Cast & Crew") {
+            DetailShelf(spacing: 14) {
+                ForEach(Array(people.enumerated()), id: \.offset) { _, person in
+                    Button {
+                        navigate(.discover(kind: .person, value: person.name))
+                    } label: {
+                        CastPortrait(person: person)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+private struct CastPortrait: View {
+    let person: CreditPersonDTO
+    private let size: CGFloat = 76
+
+    private var monogram: String {
+        let letters = person.name
+            .split(whereSeparator: { $0.isWhitespace })
+            .prefix(2)
+            .compactMap(\.first)
+            .map { String($0).uppercased() }
+        return letters.isEmpty ? "?" : letters.joined()
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            LuneArtworkImage(
+                path: person.photoURL,
+                alignment: .top,
+                fallbackMonogram: monogram,
+                fallbackMarkSize: 22,
+                knownSize: CGSize(width: size, height: size)
+            )
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.1), lineWidth: 0.5))
+
+            VStack(spacing: 1) {
+                Text(person.name)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(LuneColor.ink)
+                if let role = person.role ?? person.department, !role.isEmpty {
+                    Text(role)
+                        .font(.caption2)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+            }
+            .lineLimit(1)
+            .multilineTextAlignment(.center)
+        }
+        .frame(width: size + 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Pills
+
+/// Genres, studios and collections as glass pills that open Discover / the collection.
+struct DetailPillLinks: View {
+    var genres: [String] = []
+    var studios: [String] = []
+    var collections: [CollectionSummaryDTO] = []
+
+    @Environment(\.luneNavigate) private var navigate
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+            ForEach(genres, id: \.self) { genre in
+                pill(genre, systemImage: nil) { navigate(.discover(kind: .genre, value: genre)) }
+            }
+            ForEach(studios, id: \.self) { studio in
+                pill(studio, systemImage: "building.2") { navigate(.discover(kind: .studio, value: studio)) }
+            }
+            ForEach(collections) { collection in
+                pill(collection.name, systemImage: "square.grid.2x2") { navigate(.collection(id: collection.id)) }
+            }
+        }
+        .padding(.horizontal, LuneLayout(sizeClass).horizontalInset)
+    }
+
+    private func pill(_ title: String, systemImage: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .buttonStyle(.glass)
+    }
+}
+
+// MARK: - Track Labels
+
+/// Pre-play track labels: language first, then codec / channels (the tvOS rule).
+enum DetailTrackLabels {
+    static func audio(_ track: AudioTrackDTO) -> String {
+        var parts = [DetailFormatting.languageDisplayName(track.language)]
+        if let title = track.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
+           !AetherTrackLabels.codecOnlyTrackNames.contains(title.lowercased()),
+           title.caseInsensitiveCompare(parts[0]) != .orderedSame {
+            parts.append(title)
+        }
+        parts.append(track.codec.uppercased())
+        if let channels = DetailFormatting.audioChannelsLabel(track.channels) {
+            parts.append(channels)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func subtitle(_ subtitle: SubtitleStreamDTO) -> String {
+        var label = subtitle.label.isEmpty ? DetailFormatting.languageDisplayName(subtitle.language) : subtitle.label
+        if subtitle.forced == true && !label.localizedCaseInsensitiveContains("forced") {
+            label += " · Forced"
+        }
+        if subtitle.requiresBurnIn == true {
+            label += " · Burn-in"
+        }
+        return label
+    }
+}
+
+// MARK: - Media Info Sheet
+
+/// Technical metadata, like the Apple TV Media Info sheet: the Playback Session (from the player),
+/// File & Technical Specs, then every video, audio and subtitle stream.
+struct MediaInfoSheet: View {
+    let item: MediaItemDetailDTO
+    var playbackPlan: PlaybackPlan? = nil
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                MediaInfoSections(item: item, playbackPlan: playbackPlan)
+            }
+            .navigationTitle("Media Info")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// The Media Info list sections, shared by the detail page's sheet and the player's Info sheet.
+struct MediaInfoSections: View {
+    let item: MediaItemDetailDTO
+    var playbackPlan: PlaybackPlan? = nil
+
+    private var videoStreams: [StreamInfo] { item.streams.filter { $0.type == "video" } }
+    private var audioStreams: [StreamInfo] { item.streams.filter { $0.type == "audio" } }
+    private var subtitleStreams: [StreamInfo] { item.streams.filter { $0.type == "subtitle" } }
+
+    private var resolutionText: String {
+        let label = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight)
+        if let w = item.videoWidth, let h = item.videoHeight, w > 0, h > 0 {
+            return label.map { "\($0) (\(w)×\(h))" } ?? "\(w)×\(h)"
+        }
+        return label ?? "—"
+    }
+
+    var body: some View {
+            if let plan = playbackPlan {
+                Section {
+                    LabeledContent("Mode") {
+                        Text(plan.modeLabel)
+                            .foregroundStyle(plan.mode == "direct" ? LuneColor.healthy : (plan.mode == "remux" ? LuneColor.telemetry : LuneColor.warning))
+                    }
+                    LabeledContent("Video", value: MediaStreamLabels.videoDelivery(plan))
+                    LabeledContent("Audio", value: MediaStreamLabels.audioDelivery(plan))
+                    LabeledContent("Hardware Accel", value: MediaStreamLabels.hardwareAcceleration(plan))
+                } header: {
+                    Text("Playback Session")
+                } footer: {
+                    if !plan.reason.isEmpty { Text(plan.reason) }
+                }
+            }
+
+            if !item.directors.isEmpty || !item.writers.isEmpty || item.releaseDate != nil || !item.studios.isEmpty {
+                Section("Information") {
+                    if !item.directors.isEmpty {
+                        LabeledContent("Director", value: item.directors.joined(separator: ", "))
+                    }
+                    if !item.writers.isEmpty {
+                        LabeledContent("Writers", value: item.writers.joined(separator: ", "))
+                    }
+                    if let release = item.releaseDate, !release.isEmpty {
+                        LabeledContent("Released", value: release)
+                    }
+                    if !item.studios.isEmpty {
+                        LabeledContent("Studio", value: item.studios.joined(separator: ", "))
+                    }
+                }
+            }
+
+            Section("File & Technical Specs") {
+                LabeledContent("Container", value: item.container?.uppercased() ?? "—")
+                LabeledContent("Resolution", value: resolutionText)
+                LabeledContent("Dynamic Range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
+                LabeledContent("Bitrate", value: DetailFormatting.bitrateLabel(item.bitrate) ?? "—")
+                LabeledContent("File Size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
+                LabeledContent("Duration", value: DetailFormatting.durationLabel(ms: item.durationMS) ?? "—")
+                if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
+                    LabeledContent("Release Group", value: releaseGroup)
+                }
+                if let tmdbID = item.tmdbID, !tmdbID.isEmpty {
+                    LabeledContent("TMDB ID", value: tmdbID)
+                }
+                if let imdbID = item.imdbID, !imdbID.isEmpty {
+                    LabeledContent("IMDb ID", value: imdbID)
+                }
+            }
+            .luneTabular()
+
+            if !videoStreams.isEmpty {
+                Section("Video Streams") {
+                    ForEach(videoStreams) { streamRow($0) }
+                }
+            }
+            if !audioStreams.isEmpty {
+                Section("Audio Streams") {
+                    ForEach(audioStreams) { streamRow($0) }
+                }
+            }
+            if !item.subtitles.isEmpty {
+                Section("Subtitles") {
+                    ForEach(item.subtitles) { subtitleRow($0) }
+                }
+            } else if !subtitleStreams.isEmpty {
+                Section("Subtitles") {
+                    ForEach(subtitleStreams) { streamRow($0) }
+                }
+            }
+    }
+
+    private func streamRow(_ stream: StreamInfo) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("#\(stream.index)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(LuneColor.inkSecondary)
+                .frame(width: 30, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(MediaStreamLabels.primary(stream))
+                    .font(.subheadline)
+                if let secondary = MediaStreamLabels.secondary(stream) {
+                    Text(secondary)
+                        .font(.caption)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if stream.isDefault == true { tag("Default") }
+            if stream.forced == true { tag("Forced", color: LuneColor.telemetry) }
+        }
+        .luneTabular()
+    }
+
+    private func subtitleRow(_ subtitle: SubtitleStreamDTO) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DetailFormatting.languageDisplayName(subtitle.language))
+                    .font(.subheadline)
+                if !subtitle.label.isEmpty {
+                    Text(subtitle.label)
+                        .font(.caption)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if let format = subtitle.format, !format.isEmpty { tag(format.uppercased()) }
+            if let source = subtitle.source, !source.isEmpty { tag(source.capitalized) }
+            if subtitle.forced == true { tag("Forced", color: LuneColor.telemetry) }
+            if subtitle.requiresBurnIn == true { tag("Burn-in", color: LuneColor.warning) }
+        }
+    }
+
+    private func tag(_ text: String, color: Color = LuneColor.inkSecondary) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+    }
+}

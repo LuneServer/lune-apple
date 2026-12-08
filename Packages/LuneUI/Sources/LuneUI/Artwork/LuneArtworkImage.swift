@@ -126,9 +126,14 @@ public struct LuneArtworkImage: View {
             )
 
             if let fallbackMonogram, !fallbackMonogram.isEmpty {
+                // Titles wrap and shrink to fit small cards instead of running off the edge.
                 Text(fallbackMonogram)
                     .font(.system(size: fallbackMarkSize * 0.9, weight: .semibold))
                     .foregroundStyle(LuneColor.inkMuted)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.3)
+                    .padding(max(6, min(pointSize.width, pointSize.height) * 0.1))
             } else {
                 LuneHorizonMark(
                     size: fallbackMarkSize,

@@ -18,7 +18,11 @@ public enum LuneAppearance: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
+        #if os(tvOS)
         case .system: return "Match Apple TV"
+        #else
+        case .system: return "Match System"
+        #endif
         case .light: return "Light"
         case .dark: return "Dark"
         }
@@ -26,7 +30,11 @@ public enum LuneAppearance: String, CaseIterable, Identifiable, Sendable {
 
     public var systemImage: String {
         switch self {
+        #if os(tvOS)
         case .system: return "tv"
+        #else
+        case .system: return "circle.lefthalf.filled"
+        #endif
         case .light: return "sun.max"
         case .dark: return "moon"
         }

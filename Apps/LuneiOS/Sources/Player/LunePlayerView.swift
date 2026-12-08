@@ -1,0 +1,1217 @@
+import AetherEngine
+import AVKit
+import MediaPlayer
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Full-screen playback on iPhone and iPad, powered by `AetherEngine` (the same engine and data
+/// rules as the Apple TV player): Direct Play with server-negotiated fallback, sidecar + embedded
+/// subtitles with the synced subtitle style, skip segments with auto-skip, Up Next with the shared
+/// countdown rules, progress sync every 10 s and on exit, an admin stop, Picture in Picture,
+/// AirPlay, and a Now Playing card with lock-screen controls.
+///
+/// Touch controls: tap toggles the HUD, double-tap the left / right half skips 10 s, and the
+/// scrubber previews trickplay thumbnails while dragging.
+struct LunePlayerView: View {
+    let request: PlaybackLaunchRequest
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.luneArtworkFetcher) private var artworkFetcher
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @State private var engine: AetherEngine?
+    @State private var initError: String?
+
+    @State private var activeItemID: String
+    @State private var activeTitle: String?
+    @State private var itemDetail: MediaItemDetailDTO?
+    @State private var plan: PlaybackPlan?
+    @State private var selectedMaxBitrate: Int64?
+    /// A style picked in the Subtitles menu, shown at once while it saves.
+    @State private var pickedSubtitleStyle: SubtitleStyle?
+
+    // Engine state mirrored through Combine.
+    @State private var playerState: PlaybackState = .idle
+    @State private var isBuffering = false
+    @State private var currentTime: Double = 0
+    @State private var sourceTime: Double = 0
+    @State private var bufferedPosition: Double = 0
+    @State private var duration: Double = 0
+    @State private var videoFormat: VideoFormat = .sdr
+    @State private var audioTracks: [TrackInfo] = []
+    @State private var subtitleTracks: [TrackInfo] = []
+    @State private var activeAudioTrackIndex: Int?
+    @State private var activeSubtitleTrackIndex: Int?
+    @State private var subtitleCues: [SubtitleCue] = []
+
+    // HUD, scrubbing, Up Next.
+    @State private var isHUDVisible = true
+    @State private var pendingSeekTarget: Double?
+    /// The time being previewed while the scrubber is dragged; nil when not scrubbing.
+    @State private var scrubTarget: Double?
+    @State private var trickplay = TrickplayPreviewStore()
+    @State private var seekTask: Task<Void, Never>?
+    @State private var hudHideTask: Task<Void, Never>?
+    @State private var progressSyncTask: Task<Void, Never>?
+    @State private var lastSyncedPositionMS: Int64 = -1
+    @State private var nextEpisode: MediaItemSummaryDTO?
+    @State private var upNextDismissed = false
+    @State private var upNextCountdown: Int?
+    @State private var playbackEnded = false
+    @State private var stoppedByAdmin = false
+    @State private var skipTracker = SkipSegmentTracker()
+    @State private var skipState: SkipState = .none
+    @State private var skipFeedback: SkipFeedback?
+    @State private var pip = PlayerPictureInPicture()
+    @State private var didTearDown = false
+    @State private var showInfoSheet = false
+    /// Where Up Next shrinks the picture, measured from the screen and its safe area.
+    @State private var upNextLayout = UpNextPictureLayout.standard
+    /// An Audio & Subtitles or Quality menu is open: the HUD stays up under it.
+    @State private var isMenuOpen = false
+
+    private struct SkipFeedback: Equatable {
+        let forward: Bool
+        let id = UUID()
+    }
+
+    init(request: PlaybackLaunchRequest) {
+        self.request = request
+        _activeItemID = State(initialValue: request.itemID)
+        _activeTitle = State(initialValue: request.title)
+    }
+
+    // MARK: - Derived State
+
+    private var autoplayNextEnabled: Bool {
+        session.currentUser?.preferences.autoplayNext ?? true
+    }
+
+    private var effectiveDuration: Double {
+        if duration.isFinite && duration > 0 { return duration }
+        if let ms = plan?.durationMS, ms > 0 { return Double(ms) / 1000.0 }
+        return 0
+    }
+
+    private var resolvedChapters: [LuneKit.ChapterInfo] {
+        if let chapters = plan?.chapters, !chapters.isEmpty { return chapters }
+        return itemDetail?.chapters ?? []
+    }
+
+    /// Skip segments from the plan (chapters + TheIntroDB / IntroDB), else skippable chapters.
+    private var resolvedSegments: [SkipSegment] {
+        if let segments = plan?.segments, !segments.isEmpty { return segments }
+        return SkipSegment.fromChapters(resolvedChapters)
+    }
+
+    private var skipTrackerKey: String {
+        "\(activeItemID)|" + resolvedSegments.map(\.id).joined(separator: ",")
+    }
+
+    private var subtitleStyle: SubtitleStyle {
+        pickedSubtitleStyle ?? session.currentUser?.preferences.effectiveSubtitleStyle ?? .default
+    }
+
+    private var autoSkipPolicy: AutoSkipPolicy {
+        AutoSkipPolicy(
+            preferences: session.currentUser?.preferences,
+            isEpisode: itemDetail?.kind == "episode" || nextEpisode != nil,
+            canAdvanceToNext: nextEpisode != nil && autoplayNextEnabled && !upNextDismissed
+        )
+    }
+
+    private var activeSkipSegment: SkipSegment? {
+        isUpNextVisible ? nil : skipState.segment
+    }
+
+    private var skipPillLabel: String {
+        guard let segment = skipState.segment else { return "Skip" }
+        return skipState.countdownRemaining.map { segment.countdownLabel($0) } ?? segment.skipLabel
+    }
+
+    private var upNextPhase: UpNextPhase? {
+        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        return UpNextTiming.phase(
+            positionMS: Int64(max(0, currentTime) * 1000.0),
+            durationMS: Int64(effectiveDuration * 1000.0),
+            segments: resolvedSegments,
+            hasEnded: playbackEnded
+        )
+    }
+
+    private var isUpNextVisible: Bool { upNextPhase != nil }
+
+    /// A credits auto-skip countdown (5 s) replaces the slower Up Next one.
+    private var upNextDisplayedCountdown: (seconds: Int?, total: Int) {
+        if skipState.endsPlayback, let remaining = skipState.countdownRemaining {
+            return (remaining, SkipSegmentTracker.countdownSeconds)
+        }
+        return (upNextCountdown, upNextPhase?.countdownSeconds ?? UpNextTiming.creditsCountdownSeconds)
+    }
+
+    private var displayTime: Double {
+        scrubTarget ?? pendingSeekTarget ?? currentTime
+    }
+
+    private var videoSize: CGSize? {
+        if let width = itemDetail?.videoWidth, let height = itemDetail?.videoHeight, width > 0, height > 0 {
+            return CGSize(width: CGFloat(width), height: CGFloat(height))
+        }
+        return nil
+    }
+
+    private var isPlaying: Bool { playerState == .playing }
+
+    private var formatPills: [String] {
+        var pills: [String] = []
+        if let resolution = DetailFormatting.resolutionLabel(width: itemDetail?.videoWidth, height: itemDetail?.videoHeight) {
+            pills.append(resolution)
+        }
+        if videoFormat != .sdr {
+            pills.append(AetherTrackLabels.videoFormatLabel(videoFormat))
+        }
+        if let track = audioTracks.first(where: { $0.id == activeAudioTrackIndex }) {
+            if track.isAtmos {
+                pills.append("Dolby Atmos")
+            } else if track.channels > 2, let channels = DetailFormatting.audioChannelsLabel(track.channels) {
+                pills.append(channels)
+            }
+        }
+        return pills
+    }
+
+    // MARK: - Body
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if let engine {
+                if isUpNextVisible, let nextEpisode {
+                    UpNextBackdrop(nextEpisode: nextEpisode)
+                }
+
+                AetherPlayerSurface(engine: engine)
+                    .upNextPicture(isActive: isUpNextVisible, videoSize: videoSize, layout: upNextLayout)
+                    .ignoresSafeArea()
+                    .background(bindEngineObservers(engine))
+
+                if !isUpNextVisible {
+                    gestureLayer
+                }
+
+                if !isUpNextVisible {
+                    AetherSubtitleOverlayView(
+                        cues: subtitleCues,
+                        sourceTime: sourceTime,
+                        videoSize: videoSize,
+                        style: subtitleStyle
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+
+                if let skipFeedback {
+                    skipFeedbackView(skipFeedback)
+                }
+
+                if isHUDVisible && !isUpNextVisible {
+                    hud(engine: engine)
+                        .transition(.opacity)
+                }
+
+                if let segment = activeSkipSegment {
+                    skipPill(segment)
+                }
+
+                if let phase = upNextPhase, let nextEpisode {
+                    upNextOverlay(nextEpisode, phase: phase)
+                }
+
+                statusOverlay
+            } else if let initError {
+                errorCard(title: "Couldn't Start the Player", message: initError, canRetry: false)
+            } else {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+            }
+        }
+        .onGeometryChange(for: UpNextPictureLayout.self) { proxy in
+            UpNextPictureLayout.touch(safeAreaSize: proxy.size, safeArea: proxy.safeAreaInsets)
+        } action: { upNextLayout = $0 }
+        .preferredColorScheme(.dark)
+        .statusBarHidden(!isHUDVisible)
+        .persistentSystemOverlays(isHUDVisible ? .automatic : .hidden)
+        .onAppear {
+            OrientationLock.lockLandscapeForPlayback()
+        }
+        .onDisappear {
+            teardownAndStop()
+            OrientationLock.restore()
+        }
+        .task(id: request.id) {
+            await startInitialPlayback()
+        }
+        .onChange(of: skipTrackerKey, initial: true) { _, _ in
+            skipTracker.reset(segments: resolvedSegments)
+            updateSkipState()
+        }
+        .onChange(of: currentTime) { _, _ in
+            updateSkipState()
+        }
+        .onChange(of: plan?.trickplay) { _, info in
+            trickplay.configure(info, fetcher: artworkFetcher)
+        }
+        .onChange(of: scrubTarget) { _, target in
+            if let target { trickplay.prepare(aroundSeconds: target) }
+        }
+        .onChange(of: isUpNextVisible) { _, visible in
+            if visible {
+                hudHideTask?.cancel()
+                scrubTarget = nil
+            } else {
+                upNextCountdown = nil
+            }
+        }
+        .sheet(isPresented: $showInfoSheet, onDismiss: scheduleHUDAutoHide) {
+            if let detail = itemDetail {
+                PlayerInfoSheet(
+                    item: detail,
+                    plan: plan,
+                    chapters: resolvedChapters,
+                    currentTime: displayTime,
+                    onSelectChapter: { chapter in
+                        Task { await seek(to: Double(chapter.startMS) / 1000.0) }
+                    }
+                )
+            }
+        }
+        .onChange(of: showInfoSheet) { _, isOpen in
+            // Keep the HUD up while the sheet is open, so closing it lands back on the controls.
+            if isOpen { hudHideTask?.cancel() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the app (PiP or background audio keeps playing): save where we are.
+            if phase == .background { Task { await syncProgressNow() } }
+        }
+        .onChange(of: playerState) { _, newState in
+            switch newState {
+            case .ended:
+                Task {
+                    await syncProgressNow(forceCompleted: true)
+                    if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+                        // Up Next counts down over the last frame, then plays the next episode.
+                        playbackEnded = true
+                    } else {
+                        close()
+                    }
+                }
+            case .playing:
+                scheduleHUDAutoHide()
+            case .paused:
+                hudHideTask?.cancel()
+                withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = true }
+            default:
+                break
+            }
+        }
+    }
+
+    private func bindEngineObservers(_ engine: AetherEngine) -> some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(engine.$state) { playerState = $0 }
+            .onReceive(engine.$isBuffering) { isBuffering = $0 }
+            .onReceive(engine.clock.$currentTime) { currentTime = $0 }
+            .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
+            .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
+            .onReceive(engine.$duration) { duration = $0 }
+            .onReceive(engine.$videoFormat) { videoFormat = $0 }
+            .onReceive(engine.$audioTracks) { audioTracks = $0 }
+            .onReceive(engine.$subtitleTracks) { subtitleTracks = $0 }
+            .onReceive(engine.$activeAudioTrackIndex) { activeAudioTrackIndex = $0 }
+            .onReceive(engine.$activeSubtitleTrackIndex) { activeSubtitleTrackIndex = $0 }
+            .onReceive(engine.$subtitleCues) { subtitleCues = $0 }
+    }
+
+    // MARK: - Gestures
+
+    /// Tap toggles the HUD; a double tap on either half skips 10 s that way.
+    private var gestureLayer: some View {
+        HStack(spacing: 0) {
+            tapZone(forward: false)
+            tapZone(forward: true)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func tapZone(forward: Bool) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard !isUpNextVisible else { return }
+                skip(by: forward ? 10 : -10)
+                withAnimation(.easeOut(duration: 0.15)) { skipFeedback = SkipFeedback(forward: forward) }
+            }
+            .onTapGesture {
+                guard !isUpNextVisible else { return }
+                if isHUDVisible {
+                    hudHideTask?.cancel()
+                    withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = false }
+                } else {
+                    showHUDTemporarily()
+                }
+            }
+    }
+
+    private func skipFeedbackView(_ feedback: SkipFeedback) -> some View {
+        HStack {
+            if feedback.forward { Spacer() }
+            Label(feedback.forward ? "10 seconds forward" : "10 seconds back",
+                  systemImage: feedback.forward ? "goforward.10" : "gobackward.10")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(22)
+                .glassEffect(.regular, in: Circle())
+                .padding(.horizontal, 60)
+            if !feedback.forward { Spacer() }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+        .task(id: feedback.id) {
+            try? await Task.sleep(for: .milliseconds(650))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { skipFeedback = nil }
+        }
+    }
+
+    // MARK: - HUD
+
+    private func hud(engine: AetherEngine) -> some View {
+        ZStack {
+            // Edge scrims keep the controls legible over bright frames.
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 140)
+                Spacer()
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 200)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(spacing: 0) {
+                topBar(engine: engine)
+                Spacer()
+                transportControls
+                Spacer()
+                bottomBar
+            }
+            .padding(.horizontal, sizeClass == .regular ? 32 : 20)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func topBar(engine: AetherEngine) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button {
+                close()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 22, height: 22)
+                    .padding(4)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Close")
+
+            VStack(alignment: .leading, spacing: 2) {
+                if let detail = itemDetail, detail.kind == "episode", let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
+                    let code = DetailFormatting.episodeCode(
+                        season: detail.seasonNumber,
+                        episode: detail.episodeNumber,
+                        absolute: detail.absoluteEpisodeNumber
+                    )
+                    Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
+                        .font(.caption.weight(.semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .luneTabular()
+                }
+                Text(itemDetail?.title ?? activeTitle ?? "")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if !formatPills.isEmpty {
+                    Text(formatPills.joined(separator: " · "))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .padding(.top, 2)
+
+            Spacer(minLength: 8)
+
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    if itemDetail != nil {
+                        hudIconButton("info.circle", label: "Info") {
+                            showInfoSheet = true
+                        }
+                    }
+
+                    if pip.isPossible {
+                        hudIconButton(pip.isActive ? "pip.exit" : "pip.enter", label: "Picture in Picture") {
+                            pip.toggle()
+                        }
+                    }
+
+                    AirPlayRouteButton()
+                        .frame(width: 30, height: 30)
+                        .padding(4)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .accessibilityLabel("AirPlay")
+
+                    if !audioTracks.isEmpty || !subtitleTracks.isEmpty {
+                        tracksMenu(engine: engine)
+                    }
+
+                    qualityMenu
+                }
+            }
+        }
+    }
+
+    private func hudIconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: {
+            action()
+            scheduleHUDAutoHide()
+        }) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .frame(width: 22, height: 22)
+                .padding(4)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(label)
+    }
+
+    private func tracksMenu(engine: AetherEngine) -> some View {
+        Menu {
+            Group {
+                if !audioTracks.isEmpty {
+                    Section("Audio") {
+                        ForEach(audioTracks, id: \.id) { track in
+                            checkButton(AetherTrackLabels.audioTitle(track), isOn: activeAudioTrackIndex == track.id) {
+                                engine.selectAudioTrack(index: track.id)
+                            }
+                        }
+                    }
+                }
+                if !subtitleTracks.isEmpty {
+                    Section("Subtitles") {
+                        checkButton("Off", isOn: activeSubtitleTrackIndex == nil) {
+                            engine.clearSubtitle()
+                        }
+                        ForEach(subtitleTracks, id: \.id) { track in
+                            checkButton(AetherTrackLabels.subtitleTitle(track, plan: plan), isOn: activeSubtitleTrackIndex == track.id) {
+                                engine.selectSubtitleTrack(index: track.id)
+                            }
+                        }
+                    }
+                    subtitleStyleMenu
+                }
+            }
+            .onPlayerMenuPresence(menuPresenceChanged)
+        } label: {
+            Image(systemName: activeSubtitleTrackIndex == nil ? "captions.bubble" : "captions.bubble.fill")
+                .font(.body.weight(.semibold))
+                .frame(width: 22, height: 22)
+                .padding(4)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Audio & Subtitles")
+    }
+
+    /// Size and colour pickers plus Background / Outline toggles; applies at once and saves to
+    /// the synced preferences (the tvOS "Subtitle Style" submenu).
+    private var subtitleStyleMenu: some View {
+        PlayerSubtitleStyleMenu(current: subtitleStyle, onSelect: selectSubtitleStyle)
+    }
+
+    private func menuPresenceChanged(_ isOpen: Bool) {
+        isMenuOpen = isOpen
+        if isOpen {
+            hudHideTask?.cancel()
+        } else {
+            scheduleHUDAutoHide()
+        }
+    }
+
+    private func selectSubtitleStyle(_ style: SubtitleStyle) {
+        pickedSubtitleStyle = style
+        scheduleHUDAutoHide()
+        Task { await session.saveSubtitleStyle(style) }
+    }
+
+    private var qualityMenu: some View {
+        Menu {
+            Group {
+                Section("Quality") {
+                    ForEach(PlayerQualityPreset.all, id: \.title) { preset in
+                        checkButton(preset.title, isOn: selectedMaxBitrate == preset.bitrate) {
+                            changeQuality(preset.bitrate)
+                        }
+                    }
+                }
+            }
+            .onPlayerMenuPresence(menuPresenceChanged)
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.body.weight(.semibold))
+                .frame(width: 22, height: 22)
+                .padding(4)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Quality")
+    }
+
+    private func checkButton(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        PlayerCheckButton(title: title, isOn: isOn) {
+            action()
+            scheduleHUDAutoHide()
+        }
+    }
+
+    private var transportControls: some View {
+        GlassEffectContainer(spacing: 28) {
+            HStack(spacing: 28) {
+                transportButton("gobackward.10", size: 24, label: "Back 10 Seconds") { skip(by: -10) }
+                transportButton(isPlaying ? "pause.fill" : "play.fill", size: 34, label: isPlaying ? "Pause" : "Play") {
+                    togglePlayPause()
+                }
+                transportButton("goforward.10", size: 24, label: "Forward 10 Seconds") { skip(by: 10) }
+            }
+        }
+        .opacity(scrubTarget == nil ? 1 : 0)
+    }
+
+    private func transportButton(_ systemImage: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            scheduleHUDAutoHide()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: size * 1.5, height: size * 1.5)
+                .padding(8)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(label)
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 6) {
+            PlayerScrubber(
+                currentTime: displayTime,
+                playbackTime: currentTime,
+                bufferedTime: bufferedPosition,
+                duration: effectiveDuration,
+                chapters: resolvedChapters,
+                trickplay: trickplay,
+                scrubTarget: $scrubTarget,
+                onScrubStart: { hudHideTask?.cancel() },
+                onCommit: { target in
+                    commitScrub(to: target)
+                }
+            )
+
+            HStack {
+                Text(DetailFormatting.timecode(ms: Int64(max(0, displayTime) * 1000.0)))
+                Spacer()
+                Text("-" + DetailFormatting.timecode(ms: Int64(max(0, effectiveDuration - displayTime) * 1000.0)))
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white.opacity(0.8))
+            .luneTabular()
+        }
+    }
+
+    // MARK: - Skip Pill & Up Next
+
+    private func skipPill(_ segment: SkipSegment) -> some View {
+        PlayerSkipPill(
+            label: skipPillLabel,
+            isCountingDown: skipState.countdownRemaining != nil,
+            bottomPadding: isHUDVisible ? 84 : 28,
+            onSkip: { performSkip(segment) },
+            onKeepWatching: cancelAutoSkip
+        )
+        .animation(.easeOut(duration: 0.2), value: isHUDVisible)
+    }
+
+    private func upNextOverlay(_ next: MediaItemSummaryDTO, phase: UpNextPhase) -> some View {
+        PlayerUpNextOverlay(
+            next: next,
+            phase: phase,
+            countdown: $upNextCountdown,
+            isDismissed: { upNextDismissed },
+            displayedSeconds: upNextDisplayedCountdown.seconds,
+            countdownTotal: upNextDisplayedCountdown.total,
+            onPlayNext: { Task { await playNextEpisode(next) } },
+            onDismiss: { dismissUpNext(phase) }
+        )
+    }
+
+    // MARK: - Status Overlays
+
+    @ViewBuilder
+    private var statusOverlay: some View {
+        if stoppedByAdmin {
+            errorCard(title: "Playback Stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
+        } else if case .error(let message) = playerState {
+            errorCard(title: "Playback Error", message: message, canRetry: true)
+        } else if playerState == .loading || isBuffering || playerState == .idle {
+            ProgressView()
+                .controlSize(.large)
+                .tint(.white)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func errorCard(title: String, message: String, canRetry: Bool) -> some View {
+        PlayerErrorCard(
+            title: title,
+            message: message,
+            onRetry: canRetry ? {
+                Task {
+                    await loadItem(
+                        itemID: activeItemID,
+                        startPositionMS: currentTime > 1 ? Int64(currentTime * 1000.0) : request.startPositionMs,
+                        preferredAudioStreamIndex: request.audioStreamIndex,
+                        subtitleStart: AetherSubtitleStart(requestID: request.subtitleID),
+                        maxBitrate: selectedMaxBitrate
+                    )
+                }
+            } : nil,
+            onClose: close
+        )
+    }
+
+    // MARK: - Actions
+
+    private func togglePlayPause() {
+        guard let engine else { return }
+        if isPlaying {
+            engine.pause()
+            Task { await syncProgressNow() }
+        } else {
+            engine.play()
+        }
+    }
+
+    /// Relative skip stacked on the pending target, so rapid taps keep advancing.
+    private func skip(by delta: Double) {
+        var target = max(0, (pendingSeekTarget ?? currentTime) + delta)
+        if effectiveDuration > 0 { target = min(effectiveDuration, target) }
+        pendingSeekTarget = target
+        seekTask?.cancel()
+        seekTask = Task {
+            await seek(to: target)
+            if pendingSeekTarget == target { pendingSeekTarget = nil }
+        }
+    }
+
+    private func commitScrub(to target: Double) {
+        scrubTarget = nil
+        pendingSeekTarget = target
+        seekTask?.cancel()
+        seekTask = Task {
+            await seek(to: target)
+            if pendingSeekTarget == target { pendingSeekTarget = nil }
+        }
+        scheduleHUDAutoHide()
+    }
+
+    private func changeQuality(_ bitrate: Int64?) {
+        guard bitrate != selectedMaxBitrate else { return }
+        selectedMaxBitrate = bitrate
+        let positionMS = Int64(max(0, currentTime) * 1000.0)
+        Task {
+            await loadItem(
+                itemID: activeItemID,
+                startPositionMS: positionMS,
+                preferredAudioStreamIndex: activeAudioTrackIndex,
+                subtitleStart: activeSubtitleTrackIndex.map(AetherSubtitleStart.engineTrack) ?? .off,
+                maxBitrate: bitrate
+            )
+        }
+    }
+
+    private func showHUDTemporarily() {
+        guard !isUpNextVisible else { return }
+        withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = true }
+        scheduleHUDAutoHide()
+    }
+
+    private func scheduleHUDAutoHide() {
+        hudHideTask?.cancel()
+        guard isPlaying, scrubTarget == nil else { return }
+        hudHideTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, isPlaying, scrubTarget == nil, !isMenuOpen, !showInfoSheet else { return }
+            withAnimation(.easeOut(duration: 0.25)) { isHUDVisible = false }
+        }
+    }
+
+    private func close() {
+        teardownAndStop()
+        router.dismissPlayback()
+    }
+
+    // MARK: - Playback Lifecycle
+
+    private func startInitialPlayback() async {
+        do {
+            let shared = try AetherEngineHolder.shared.engine()
+            engine = shared
+            pip.attach(to: shared)
+            pip.onRestore = { showHUDTemporarily() }
+        } catch {
+            initError = error.localizedDescription
+            return
+        }
+
+        activeItemID = request.itemID
+        activeTitle = request.title
+        selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
+        upNextDismissed = false
+        upNextCountdown = nil
+        playbackEnded = false
+        stoppedByAdmin = false
+        didTearDown = false
+
+        await loadItem(
+            itemID: request.itemID,
+            startPositionMS: request.startPositionMs,
+            preferredAudioStreamIndex: request.audioStreamIndex,
+            subtitleStart: AetherSubtitleStart(requestID: request.subtitleID),
+            maxBitrate: selectedMaxBitrate
+        )
+    }
+
+    private func loadItem(
+        itemID: String,
+        startPositionMS: Int64?,
+        preferredAudioStreamIndex: Int?,
+        subtitleStart: AetherSubtitleStart,
+        maxBitrate: Int64?
+    ) async {
+        guard let engine else { return }
+        progressSyncTask?.cancel()
+        seekTask?.cancel()
+        pendingSeekTarget = nil
+        scrubTarget = nil
+
+        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
+
+        let capabilities = await AppleTVCapabilities.probeForAether(
+            maxBitrate: maxBitrate,
+            startPositionMS: startPositionMS,
+            forceTranscode: maxBitrate != nil ? true : nil,
+            clientName: LuneDevice.clientName
+        )
+
+        do {
+            let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: capabilities)
+            guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
+                playerState = .error("Invalid stream URL")
+                return
+            }
+            plan = negotiated
+
+            let resumeSeconds: Double? = {
+                // An explicit start (Start Over = 0, a chapter, a Home resume) wins over the
+                // server's saved progress; under a second plays from the top.
+                if let explicit = startPositionMS {
+                    return explicit > 1000 ? Double(explicit) / 1000.0 : nil
+                }
+                if negotiated.resumePositionMS > 1000 {
+                    return Double(negotiated.resumePositionMS) / 1000.0
+                }
+                return nil
+            }()
+
+            // Lune's sidecar subtitles appear alongside the embedded tracks.
+            var externalSubtitles: [ExternalSubtitleTrack] = []
+            var sidecarPositions: [Int: Int] = [:]
+            for subtitle in negotiated.subtitles where subtitle.source == "sidecar" {
+                if let url = await session.client.resolveURL(subtitle.url) {
+                    sidecarPositions[subtitle.index] = externalSubtitles.count
+                    externalSubtitles.append(
+                        ExternalSubtitleTrack(
+                            url: url,
+                            name: subtitle.label.isEmpty ? DetailFormatting.languageDisplayName(subtitle.language) : subtitle.label,
+                            language: subtitle.language,
+                            isForced: subtitle.forced == true,
+                            isDefault: false
+                        )
+                    )
+                }
+            }
+
+            var options = LoadOptions()
+            options.externalSubtitles = externalSubtitles
+            // Start on the tracks the server picked from the user's preferences (it applies the
+            // anime Sub/Dub choice to anime only), unless the viewer chose one explicitly.
+            options.initialSubtitleTrackID = subtitleStart.initialTrackID(plan: negotiated, sidecarPositions: sidecarPositions)
+            var audioStream = preferredAudioStreamIndex
+            if audioStream == nil, negotiated.mode == "direct" {
+                audioStream = negotiated.selectedAudioIndex
+            }
+
+            engine.setNowPlayingInfo(nowPlayingInfo(title: activeTitle, detail: itemDetail))
+
+            try await engine.load(
+                url: streamURL,
+                startPosition: negotiated.mode == "direct" ? resumeSeconds : nil,
+                options: options,
+                audioSourceStreamIndex: audioStream.map(Int32.init)
+            )
+
+            pip.refresh()
+            startPeriodicProgressSync()
+            prefetchNextEpisode(itemID: itemID)
+            showHUDTemporarily()
+        } catch {
+            // A cancelled request is not a playback failure (the load was superseded or abandoned).
+            guard !error.isCancellation else { return }
+            playerState = .error(error.localizedDescription)
+        }
+
+        if let loaded = await detailFetch, activeItemID == itemID {
+            itemDetail = loaded
+            if activeTitle == nil { activeTitle = loaded.title }
+            engine.setNowPlayingInfo(nowPlayingInfo(title: loaded.title, detail: loaded))
+        }
+    }
+
+    /// Lock screen / Control Center identity. The engine fills in elapsed time, rate and duration.
+    private func nowPlayingInfo(title: String?, detail: MediaItemDetailDTO?) -> [String: Any] {
+        var info: [String: Any] = [:]
+        info[MPMediaItemPropertyTitle] = detail?.title ?? title ?? ""
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
+        if let detail, detail.kind == "episode", let seriesTitle = detail.seriesTitle {
+            info[MPMediaItemPropertyArtist] = seriesTitle
+            if let code = DetailFormatting.episodeCode(
+                season: detail.seasonNumber,
+                episode: detail.episodeNumber,
+                absolute: detail.absoluteEpisodeNumber
+            ) {
+                info[MPMediaItemPropertyAlbumTitle] = code
+            }
+        } else if let year = detail?.year, year > 0 {
+            info[MPMediaItemPropertyArtist] = String(year)
+        }
+        return info
+    }
+
+    // MARK: - Skip Segments
+
+    private func updateSkipState() {
+        let state = skipTracker.update(
+            positionMS: Int64(max(0, currentTime) * 1000.0),
+            durationMS: Int64(effectiveDuration * 1000.0),
+            policy: autoSkipPolicy
+        )
+        if state != skipState { skipState = state }
+        if state.shouldSkipNow, let segment = state.segment {
+            performSkip(segment)
+        }
+    }
+
+    /// Seeks past `segment`; credits that run to the end play the next episode instead.
+    private func performSkip(_ segment: SkipSegment) {
+        skipTracker.markHandled(segment)
+        let endsPlayback = segment.isCredits && segment.reachesEnd(durationMS: Int64(effectiveDuration * 1000.0))
+        updateSkipState()
+        if endsPlayback, let next = nextEpisode, !upNextDismissed {
+            Task { await playNextEpisode(next) }
+            return
+        }
+        var target = Double(segment.endMS) / 1000.0
+        if effectiveDuration > 1 { target = min(target, effectiveDuration - 0.5) }
+        Task { await seek(to: target) }
+    }
+
+    private func cancelAutoSkip() {
+        guard let segment = skipState.segment else { return }
+        skipTracker.markHandled(segment)
+        updateSkipState()
+    }
+
+    private func seek(to seconds: Double) async {
+        guard let engine else { return }
+        await engine.seek(to: seconds)
+        await syncProgressNow()
+    }
+
+    /// Watch Credits puts the episode back full screen; after the end of the file it closes.
+    private func dismissUpNext(_ phase: UpNextPhase) {
+        upNextDismissed = true
+        upNextCountdown = nil
+        cancelAutoSkip()
+        if phase == .ended { close() }
+    }
+
+    private func playNextEpisode(_ next: MediaItemSummaryDTO) async {
+        let finishedItemID = activeItemID
+        let finishedPositionMS = Int64(max(0, currentTime) * 1000.0)
+        upNextDismissed = false
+        upNextCountdown = nil
+        playbackEnded = false
+        activeItemID = next.id
+        activeTitle = next.title
+        itemDetail = nil
+        nextEpisode = nil
+
+        // Moving on to the next episode means this one is finished: mark it watched before
+        // stopping its session, so the watched count and Next Up move on. Otherwise it keeps
+        // the last periodic sync (often ~80% from the credits) and reads as unwatched.
+        let client = session.client
+        let oldSession = plan?.sessionID
+        Task.detached {
+            _ = try? await client.updateProgress(
+                itemID: finishedItemID,
+                positionMS: finishedPositionMS,
+                completed: true,
+                sessionID: oldSession
+            )
+            if let oldSession {
+                try? await client.stopPlaybackSession(sessionID: oldSession)
+            }
+        }
+        engine?.stop(resetDisplayCriteria: false)
+
+        await loadItem(
+            itemID: next.id,
+            startPositionMS: 0,
+            preferredAudioStreamIndex: nil,
+            subtitleStart: .serverDefault,
+            maxBitrate: selectedMaxBitrate
+        )
+    }
+
+    private func teardownAndStop() {
+        guard !didTearDown else { return }
+        didTearDown = true
+        hudHideTask?.cancel()
+        progressSyncTask?.cancel()
+        seekTask?.cancel()
+
+        let sessionIDToStop = plan?.sessionID
+        let itemIDToSync = activeItemID
+        let finalPositionMS = Int64(max(0, currentTime) * 1000.0)
+        let isCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        let client = session.client
+
+        pip.detach()
+        engine?.stop(resetDisplayCriteria: true)
+        plan = nil
+
+        Task.detached {
+            if finalPositionMS > 0 {
+                _ = try? await client.updateProgress(
+                    itemID: itemIDToSync,
+                    positionMS: finalPositionMS,
+                    completed: isCompleted ? true : nil,
+                    sessionID: sessionIDToStop
+                )
+            }
+            if let sessionIDToStop {
+                try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
+            }
+        }
+    }
+
+    private func startPeriodicProgressSync() {
+        progressSyncTask?.cancel()
+        progressSyncTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                if Task.isCancelled { return }
+                await syncProgressNow()
+            }
+        }
+    }
+
+    private func syncProgressNow(forceCompleted: Bool = false) async {
+        guard let sessionID = plan?.sessionID else { return }
+        let positionMS = Int64(max(0, currentTime) * 1000.0)
+        if !forceCompleted && abs(positionMS - lastSyncedPositionMS) < 1000 { return }
+        lastSyncedPositionMS = positionMS
+        do {
+            let progress = try await session.client.updateProgress(
+                itemID: activeItemID,
+                positionMS: positionMS,
+                completed: forceCompleted ? true : nil,
+                sessionID: sessionID
+            )
+            if progress.sessionStopped == true {
+                engine?.stop(resetDisplayCriteria: true)
+                stoppedByAdmin = true
+            }
+        } catch {
+            // Keep playback uninterrupted on transient sync errors.
+        }
+    }
+
+    private func prefetchNextEpisode(itemID: String) {
+        Task {
+            if let next = try? await session.client.nextEpisode(itemID: itemID), activeItemID == itemID {
+                nextEpisode = next
+            }
+        }
+    }
+}
+
+// MARK: - Scrubber
+
+/// Draggable timeline with buffered range, chapter ticks and a trickplay thumbnail above the
+/// thumb while dragging. Playback keeps running until the drag ends, then seeks once.
+private struct PlayerScrubber: View {
+    let currentTime: Double
+    let playbackTime: Double
+    let bufferedTime: Double
+    let duration: Double
+    let chapters: [LuneKit.ChapterInfo]
+    let trickplay: TrickplayPreviewStore
+    @Binding var scrubTarget: Double?
+    let onScrubStart: () -> Void
+    let onCommit: (Double) -> Void
+
+    private let previewWidth: CGFloat = 176
+
+    var body: some View {
+        let total = max(1, duration)
+        let progress = min(max(currentTime / total, 0), 1)
+        let buffered = min(max(bufferedTime / total, 0), 1)
+        let isScrubbing = scrubTarget != nil
+        let barHeight: CGFloat = isScrubbing ? 10 : 6
+
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.22))
+                Capsule().fill(Color.white.opacity(0.32))
+                    .frame(width: geo.size.width * buffered)
+                Capsule().fill(Color.white)
+                    .frame(width: geo.size.width * progress)
+
+                ForEach(chapters) { chapter in
+                    let fraction = min(max((Double(chapter.startMS) / 1000.0) / total, 0), 1)
+                    if fraction > 0.01 && fraction < 0.99 {
+                        Rectangle()
+                            .fill(Color.black.opacity(0.6))
+                            .frame(width: 2)
+                            .offset(x: geo.size.width * fraction)
+                    }
+                }
+            }
+            .frame(height: barHeight)
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .leading) {
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: isScrubbing ? 22 : 14, height: isScrubbing ? 22 : 14)
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                    .offset(x: geo.size.width * progress - (isScrubbing ? 11 : 7))
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let scrubTarget {
+                    let x = min(max(geo.size.width * progress - previewWidth / 2, 0), max(0, geo.size.width - previewWidth))
+                    ScrubPreview(
+                        image: trickplay.tile(atSeconds: scrubTarget),
+                        aspectRatio: trickplay.aspectRatio,
+                        hasTrickplay: trickplay.info != nil,
+                        targetTime: scrubTarget,
+                        width: previewWidth
+                    )
+                    .offset(x: x, y: -(geo.size.height + 8))
+                    .transition(.opacity)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard duration > 0 else { return }
+                        if scrubTarget == nil { onScrubStart() }
+                        let fraction = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                        scrubTarget = fraction * duration
+                    }
+                    .onEnded { _ in
+                        guard let target = scrubTarget else { return }
+                        onCommit(target)
+                    }
+            )
+            .animation(.easeOut(duration: 0.15), value: isScrubbing)
+        }
+        .frame(height: 30)
+        .accessibilityElement()
+        .accessibilityLabel("Playback position")
+        .accessibilityValue(DetailFormatting.timecode(ms: Int64(max(0, playbackTime) * 1000.0)))
+        .accessibilityAdjustableAction { direction in
+            let delta: Double = direction == .increment ? 10 : -10
+            onCommit(min(max(0, playbackTime + delta), max(duration, 0)))
+        }
+    }
+}
+
+private struct ScrubPreview: View {
+    let image: CGImage?
+    let aspectRatio: CGFloat
+    let hasTrickplay: Bool
+    let targetTime: Double
+    let width: CGFloat
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if hasTrickplay {
+                ZStack {
+                    Color.black
+                    if let image {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
+                }
+                .frame(width: width, height: width / max(aspectRatio, 0.1))
+                .clipShape(RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                )
+            }
+            Text(DetailFormatting.timecode(ms: Int64(max(0, targetTime) * 1000.0)))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
+                .luneTabular()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.black.opacity(0.6), in: Capsule())
+        }
+        .frame(width: width)
+        .allowsHitTesting(false)
+    }
+}

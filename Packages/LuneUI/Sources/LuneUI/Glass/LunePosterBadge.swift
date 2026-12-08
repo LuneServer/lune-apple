@@ -100,10 +100,29 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
 /// and sits `LunePosterBadge.inset` from the poster edges, centred on one line, so a top-left
 /// badge and a top-right badge always line up.
 public struct LunePosterBadge: View {
+    #if os(tvOS)
     /// Shared height of every top-corner poster overlay.
     public static let height: CGFloat = 28
     /// Shared inset of top-corner poster overlays from the poster edges.
     public static let inset: CGFloat = 12
+    static let iconSize: CGFloat = 11
+    static let textSize: CGFloat = 14
+    static let textPadding: CGFloat = 9
+    static let ratingPadding: CGFloat = 6
+    /// Watched checkmark glyph size.
+    static let checkSize: CGFloat = 13
+    #else
+    /// Shared height of every top-corner poster overlay (phone / tablet posters are ~110–180 pt wide).
+    public static let height: CGFloat = 20
+    /// Shared inset of top-corner poster overlays from the poster edges.
+    public static let inset: CGFloat = 6
+    static let iconSize: CGFloat = 8
+    static let textSize: CGFloat = 10
+    static let textPadding: CGFloat = 6
+    static let ratingPadding: CGFloat = 4
+    /// Watched checkmark glyph size.
+    static let checkSize: CGFloat = 9
+    #endif
 
     public let item: LunePosterBadgeItem
 
@@ -155,10 +174,10 @@ public struct LunePosterBadge: View {
             HStack(spacing: 4) {
                 if let systemImage = item.systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: Self.iconSize, weight: .semibold))
                 }
                 Text(item.text)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: Self.textSize, weight: .semibold))
                     .tracking(0.4)
                     .luneTabular()
             }
@@ -169,7 +188,7 @@ public struct LunePosterBadge: View {
     public var body: some View {
         label
             .lineLimit(1)
-            .padding(.horizontal, item.rating == nil ? 9 : 6)
+            .padding(.horizontal, item.rating == nil ? Self.textPadding : Self.ratingPadding)
             .frame(height: Self.height)
             .background(Color.black.opacity(0.58), in: Capsule())
             .glassEffect(.clear, in: Capsule())

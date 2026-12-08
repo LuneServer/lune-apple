@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: dev.luneserver.lune
   deploymentTarget:
     tvOS: "26.0"
+    iOS: "26.0"
   createIntermediateGroups: true
   defaultConfig: Debug
 
@@ -22,6 +23,8 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Apps/LuneTV/Sources
+      - path: Apps/Shared/Sources
+      - path: Apps/Shared/Resources
       - path: Apps/LuneTV/Resources
         excludes:
           - Info.plist
@@ -36,6 +39,41 @@ targets:
         INFOPLIST_FILE: Apps/LuneTV/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "3"
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: LuneKit
+      - package: LuneUI
+      - package: AetherEngine
+    scheme:
+      testTargets: []
+      gatherCoverageData: false
+
+  LuneiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Apps/LuneiOS/Sources
+      - path: Apps/Shared/Sources
+      - path: Apps/Shared/Resources
+      - path: Apps/LuneiOS/Resources
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_NAME: Lune
+        PRODUCT_BUNDLE_IDENTIFIER: dev.luneserver.lune.ios
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        INFOPLIST_FILE: Apps/LuneiOS/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         GENERATE_INFOPLIST_FILE: NO
     dependencies:

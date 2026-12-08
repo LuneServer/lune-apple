@@ -77,7 +77,7 @@ public actor LuneClient {
             throw LuneAPIError.invalidServerURL(rawInput)
         }
         if !trimmed.contains("://") {
-            trimmed = "https://\(trimmed)"
+            trimmed = "\(defaultScheme(forSchemelessAddress: trimmed))://\(trimmed)"
         }
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
@@ -90,6 +90,23 @@ public actor LuneClient {
             throw LuneAPIError.invalidServerURL(rawInput)
         }
         return url
+    }
+
+    /// Scheme for an address typed without one. A Lune server on the LAN speaks plain HTTP on
+    /// `:5863` (`LUNE_EDGE_MODE=local`), so LAN-looking addresses (IP literals, `localhost`,
+    /// `*.local`, or the default port) get `http`; domains and Tailscale names get `https`.
+    static func defaultScheme(forSchemelessAddress address: String) -> String {
+        guard let components = URLComponents(string: "placeholder://\(address)"),
+              let rawHost = components.host?.lowercased(), !rawHost.isEmpty else {
+            return "https"
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if components.port == 5863 { return "http" }
+        if host == "localhost" || host.hasSuffix(".local") { return "http" }
+        let isIPv4 = host.split(separator: ".").count == 4
+            && host.split(separator: ".").allSatisfy { UInt8($0) != nil }
+        let isIPv6 = host.contains(":") && host.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+        return isIPv4 || isIPv6 ? "http" : "https"
     }
 
     public func setBaseURL(_ url: URL) {
@@ -195,6 +212,18 @@ public actor LuneClient {
         )
         await applyTokenResponse(token)
         return token
+    }
+
+    /// Approves another device's pairing code for the signed-in user (`POST /api/v1/auth/device/approve`).
+    /// Unknown or expired codes fail with `LuneAPIError.notFound`.
+    @discardableResult
+    public func approveDevice(userCode: String) async throws -> DeviceApproveResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/auth/device/approve",
+            body: DeviceApproveRequest(userCode: userCode),
+            authenticated: true
+        )
     }
 
     public func login(

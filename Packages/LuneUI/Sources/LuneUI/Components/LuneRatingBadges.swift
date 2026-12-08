@@ -65,6 +65,7 @@ public struct LuneRatingBadge: View {
     }
 
     private var isCompact: Bool { size == .compact }
+    #if os(tvOS)
     private var chipFont: Font { .system(size: isCompact ? 11 : 14, weight: .heavy) }
     private var scoreFont: Font { .system(size: isCompact ? 14 : 21, weight: .semibold) }
     private var labelFont: Font { .system(size: isCompact ? 12 : 16, weight: .medium) }
@@ -74,6 +75,19 @@ public struct LuneRatingBadge: View {
     private var chipRadius: CGFloat { isCompact ? 4 : 5 }
     private var dotSize: CGFloat { isCompact ? 8 : 10 }
     private var spacing: CGFloat { isCompact ? 5 : 7 }
+    #else
+    // iPhone / iPad: `.regular` sits inline with a subheadline meta line, `.compact` inside the
+    // 20 pt poster overlay badge.
+    private var chipFont: Font { .system(size: isCompact ? 8 : 10, weight: .heavy) }
+    private var scoreFont: Font { .system(size: isCompact ? 10.5 : 15, weight: .semibold) }
+    private var labelFont: Font { .system(size: isCompact ? 9 : 12, weight: .medium) }
+    private var metacriticFont: Font { .system(size: isCompact ? 9 : 11, weight: .bold) }
+    private var chipHPadding: CGFloat { isCompact ? 3 : 4 }
+    private var chipVPadding: CGFloat { isCompact ? 1 : 1.5 }
+    private var chipRadius: CGFloat { isCompact ? 3 : 4 }
+    private var dotSize: CGFloat { isCompact ? 6 : 8 }
+    private var spacing: CGFloat { isCompact ? 3 : 5 }
+    #endif
 
     private var resolvedScoreColor: Color { scoreColor ?? LuneColor.inkStrong }
     private var resolvedLabelColor: Color { labelColor ?? LuneColor.inkSecondary }
@@ -180,13 +194,19 @@ public struct LuneRatingBadge: View {
 public struct LuneRatingBadgesView: View {
     public let items: [LuneRatingBadgeItem]
 
+    #if os(tvOS)
+    private static let spacing: CGFloat = 14
+    #else
+    private static let spacing: CGFloat = 10
+    #endif
+
     public init(items: [LuneRatingBadgeItem]) {
         self.items = items
     }
 
     public var body: some View {
         if !items.isEmpty {
-            HStack(spacing: 14) {
+            HStack(spacing: Self.spacing) {
                 ForEach(items) { item in
                     LuneRatingBadge(item)
                 }

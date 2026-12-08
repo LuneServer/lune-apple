@@ -150,7 +150,7 @@ public struct LunePosterWatchedBadge: View {
 
     public var body: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 13, weight: .bold))
+            .font(.system(size: LunePosterBadge.checkSize, weight: .bold))
             .foregroundStyle(LuneColor.onMedia)
             .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
             .background(Color.black.opacity(0.62), in: Circle())

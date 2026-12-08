@@ -2,230 +2,15 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-private enum RequestsSectionTab: String, CaseIterable, Identifiable, Hashable {
-    case trending
-    case movies
-    case tv
-    case anime
-    case myRequests
-    case allRequests
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .trending: return "Trending"
-        case .movies: return "Movies"
-        case .tv: return "TV Shows"
-        case .anime: return "Anime"
-        case .myRequests: return "My Requests"
-        case .allRequests: return "All Requests"
-        }
-    }
-
-    var isDiscover: Bool {
-        switch self {
-        case .trending, .movies, .tv, .anime: return true
-        case .myRequests, .allRequests: return false
-        }
-    }
-}
-
-private enum DiscoverSortOption: String, CaseIterable, Sendable, Hashable {
-    case popularity
-    case rating
-    case newest
-    case upcoming
-
-    var label: String {
-        switch self {
-        case .popularity: return "Most Popular"
-        case .rating: return "Top Rated"
-        case .newest: return "Newest"
-        case .upcoming: return "Upcoming"
-        }
-    }
-}
-
-private enum DiscoverDateFilter: Sendable, Hashable {
-    case any
-    case last90Days
-    case decade(Int)
-    case year(Int)
-
-    var label: String {
-        switch self {
-        case .any: return "Year"
-        case .last90Days: return "Last 90d"
-        case let .decade(d): return "\(d)s"
-        case let .year(y): return String(y)
-        }
-    }
-
-    var yearParam: Int? {
-        if case let .year(y) = self { return y }
-        return nil
-    }
-
-    func dateRangeParams(now: Date = Date()) -> (from: String, to: String)? {
-        switch self {
-        case .any, .year:
-            return nil
-        case .last90Days:
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "yyyy-MM-dd"
-            let fromDate = now.addingTimeInterval(-90 * 86_400)
-            return (formatter.string(from: fromDate), formatter.string(from: now))
-        case let .decade(d):
-            return ("\(d)-01-01", "\(d + 9)-12-31")
-        }
-    }
-}
-
-private struct DiscoverGenreOption: Identifiable, Sendable, Hashable {
-    let id: Int
-    let name: String
-}
-
-private struct DiscoverLanguageOption: Identifiable, Sendable, Hashable {
-    let code: String
-    let label: String
-    var id: String { code }
-}
-
-private enum DiscoverFilterCatalog {
-    static let movieGenres: [DiscoverGenreOption] = [
-        .init(id: 28, name: "Action"),
-        .init(id: 12, name: "Adventure"),
-        .init(id: 16, name: "Animation"),
-        .init(id: 35, name: "Comedy"),
-        .init(id: 80, name: "Crime"),
-        .init(id: 99, name: "Documentary"),
-        .init(id: 18, name: "Drama"),
-        .init(id: 10751, name: "Family"),
-        .init(id: 14, name: "Fantasy"),
-        .init(id: 36, name: "History"),
-        .init(id: 27, name: "Horror"),
-        .init(id: 10402, name: "Music"),
-        .init(id: 9648, name: "Mystery"),
-        .init(id: 10749, name: "Romance"),
-        .init(id: 878, name: "Sci-Fi"),
-        .init(id: 53, name: "Thriller"),
-        .init(id: 10752, name: "War"),
-        .init(id: 37, name: "Western")
-    ]
-
-    static let tvGenres: [DiscoverGenreOption] = [
-        .init(id: 10759, name: "Action & Adventure"),
-        .init(id: 16, name: "Animation"),
-        .init(id: 35, name: "Comedy"),
-        .init(id: 80, name: "Crime"),
-        .init(id: 99, name: "Documentary"),
-        .init(id: 18, name: "Drama"),
-        .init(id: 10751, name: "Family"),
-        .init(id: 10762, name: "Kids"),
-        .init(id: 9648, name: "Mystery"),
-        .init(id: 10765, name: "Sci-Fi & Fantasy"),
-        .init(id: 10768, name: "War & Politics"),
-        .init(id: 37, name: "Western")
-    ]
-
-    static let animeGenres: [DiscoverGenreOption] = tvGenres.filter { $0.id != 16 }
-
-    static let languages: [DiscoverLanguageOption] = [
-        .init(code: "en", label: "English"),
-        .init(code: "ja", label: "Japanese"),
-        .init(code: "ko", label: "Korean"),
-        .init(code: "fr", label: "French"),
-        .init(code: "es", label: "Spanish"),
-        .init(code: "de", label: "German"),
-        .init(code: "zh", label: "Chinese"),
-        .init(code: "it", label: "Italian")
-    ]
-
-    static let decades: [Int] = [2020, 2010, 2000, 1990, 1980]
-
-    static var years: [Int] {
-        let maxYear = Calendar(identifier: .gregorian).component(.year, from: Date()) + 1
-        return Array((1970...max(1970, maxYear)).reversed())
-    }
-
-    static func genres(for tab: RequestsSectionTab) -> [DiscoverGenreOption] {
-        switch tab {
-        case .tv: return tvGenres
-        case .anime: return animeGenres
-        default: return movieGenres
-        }
-    }
-}
-
-private struct DiscoverFilterState: Sendable, Hashable {
-    var sort: DiscoverSortOption = .popularity
-    var genreID: Int?
-    var dateFilter: DiscoverDateFilter = .any
-    var minRating: Int?
-    var language: String?
-
-    var hasActiveFilters: Bool {
-        sort != .popularity
-            || genreID != nil
-            || dateFilter != .any
-            || minRating != nil
-            || language != nil
-    }
-
-    mutating func reset() {
-        sort = .popularity
-        genreID = nil
-        dateFilter = .any
-        minRating = nil
-        language = nil
-    }
-}
-
 /// Native Apple TV Media Requests & TMDB Discover screen.
 /// Shown only when `systemInfo.requests_enabled == true` and the user has request permissions.
 struct RequestsView: View {
     @Environment(AuthSession.self) private var session
     @Environment(\.luneNavigate) private var navigate
 
-    @State private var activeTab: RequestsSectionTab = .trending
-    @State private var discoverFilters = DiscoverFilterState()
-    @State private var hideInLibrary: Bool = false
+    @State private var model = RequestsBrowseModel()
     @State private var showSearchSheet: Bool = false
     @State private var pendingSearchSelection: AnnotatedDiscoverItem?
-
-    @State private var discoverItems: [AnnotatedDiscoverItem] = []
-    /// The Discover page to request next (the server's `next_page`, which can skip pages it
-    /// already read into one response) and whether it exists.
-    @State private var nextDiscoverPage: Int = 2
-    @State private var serverHasMorePages: Bool = false
-    @State private var isLoadingDiscover: Bool = false
-    @State private var isLoadingMore: Bool = false
-    /// Bumped on every tab reload so an in-flight `loadNextDiscoverPageIfNeeded()`
-    /// from a previous tab can't append stale results to the fresh grid.
-    @State private var loadGeneration: Int = 0
-
-    /// Start fetching the next page once a card within this many entries of the
-    /// end scrolls into view (two rows of the 6-column grid).
-    private let prefetchThreshold = 12
-
-    /// Most Discover pages one `loadNextDiscoverPageIfNeeded()` call fetches while looking
-    /// for a visible card (empty or fully filtered pages).
-    private let maxPagesPerLoad = 10
-
-    private var hasMoreDiscoverPages: Bool {
-        serverHasMorePages
-    }
-
-    @State private var requestsList: [MediaRequestDTO] = []
-    @State private var pendingCount: Int = 0
-    @State private var isLoadingRequests: Bool = false
-
-    @State private var errorMessage: String?
     @State private var selectedDiscoverItem: AnnotatedDiscoverItem?
     @State private var pendingLibraryDestination: AppDestination?
     @State private var selectedRequest: MediaRequestDTO?
@@ -234,45 +19,10 @@ struct RequestsView: View {
         session.currentUser?.role == "admin"
     }
 
-    private var availableTabs: [RequestsSectionTab] {
-        var tabs: [RequestsSectionTab] = [.trending, .movies, .tv, .anime, .myRequests]
-        if isAdmin {
-            tabs.append(.allRequests)
-        }
-        return tabs
-    }
-
-    private var visibleDiscoverItems: [AnnotatedDiscoverItem] {
-        guard hideInLibrary else { return discoverItems }
-        return discoverItems.filter { !$0.inLibrary }
-    }
-
     private let gridColumns = Array(
         repeating: GridItem(.fixed(250), spacing: 40, alignment: .top),
         count: 6
     )
-
-    private var discoverReloadKey: String {
-        "\(activeTab.rawValue)|\(discoverFilters.hashValue)|\(session.primaryRatingSource.rawValue)"
-    }
-
-    private var availableGenres: [DiscoverGenreOption] {
-        DiscoverFilterCatalog.genres(for: activeTab)
-    }
-
-    private var selectedGenreName: String? {
-        guard let genreID = discoverFilters.genreID else { return nil }
-        return availableGenres.first(where: { $0.id == genreID })?.name
-    }
-
-    private var selectedLanguageLabel: String? {
-        guard let code = discoverFilters.language else { return nil }
-        return DiscoverFilterCatalog.languages.first(where: { $0.code == code })?.label
-    }
-
-    private var hasAnyDiscoverFilter: Bool {
-        discoverFilters.hasActiveFilters || hideInLibrary
-    }
 
     var body: some View {
         ZStack {
@@ -282,9 +32,9 @@ struct RequestsView: View {
                 VStack(alignment: .leading, spacing: 36) {
                     headerAndControls
 
-                    if let errorMessage, discoverItems.isEmpty && requestsList.isEmpty {
+                    if let errorMessage = model.errorMessage, model.discoverItems.isEmpty && model.requestsList.isEmpty {
                         errorState(errorMessage)
-                    } else if activeTab.isDiscover {
+                    } else if model.activeTab.isDiscover {
                         discoverGridContent
                     } else {
                         requestsGridContent
@@ -295,18 +45,12 @@ struct RequestsView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .task(id: discoverReloadKey) {
-            await loadCurrentTab()
+        .task(id: model.reloadKey(ratingSource: session.primaryRatingSource)) {
+            await model.loadCurrentTab(client: session.client)
         }
-        .onChange(of: activeTab) { _, newTab in
-            if let genreID = discoverFilters.genreID,
-               !DiscoverFilterCatalog.genres(for: newTab).contains(where: { $0.id == genreID }) {
-                discoverFilters.genreID = nil
-            }
-        }
-        .onChange(of: hideInLibrary) { _, isHiding in
-            if isHiding && activeTab.isDiscover && visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
-                Task { await loadNextDiscoverPageIfNeeded() }
+        .onChange(of: model.hideInLibrary) { _, isHiding in
+            if isHiding && model.activeTab.isDiscover && model.visibleDiscoverItems.isEmpty && model.hasMoreDiscoverPages {
+                Task { await model.loadNextPageIfNeeded(client: session.client) }
             }
         }
         .fullScreenCover(isPresented: $showSearchSheet, onDismiss: {
@@ -337,10 +81,13 @@ struct RequestsView: View {
                     selectedDiscoverItem = nil
                 },
                 onRequestCreated: { created in
-                    applyCreatedRequest(created)
+                    model.applyCreatedRequest(created)
+                    if let selected = selectedDiscoverItem {
+                        selectedDiscoverItem = model.currentItem(matching: selected) ?? selected
+                    }
                 },
                 onRequestCancelled: { requestID in
-                    applyCancelledRequest(requestID: requestID)
+                    model.applyCancelledRequest(requestID: requestID)
                 }
             )
             // A full-screen title page over its artwork: dark in both themes, like the item page.
@@ -352,7 +99,7 @@ struct RequestsView: View {
                 canDelete: req.status == "pending" || isAdmin,
                 onDeleted: { deletedID in
                     selectedRequest = nil
-                    applyCancelledRequest(requestID: deletedID)
+                    model.applyCancelledRequest(requestID: deletedID)
                 }
             )
             .luneCinemaBand()
@@ -361,21 +108,15 @@ struct RequestsView: View {
 
     // MARK: - Header & Filter Bar
 
-    private func tabLabel(for tab: RequestsSectionTab) -> String {
-        guard pendingCount > 0 else { return tab.label }
-        let badgeTab: RequestsSectionTab = isAdmin ? .allRequests : .myRequests
-        return tab == badgeTab ? "\(tab.label) (\(pendingCount))" : tab.label
-    }
-
     private var headerAndControls: some View {
         VStack(alignment: .leading, spacing: 18) {
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassEffectContainer(spacing: 14) {
                     HStack(spacing: 14) {
-                        ForEach(availableTabs) { tab in
-                            let isSelected = activeTab == tab
-                            LuneSecondaryGlassButton(tabLabel(for: tab), isActive: isSelected) {
-                                activeTab = tab
+                        ForEach(model.availableTabs(isAdmin: isAdmin)) { tab in
+                            let isSelected = model.activeTab == tab
+                            LuneSecondaryGlassButton(model.tabLabel(for: tab, isAdmin: isAdmin), isActive: isSelected) {
+                                model.activeTab = tab
                             }
                         }
 
@@ -391,7 +132,7 @@ struct RequestsView: View {
             .scrollClipDisabled()
             .focusSection()
 
-            if activeTab.isDiscover {
+            if model.activeTab.isDiscover {
                 discoverFilterBar
             }
         }
@@ -403,16 +144,16 @@ struct RequestsView: View {
             HStack(spacing: 22) {
                 // Sort picker
                 FilterMenuPill(
-                    title: discoverFilters.sort.label,
+                    title: model.filters.sort.label,
                     dialogTitle: "Sort By",
                     systemImage: "arrow.up.arrow.down",
-                    isActive: discoverFilters.sort != .popularity
+                    isActive: model.filters.sort != .popularity
                 ) {
                     ForEach(DiscoverSortOption.allCases, id: \.self) { option in
                         Button {
-                            discoverFilters.sort = option
+                            model.filters.sort = option
                         } label: {
-                            if discoverFilters.sort == option {
+                            if model.filters.sort == option {
                                 Label(option.label, systemImage: "checkmark")
                             } else {
                                 Text(option.label)
@@ -423,17 +164,17 @@ struct RequestsView: View {
 
                 // Genre picker
                 FilterMenuPill(
-                    title: selectedGenreName ?? "Genre",
+                    title: model.selectedGenreName ?? "Genre",
                     dialogTitle: "Genre",
                     systemImage: "tag",
-                    isActive: discoverFilters.genreID != nil
+                    isActive: model.filters.genreID != nil
                 ) {
-                    Button("All Genres") { discoverFilters.genreID = nil }
-                    ForEach(availableGenres) { genre in
+                    Button("All Genres") { model.filters.genreID = nil }
+                    ForEach(model.availableGenres) { genre in
                         Button {
-                            discoverFilters.genreID = genre.id
+                            model.filters.genreID = genre.id
                         } label: {
-                            if discoverFilters.genreID == genre.id {
+                            if model.filters.genreID == genre.id {
                                 Label(genre.name, systemImage: "checkmark")
                             } else {
                                 Text(genre.name)
@@ -444,16 +185,16 @@ struct RequestsView: View {
 
                 // Year / Timeframe picker
                 FilterMenuPill(
-                    title: discoverFilters.dateFilter.label,
+                    title: model.filters.dateFilter.label,
                     dialogTitle: "Year",
                     systemImage: "calendar",
-                    isActive: discoverFilters.dateFilter != .any
+                    isActive: model.filters.dateFilter != .any
                 ) {
-                    Button("Any Year") { discoverFilters.dateFilter = .any }
+                    Button("Any Year") { model.filters.dateFilter = .any }
                     Button {
-                        discoverFilters.dateFilter = .last90Days
+                        model.filters.dateFilter = .last90Days
                     } label: {
-                        if discoverFilters.dateFilter == .last90Days {
+                        if model.filters.dateFilter == .last90Days {
                             Label("Last 90 Days", systemImage: "checkmark")
                         } else {
                             Text("Last 90 Days")
@@ -461,10 +202,10 @@ struct RequestsView: View {
                     }
                     ForEach(DiscoverFilterCatalog.decades, id: \.self) { decade in
                         Button {
-                            discoverFilters.dateFilter = .decade(decade)
+                            model.filters.dateFilter = .decade(decade)
                         } label: {
                             let label = "\(decade)s"
-                            if discoverFilters.dateFilter == .decade(decade) {
+                            if model.filters.dateFilter == .decade(decade) {
                                 Label(label, systemImage: "checkmark")
                             } else {
                                 Text(label)
@@ -473,9 +214,9 @@ struct RequestsView: View {
                     }
                     ForEach(DiscoverFilterCatalog.years, id: \.self) { year in
                         Button {
-                            discoverFilters.dateFilter = .year(year)
+                            model.filters.dateFilter = .year(year)
                         } label: {
-                            if discoverFilters.dateFilter == .year(year) {
+                            if model.filters.dateFilter == .year(year) {
                                 Label(String(year), systemImage: "checkmark")
                             } else {
                                 Text(String(year))
@@ -486,17 +227,17 @@ struct RequestsView: View {
 
                 // Minimum score picker
                 FilterMenuPill(
-                    title: discoverFilters.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
+                    title: model.filters.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
                     dialogTitle: "Minimum Score",
                     systemImage: "star",
-                    isActive: discoverFilters.minRating != nil
+                    isActive: model.filters.minRating != nil
                 ) {
-                    Button("Any Score") { discoverFilters.minRating = nil }
+                    Button("Any Score") { model.filters.minRating = nil }
                     ForEach([7, 8, 9], id: \.self) { minimum in
                         Button {
-                            discoverFilters.minRating = minimum
+                            model.filters.minRating = minimum
                         } label: {
-                            if discoverFilters.minRating == minimum {
+                            if model.filters.minRating == minimum {
                                 Label(ratingSource.minimumScoreLabel(minimum), systemImage: "checkmark")
                             } else {
                                 Text(ratingSource.minimumScoreLabel(minimum))
@@ -507,17 +248,17 @@ struct RequestsView: View {
 
                 // Original language picker
                 FilterMenuPill(
-                    title: selectedLanguageLabel ?? "Language",
+                    title: model.selectedLanguageLabel ?? "Language",
                     dialogTitle: "Language",
                     systemImage: "globe",
-                    isActive: discoverFilters.language != nil
+                    isActive: model.filters.language != nil
                 ) {
-                    Button("Any Language") { discoverFilters.language = nil }
+                    Button("Any Language") { model.filters.language = nil }
                     ForEach(DiscoverFilterCatalog.languages) { lang in
                         Button {
-                            discoverFilters.language = lang.code
+                            model.filters.language = lang.code
                         } label: {
-                            if discoverFilters.language == lang.code {
+                            if model.filters.language == lang.code {
                                 Label(lang.label, systemImage: "checkmark")
                             } else {
                                 Text(lang.label)
@@ -529,16 +270,15 @@ struct RequestsView: View {
                 // Not in Library toggle
                 LuneSecondaryGlassButton(
                     "Not in Library",
-                    systemImage: hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
-                    isActive: hideInLibrary
+                    systemImage: model.hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
+                    isActive: model.hideInLibrary
                 ) {
-                    hideInLibrary.toggle()
+                    model.hideInLibrary.toggle()
                 }
 
-                if hasAnyDiscoverFilter {
+                if model.hasAnyDiscoverFilter {
                     LuneSecondaryGlassButton("Clear", systemImage: "xmark") {
-                        discoverFilters.reset()
-                        hideInLibrary = false
+                        model.clearFilters()
                     }
                 }
             }
@@ -553,35 +293,29 @@ struct RequestsView: View {
 
     @ViewBuilder
     private var discoverGridContent: some View {
-        if (isLoadingDiscover || isLoadingMore) && visibleDiscoverItems.isEmpty {
+        if (model.isLoadingDiscover || model.isLoadingMore) && model.visibleDiscoverItems.isEmpty {
             loadingState("Discovering titles…")
-        } else if visibleDiscoverItems.isEmpty {
-            emptyState(
-                title: hideInLibrary && !discoverItems.isEmpty ? "Everything Here is in Your Library" : "No Titles Found",
-                message: hideInLibrary && !discoverItems.isEmpty
-                    ? "Turn off \"Not in Library\" to see all matching titles."
-                    : discoverFilters.hasActiveFilters
-                        ? "Try adjusting or clearing your active filters."
-                        : "Try another category or search for a different title."
-            )
+        } else if model.visibleDiscoverItems.isEmpty {
+            let empty = model.discoverEmptyState
+            emptyState(title: empty.title, message: empty.message)
         } else {
             VStack(alignment: .leading, spacing: 24) {
-                let prefetchIDs = Set(visibleDiscoverItems.suffix(prefetchThreshold).map(\.id))
+                let prefetchIDs = model.prefetchIDs
                 LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 56) {
-                    ForEach(visibleDiscoverItems) { item in
+                    ForEach(model.visibleDiscoverItems) { item in
                         LunePosterCard(
                             title: item.title,
-                            subtitle: discoverSubtitle(for: item),
+                            subtitle: RequestsFormat.discoverSubtitle(for: item),
                             artworkPath: item.posterURL,
-                            badges: Self.discoverTypeBadges(for: item),
-                            trailingBadges: Self.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
+                            badges: RequestsFormat.typeBadges(for: item),
+                            trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),
                             isWatched: item.inLibrary
                         ) {
                             selectedDiscoverItem = item
                         }
                         .onAppear {
                             if prefetchIDs.contains(item.id) {
-                                Task { await loadNextDiscoverPageIfNeeded() }
+                                Task { await model.loadNextPageIfNeeded(client: session.client) }
                             }
                         }
                     }
@@ -591,12 +325,12 @@ struct RequestsView: View {
                 .focusSection()
 
                 // Non-focusable footer matching LibraryBrowseView so focus never drops.
-                if hasMoreDiscoverPages {
+                if model.hasMoreDiscoverPages {
                     HStack {
                         Spacer()
                         ProgressView()
                             .tint(LuneColor.inkSecondary)
-                            .opacity(isLoadingMore ? 1 : 0)
+                            .opacity(model.isLoadingMore ? 1 : 0)
                         Spacer()
                     }
                     .frame(height: 60)
@@ -610,21 +344,21 @@ struct RequestsView: View {
 
     @ViewBuilder
     private var requestsGridContent: some View {
-        if isLoadingRequests && requestsList.isEmpty {
+        if model.isLoadingRequests && model.requestsList.isEmpty {
             loadingState("Loading requests…")
-        } else if requestsList.isEmpty {
+        } else if model.requestsList.isEmpty {
             emptyState(
-                title: activeTab == .allRequests ? "No Requests Yet" : "You Haven't Requested Anything Yet",
+                title: model.requestsEmptyTitle,
                 message: "Browse Trending, Movies, TV Shows, or Anime above to request titles for your server."
             )
         } else {
             LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 56) {
-                ForEach(requestsList) { req in
+                ForEach(model.requestsList) { req in
                     LunePosterCard(
                         title: req.title,
-                        subtitle: requestSubtitle(for: req),
+                        subtitle: RequestsFormat.requestSubtitle(for: req, showsRequester: model.activeTab == .allRequests),
                         artworkPath: req.posterURL,
-                        badges: [statusBadge(for: req.status)]
+                        badges: [RequestsFormat.statusBadge(for: req.status)]
                     ) {
                         selectedRequest = req
                     }
@@ -677,7 +411,7 @@ struct RequestsView: View {
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
                 LunePrimaryButton("Try Again", systemImage: "arrow.clockwise") {
-                    Task { await loadCurrentTab() }
+                    Task { await model.loadCurrentTab(client: session.client) }
                 }
             }
         }
@@ -686,257 +420,6 @@ struct RequestsView: View {
         .padding(.vertical, 80)
     }
 
-    private func discoverSubtitle(for item: AnnotatedDiscoverItem) -> String? {
-        Self.discoverSubtitleText(for: item)
-    }
-
-    fileprivate static func discoverSubtitleText(for item: AnnotatedDiscoverItem) -> String? {
-        var parts: [String] = []
-        if let year = item.year, year > 0 {
-            parts.append(String(year))
-        }
-        if item.inLibrary {
-            parts.append("In Library")
-        } else if let status = item.requestStatus, !status.isEmpty {
-            parts.append(statusLabel(for: status))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
-    fileprivate static func discoverTypeBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
-        if item.isAnime {
-            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: "sparkles")]
-        }
-        if item.mediaType == "tv" {
-            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: "tv")]
-        }
-        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: "film")]
-    }
-
-    /// Top-right rating badge using the effective rating rule, matching lune-web.
-    fileprivate static func discoverRatingBadges(
-        for item: AnnotatedDiscoverItem,
-        activeSources: [RatingSource]
-    ) -> [LunePosterBadgeItem] {
-        guard let score = LuneShellFormat.posterRating(
-            rating: item.rating,
-            ratingVotes: item.ratingVotes,
-            externalRatings: item.externalRatings,
-            activeSources: activeSources,
-            isEpisode: false
-        ) else {
-            return []
-        }
-        return [LunePosterBadgeItem(rating: score)]
-    }
-
-    private static func statusLabel(for status: String) -> String {
-        switch status.lowercased() {
-        case "available": return "Available"
-        case "approved", "processing": return "Approved"
-        case "declined": return "Declined"
-        default: return "Requested"
-        }
-    }
-
-    private func requestSubtitle(for req: MediaRequestDTO) -> String? {
-        var parts: [String] = []
-        if let year = req.year, year > 0 {
-            parts.append(String(year))
-        }
-        if activeTab == .allRequests && !req.displayName.isEmpty {
-            parts.append(req.displayName)
-        } else {
-            parts.append(req.isAnime ? "Anime" : (req.mediaType == "tv" ? "Series" : "Movie"))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func statusBadge(for status: String) -> LunePosterBadgeItem {
-        Self.statusBadge(for: status)
-    }
-
-    fileprivate static func statusBadge(for status: String) -> LunePosterBadgeItem {
-        switch status.lowercased() {
-        case "available":
-            return LunePosterBadgeItem(text: "AVAILABLE", style: .standard)
-        case "approved", "processing":
-            return LunePosterBadgeItem(text: "APPROVED", style: .telemetry)
-        case "declined":
-            return LunePosterBadgeItem(text: "DECLINED", style: .standard)
-        default:
-            return LunePosterBadgeItem(text: "REQUESTED", style: .telemetry)
-        }
-    }
-
-    // MARK: - Data Loading
-
-    private func buildDiscoverQuery(tab: String, page: Int) -> DiscoverQuery {
-        let range = discoverFilters.dateFilter.dateRangeParams()
-        return DiscoverQuery(
-            tab: tab,
-            page: page,
-            sort: discoverFilters.sort == .popularity ? nil : discoverFilters.sort.rawValue,
-            genre: discoverFilters.genreID,
-            year: discoverFilters.dateFilter.yearParam,
-            dateFrom: range?.from,
-            dateTo: range?.to,
-            minRating: discoverFilters.minRating.map(Double.init),
-            language: discoverFilters.language
-        )
-    }
-
-    private func loadCurrentTab() async {
-        loadGeneration += 1
-        let generation = loadGeneration
-        isLoadingMore = false
-        errorMessage = nil
-        if activeTab.isDiscover {
-            isLoadingDiscover = true
-            let query = buildDiscoverQuery(tab: activeTab.rawValue, page: 1)
-            do {
-                let result = try await session.client.discoverRequests(query: query)
-                guard generation == loadGeneration else { return }
-                discoverItems = result.results
-                nextDiscoverPage = result.resolvedNextPage(requested: 1)
-                serverHasMorePages = result.resolvedHasMore
-            } catch is CancellationError {
-                return
-            } catch {
-                guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
-            }
-            if generation == loadGeneration {
-                isLoadingDiscover = false
-                // A short or empty first page (or one that is all in-library under
-                // "Not in Library") must not end the list while more pages exist.
-                if visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
-                    await loadNextDiscoverPageIfNeeded()
-                }
-            }
-        } else {
-            isLoadingRequests = true
-            defer {
-                if generation == loadGeneration {
-                    isLoadingRequests = false
-                }
-            }
-            let scope = activeTab == .allRequests ? "all" : "mine"
-            do {
-                let response = try await session.client.listRequests(scope: scope, limit: 100)
-                guard generation == loadGeneration else { return }
-                requestsList = response.requests
-                pendingCount = response.pendingCount
-            } catch is CancellationError {
-                return
-            } catch {
-                guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func loadNextDiscoverPageIfNeeded() async {
-        guard hasMoreDiscoverPages, !isLoadingMore, !isLoadingDiscover else { return }
-        isLoadingMore = true
-        let generation = loadGeneration
-        let tab = activeTab.rawValue
-
-        do {
-            // Keep paging while the server has more (`has_more`, else `page < total_pages`) until at least one visible card
-            // is appended, so short or empty pages (the server can drop titles from a
-            // TMDB page), already-in-library pages under "Not in Library", or
-            // duplicates don't stall infinite scroll. Capped per call so a long run
-            // of empty pages can't spin; the next card that scrolls into view continues.
-            var fetched = 0
-            while hasMoreDiscoverPages && fetched < maxPagesPerLoad {
-                fetched += 1
-                let requested = nextDiscoverPage
-                let query = buildDiscoverQuery(tab: tab, page: requested)
-                let result = try await session.client.discoverRequests(query: query)
-                guard generation == loadGeneration else { return }
-                // Follow the server's next_page; never step backwards or stall.
-                nextDiscoverPage = result.resolvedNextPage(requested: requested)
-                serverHasMorePages = result.resolvedHasMore
-                let existingIDs = Set(discoverItems.map(\.id))
-                let appended = result.results.filter { !existingIDs.contains($0.id) }
-                discoverItems.append(contentsOf: appended)
-                let visibleAdded = hideInLibrary ? appended.filter { !$0.inLibrary } : appended
-                if !visibleAdded.isEmpty { break }
-            }
-        } catch {
-            // Keep existing items on pagination failure; the next card that
-            // scrolls into view retries.
-        }
-
-        if generation == loadGeneration {
-            isLoadingMore = false
-        }
-    }
-
-    private func applyCreatedRequest(_ created: MediaRequestDTO) {
-        discoverItems = discoverItems.map { item in
-            guard item.tmdbID == created.tmdbID && item.mediaType == created.mediaType else {
-                return item
-            }
-            return AnnotatedDiscoverItem(
-                mediaType: item.mediaType,
-                tmdbID: item.tmdbID,
-                title: item.title,
-                originalTitle: item.originalTitle,
-                year: item.year,
-                overview: item.overview,
-                posterURL: item.posterURL,
-                backdropURL: item.backdropURL,
-                rating: item.rating,
-                ratingVotes: item.ratingVotes,
-                externalRatings: item.externalRatings,
-                isAnime: item.isAnime,
-                inLibrary: item.inLibrary,
-                libraryItemID: item.libraryItemID,
-                libraryID: item.libraryID,
-                librarySeriesTitle: item.librarySeriesTitle,
-                requestID: created.id,
-                requestStatus: created.status
-            )
-        }
-        if created.status == "pending" {
-            pendingCount += 1
-        }
-        if let selected = selectedDiscoverItem,
-           selected.tmdbID == created.tmdbID && selected.mediaType == created.mediaType {
-            selectedDiscoverItem = discoverItems.first(where: { $0.id == selected.id })
-        }
-    }
-
-    private func applyCancelledRequest(requestID: String) {
-        discoverItems = discoverItems.map { item in
-            guard item.requestID == requestID else { return item }
-            return AnnotatedDiscoverItem(
-                mediaType: item.mediaType,
-                tmdbID: item.tmdbID,
-                title: item.title,
-                originalTitle: item.originalTitle,
-                year: item.year,
-                overview: item.overview,
-                posterURL: item.posterURL,
-                backdropURL: item.backdropURL,
-                rating: item.rating,
-                ratingVotes: item.ratingVotes,
-                externalRatings: item.externalRatings,
-                isAnime: item.isAnime,
-                inLibrary: item.inLibrary,
-                libraryItemID: item.libraryItemID,
-                libraryID: item.libraryID,
-                librarySeriesTitle: item.librarySeriesTitle,
-                requestID: nil,
-                requestStatus: nil
-            )
-        }
-        requestsList.removeAll { $0.id == requestID }
-        pendingCount = max(0, pendingCount - 1)
-    }
 }
 
 // MARK: - Request Confirmation Sheet
@@ -973,13 +456,7 @@ private struct RequestDiscoverSheet: View {
     }
 
     private var libraryDestination: AppDestination? {
-        if let libID = item.libraryID, let seriesTitle = item.librarySeriesTitle, !seriesTitle.isEmpty {
-            return .series(libraryID: libID, title: seriesTitle)
-        }
-        if let itemID = item.libraryItemID, !itemID.isEmpty {
-            return .item(id: itemID)
-        }
-        return nil
+        RequestsFormat.libraryDestination(for: item)
     }
 
     var body: some View {
@@ -1037,15 +514,13 @@ private struct RequestDiscoverSheet: View {
     }
 
     private var showsOriginalTitle: Bool {
-        guard let original = item.originalTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !original.isEmpty else { return false }
-        return original.localizedCaseInsensitiveCompare(item.title) != .orderedSame
+        RequestsFormat.showsOriginalTitle(for: item)
     }
 
     /// Type eyebrow, title, original title and the year / ratings / status row.
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE"))
+            Text(RequestsFormat.typeEyebrow(for: item))
                 .font(LuneFont.pill)
                 .tracking(1.6)
                 .foregroundStyle(LuneColor.inkSecondary)
@@ -1337,10 +812,10 @@ private struct RequestSearchSheet: View {
                             ForEach(results) { item in
                                 LunePosterCard(
                                     title: item.title,
-                                    subtitle: RequestsView.discoverSubtitleText(for: item),
+                                    subtitle: RequestsFormat.discoverSubtitle(for: item),
                                     artworkPath: item.posterURL,
-                                    badges: RequestsView.discoverTypeBadges(for: item),
-                                    trailingBadges: RequestsView.discoverRatingBadges(for: item, activeSources: session.activeRatingSources),
+                                    badges: RequestsFormat.typeBadges(for: item),
+                                    trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),
                                     isWatched: item.inLibrary
                                 ) {
                                     onSelect(item)
@@ -1353,7 +828,7 @@ private struct RequestSearchSheet: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Search movies, shows, or anime to request")
+            .searchable(text: $query, prompt: "Request a Title")
             .task(id: query) {
                 let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else {

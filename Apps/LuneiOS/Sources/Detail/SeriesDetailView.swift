@@ -1,0 +1,487 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Series page: cinema-dark hero band with Play / Resume of the next-up episode, library toggles
+/// and Mark Series Watched; a season picker with Mark Season Watched; the season's episodes; then
+/// Cast, Genres & Studios and More Like This. Same data rules as the tvOS page.
+struct SeriesDetailView: View {
+    let libraryID: String
+    let seriesTitle: String
+
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.luneNavigate) private var navigate
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    @State private var detail: SeriesDetailDTO?
+    @State private var similar: SimilarItemsResponse?
+    @State private var selectedSeasonNumber: Int?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var inWatchlist = false
+    @State private var isFavorite = false
+    @State private var isMutating = false
+
+    private var layout: LuneLayout { LuneLayout(sizeClass) }
+
+    private var selectedSeason: SeriesSeasonDTO? {
+        guard let detail else { return nil }
+        if let number = selectedSeasonNumber, let match = detail.seasons.first(where: { $0.seasonNumber == number }) {
+            return match
+        }
+        return detail.seasons.first(where: { !$0.isSpecials }) ?? detail.seasons.first
+    }
+
+    /// The server's next-up episode, else the first regular episode.
+    private var primaryEpisode: SeriesEpisodeDTO? {
+        guard let detail else { return nil }
+        if let nextUp = detail.nextUp {
+            for season in detail.seasons {
+                if let episode = season.episodes.first(where: { $0.item.id == nextUp.id }) {
+                    return episode
+                }
+            }
+            return SeriesEpisodeDTO(item: nextUp, progress: nil)
+        }
+        return detail.seasons.first(where: { !$0.isSpecials })?.episodes.first ?? detail.seasons.first?.episodes.first
+    }
+
+    private var primaryPlayTitle: String {
+        guard let episode = primaryEpisode else { return "Play" }
+        let code = DetailFormatting.episodeCode(
+            season: episode.item.seasonNumber,
+            episode: episode.item.episodeNumber,
+            absolute: episode.item.absoluteEpisodeNumber
+        )
+        let hasProgress = (episode.progress?.positionMS ?? 0) > 0 && episode.progress?.completed != true
+        let verb = hasProgress ? "Resume" : "Play"
+        return code.map { "\(verb) \($0)" } ?? verb
+    }
+
+    private var allWatched: Bool {
+        guard let detail, detail.episodeCount > 0 else { return false }
+        return detail.watchedCount >= detail.episodeCount
+    }
+
+    private var selectedSeasonAllWatched: Bool {
+        guard let season = selectedSeason, !season.episodes.isEmpty else { return false }
+        return season.episodes.allSatisfy { $0.progress?.completed == true }
+    }
+
+    var body: some View {
+        Group {
+            if let detail {
+                content(detail)
+            } else if isLoading {
+                LoadingStateView(message: "Loading \(seriesTitle)…")
+            } else {
+                MessageStateView(
+                    title: "Couldn't Load \(seriesTitle)",
+                    message: errorMessage ?? "Something went wrong.",
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: "Try Again"
+                ) {
+                    Task { await loadData() }
+                }
+            }
+        }
+        .background(LuneColor.canvas.ignoresSafeArea())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(libraryID)::\(seriesTitle)::\(router.libraryRefreshEpoch)") {
+            await loadData()
+        }
+    }
+
+    private func content(_ detail: SeriesDetailDTO) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: layout.sectionSpacing) {
+                hero(detail)
+
+                if !detail.seasons.isEmpty {
+                    episodesSection(detail)
+                }
+
+                if !detail.cast.isEmpty {
+                    CastShelf(people: detail.cast)
+                }
+
+                if !detail.genres.isEmpty || !detail.studios.isEmpty {
+                    DetailSection(title: "Genres & Studios") {
+                        DetailPillLinks(genres: detail.genres, studios: detail.studios)
+                    }
+                }
+
+                if let similar, !similar.series.isEmpty || !similar.items.isEmpty {
+                    DetailSection(title: "More Like This") {
+                        DetailShelf {
+                            ForEach(similar.series) { series in
+                                SeriesPosterButton(series: series, width: layout.posterWidth)
+                            }
+                            ForEach(similar.items) { item in
+                                ItemPosterButton(item: item, width: layout.posterWidth)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 40)
+        }
+        .ignoresSafeArea(edges: .top)
+    }
+
+    private func hero(_ detail: SeriesDetailDTO) -> some View {
+        DetailHeroBand(artworkPath: detail.backdropURL ?? detail.posterURL, fallbackTitle: detail.title) {
+            EyebrowText(text: (detail.libraryKind ?? "").lowercased() == "anime" ? "Anime" : "Series")
+
+            DetailTitle(title: detail.title, originalTitle: detail.originalTitle)
+
+            MetadataRow(
+                ratings: LuneShellFormat.ratingBadges(
+                    rating: detail.rating,
+                    ratingVotes: detail.ratingVotes,
+                    externalRatings: detail.externalRatings,
+                    activeSources: session.activeRatingSources,
+                    isEpisode: false
+                ),
+                contentRating: detail.contentRating,
+                metaParts: [
+                    detail.year.flatMap { $0 > 0 ? String($0) : nil },
+                    detail.seasonCount > 0 ? (detail.seasonCount == 1 ? "1 Season" : "\(detail.seasonCount) Seasons") : nil,
+                    detail.episodeCount > 0 ? (detail.episodeCount == 1 ? "1 Episode" : "\(detail.episodeCount) Episodes") : nil,
+                ],
+                technicalPills: detail.episodeCount > 0 ? ["\(detail.watchedCount)/\(detail.episodeCount) Watched"] : [],
+                isDualAudio: detail.dualAudio == true
+            )
+
+            actions(detail)
+
+            if let overview = detail.overview, !overview.isEmpty {
+                ExpandableSynopsis(text: overview, lineLimit: 4)
+            }
+        }
+    }
+
+    private func actions(_ detail: SeriesDetailDTO) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let episode = primaryEpisode {
+                Button {
+                    play(episode, in: detail)
+                } label: {
+                    Label(primaryPlayTitle, systemImage: "play.fill")
+                        .luneTabular()
+                        .frame(maxWidth: layout.isRegular ? nil : .infinity)
+                        .frame(minWidth: layout.isRegular ? 180 : 0)
+                }
+                .buttonStyle(LunePrimaryCTAStyle())
+            }
+
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    if detail.representativeItemID != nil {
+                        DetailIconButton(
+                            systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
+                            accessibilityLabel: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
+                            isActive: inWatchlist
+                        ) {
+                            Task { await toggleWatchlist(detail) }
+                        }
+
+                        DetailIconButton(
+                            systemImage: isFavorite ? "heart.fill" : "heart",
+                            accessibilityLabel: isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                            isActive: isFavorite,
+                            activeColor: LuneColor.danger
+                        ) {
+                            Task { await toggleFavorite(detail) }
+                        }
+                    }
+
+                    DetailIconButton(
+                        systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle",
+                        accessibilityLabel: allWatched ? "Mark Series Unwatched" : "Mark Series Watched",
+                        isActive: allWatched
+                    ) {
+                        Task { await markWatched(detail, seasonNumber: nil, completed: !allWatched) }
+                    }
+                }
+            }
+            .disabled(isMutating)
+        }
+    }
+
+    // MARK: - Episodes
+
+    private func episodesSection(_ detail: SeriesDetailDTO) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if detail.seasons.count > 1 {
+                    Menu {
+                        Picker("Season", selection: Binding(
+                            get: { selectedSeason?.seasonNumber },
+                            set: { selectedSeasonNumber = $0 }
+                        )) {
+                            ForEach(detail.seasons) { season in
+                                Text(seasonName(season)).tag(Optional(season.seasonNumber))
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(selectedSeason.map(seasonName) ?? "Season")
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote.weight(.bold))
+                        }
+                        .font(LuneFont.sectionTitle)
+                        .foregroundStyle(LuneColor.ink)
+                    }
+                } else {
+                    Text(selectedSeason.map(seasonName) ?? "Episodes")
+                        .font(LuneFont.sectionTitle)
+                        .foregroundStyle(LuneColor.ink)
+                }
+
+                Spacer()
+
+                if let season = selectedSeason {
+                    Button(selectedSeasonAllWatched ? "Mark Unwatched" : "Mark Watched") {
+                        Task { await markWatched(detail, seasonNumber: season.seasonNumber, completed: !selectedSeasonAllWatched) }
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.glass)
+                    .disabled(isMutating)
+                }
+            }
+            .padding(.horizontal, layout.horizontalInset)
+
+            if let season = selectedSeason {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(season.episodes) { episode in
+                        EpisodeRow(
+                            episode: episode,
+                            fallbackArtwork: detail.backdropURL ?? detail.posterURL,
+                            isNextUp: episode.item.id == detail.nextUp?.id
+                        ) {
+                            play(episode, in: detail)
+                        }
+                        .contextMenu {
+                            Button("Episode Details", systemImage: "info.circle") {
+                                navigate(.item(id: episode.item.id))
+                            }
+                            Button("Play from Beginning", systemImage: "arrow.counterclockwise") {
+                                router.play(itemID: episode.item.id, title: "\(detail.title) · \(episode.item.title)", startPositionMs: 0)
+                            }
+                            Button(
+                                episode.progress?.completed == true ? "Mark Unwatched" : "Mark Watched",
+                                systemImage: episode.progress?.completed == true ? "circle" : "checkmark.circle"
+                            ) {
+                                Task { await toggleEpisodeWatched(episode) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, layout.horizontalInset)
+            }
+        }
+    }
+
+    private func seasonName(_ season: SeriesSeasonDTO) -> String {
+        season.isSpecials ? "Specials" : "Season \(season.seasonNumber)"
+    }
+
+    private func play(_ episode: SeriesEpisodeDTO, in detail: SeriesDetailDTO) {
+        let start = episode.progress?.completed == true ? 0 : episode.progress?.positionMS
+        router.play(itemID: episode.item.id, title: "\(detail.title) · \(episode.item.title)", startPositionMs: start)
+    }
+
+    // MARK: - Data & Mutations
+
+    private func loadData() async {
+        if detail == nil { isLoading = true }
+        errorMessage = nil
+        do {
+            let loaded = try await session.client.seriesDetail(libraryID: libraryID, title: seriesTitle)
+            detail = loaded
+            inWatchlist = loaded.inWatchlist
+            isFavorite = loaded.isFavorite
+            if selectedSeasonNumber == nil {
+                if let nextSeason = loaded.nextUp?.seasonNumber,
+                   loaded.seasons.contains(where: { $0.seasonNumber == nextSeason }) {
+                    selectedSeasonNumber = nextSeason
+                } else {
+                    selectedSeasonNumber = loaded.seasons.first(where: { !$0.isSpecials })?.seasonNumber
+                        ?? loaded.seasons.first?.seasonNumber
+                }
+            }
+            isLoading = false
+
+            if similar == nil,
+               let representativeID = loaded.representativeItemID ?? loaded.nextUp?.id ?? loaded.seasons.first?.episodes.first?.item.id {
+                similar = try? await session.client.similarItems(id: representativeID, limit: 12)
+            }
+        } catch {
+            guard !error.isCancellation else { return }
+            errorMessage = error.localizedDescription
+            isLoading = false
+        }
+    }
+
+    private func toggleWatchlist(_ detail: SeriesDetailDTO) async {
+        guard let representativeID = detail.representativeItemID else { return }
+        isMutating = true
+        defer { isMutating = false }
+        let target = !inWatchlist
+        do {
+            if target {
+                _ = try await session.client.addToWatchlist(itemID: representativeID)
+            } else {
+                try await session.client.removeFromWatchlist(itemID: representativeID)
+            }
+            inWatchlist = target
+            router.notifyLibraryMutation()
+        } catch {}
+    }
+
+    private func toggleFavorite(_ detail: SeriesDetailDTO) async {
+        guard let representativeID = detail.representativeItemID else { return }
+        isMutating = true
+        defer { isMutating = false }
+        let target = !isFavorite
+        do {
+            if target {
+                _ = try await session.client.addToFavorites(itemID: representativeID)
+            } else {
+                try await session.client.removeFromFavorites(itemID: representativeID)
+            }
+            isFavorite = target
+            router.notifyLibraryMutation()
+        } catch {}
+    }
+
+    private func markWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            _ = try await session.client.markSeriesWatched(
+                libraryID: detail.libraryID,
+                title: detail.title,
+                seasonNumber: seasonNumber,
+                completed: completed
+            )
+            router.notifyLibraryMutation()
+        } catch {}
+    }
+
+    private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
+        isMutating = true
+        defer { isMutating = false }
+        do {
+            if episode.progress?.completed == true {
+                try await session.client.clearProgress(itemID: episode.item.id)
+            } else {
+                _ = try await session.client.updateProgress(itemID: episode.item.id, positionMS: episode.item.durationMS, completed: true)
+            }
+            router.notifyLibraryMutation()
+        } catch {}
+    }
+}
+
+/// One episode: still on the left (progress, watched check), code · runtime, title and overview.
+private struct EpisodeRow: View {
+    let episode: SeriesEpisodeDTO
+    let fallbackArtwork: String?
+    let isNextUp: Bool
+    let onPlay: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var hasArtwork: Bool {
+        let path = episode.item.backdropURL ?? episode.item.posterURL ?? fallbackArtwork
+        return !(path ?? "").isEmpty
+    }
+
+    private var progress: Double? {
+        guard let progress = episode.progress, !progress.completed, progress.positionMS > 0 else { return nil }
+        let duration = progress.durationMS > 0 ? progress.durationMS : episode.item.durationMS
+        guard duration > 0 else { return nil }
+        return Double(progress.positionMS) / Double(duration)
+    }
+
+    var body: some View {
+        let width: CGFloat = sizeClass == .regular ? 220 : 150
+        Button(action: onPlay) {
+            HStack(alignment: .top, spacing: 12) {
+                LuneArtworkImage(
+                    path: episode.item.backdropURL ?? episode.item.posterURL ?? fallbackArtwork,
+                    alignment: .center,
+                    fallbackMonogram: episode.item.title,
+                    fallbackMarkSize: 24,
+                    knownSize: CGSize(width: width, height: width * 9 / 16)
+                )
+                .frame(width: width, height: width * 9 / 16)
+                .overlay {
+                    // Only over artwork: on the text fallback the glyph would sit on the title.
+                    if hasArtwork {
+                        Image(systemName: "play.fill")
+                            .font(.title3)
+                            .foregroundStyle(LuneColor.onMedia)
+                            .shadow(color: .black.opacity(0.5), radius: 6)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if let progress {
+                        CardProgressBar(value: progress).padding(6)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if episode.progress?.completed == true {
+                        LunePosterWatchedBadge().padding(LunePosterBadge.inset)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: LuneRadius.sm, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(
+                            [
+                                DetailFormatting.shortEpisodeCode(
+                                    episode: episode.item.episodeNumber,
+                                    absolute: episode.item.absoluteEpisodeNumber
+                                ),
+                                DetailFormatting.durationLabel(ms: episode.item.durationMS),
+                            ]
+                            .compactMap { $0 }
+                            .joined(separator: " · ")
+                        )
+                        .luneTabular()
+                        if isNextUp {
+                            Text("UP NEXT")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.6)
+                                .foregroundStyle(LuneColor.ink)
+                        }
+                    }
+                    .font(LuneFont.cardSubtitle)
+                    .foregroundStyle(LuneColor.inkSecondary)
+
+                    Text(episode.item.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LuneColor.ink)
+                        .lineLimit(2)
+
+                    if let overview = episode.item.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.footnote)
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .lineLimit(sizeClass == .regular ? 3 : 2)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Plays the episode")
+    }
+}

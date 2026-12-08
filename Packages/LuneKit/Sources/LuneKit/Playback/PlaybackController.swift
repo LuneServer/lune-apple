@@ -71,7 +71,14 @@ public final class PlaybackController {
         maxBitrate: Int64? = nil,
         forceTranscode: Bool = false
     ) async {
-        await stopInternal(syncFinalProgress: self.itemID != nil && self.itemID != itemID)
+        // Moving on to the prefetched next episode means the outgoing one is finished: save it
+        // as watched, so the watched count and Next Up move on (otherwise it keeps the last
+        // periodic sync, often ~80% from the credits, and reads as unwatched).
+        let isAdvancingToNextEpisode = self.itemID != nil && self.nextEpisode?.id == itemID
+        await stopInternal(
+            syncFinalProgress: self.itemID != nil && self.itemID != itemID,
+            markCompleted: isAdvancingToNextEpisode
+        )
 
         self.itemID = itemID
         self.maxBitrate = maxBitrate
@@ -328,7 +335,7 @@ public final class PlaybackController {
 
     // MARK: - Private Playback Wiring
 
-    private func stopInternal(syncFinalProgress: Bool) async {
+    private func stopInternal(syncFinalProgress: Bool, markCompleted: Bool = false) async {
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = itemID
         let finalPositionMS = Int64(currentTimeSec * 1000.0)
@@ -343,6 +350,7 @@ public final class PlaybackController {
             _ = try? await client.updateProgress(
                 itemID: itemIDToSync,
                 positionMS: finalPositionMS,
+                completed: markCompleted ? true : nil,
                 sessionID: sessionIDToStop
             )
         }
@@ -645,6 +653,11 @@ public final class PlaybackController {
                 await self?.syncProgressNow()
             }
         }
+    }
+
+    /// Saves the current position now, e.g. when the app moves to the background.
+    public func syncProgress() async {
+        await syncProgressNow()
     }
 
     private func syncProgressNow(forceCompleted: Bool = false) async {

@@ -2,7 +2,7 @@ import Foundation
 import LuneKit
 import LuneUI
 
-/// Shared formatting and presentation helpers for the Lune tvOS app shell.
+/// Shared formatting and presentation helpers for the Lune tvOS and iOS app shells.
 enum LuneShellFormat {
     static func libraryIcon(for kind: String) -> String {
         switch kind.lowercased() {

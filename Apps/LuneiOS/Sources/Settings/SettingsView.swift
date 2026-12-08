@@ -1,0 +1,549 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// Languages offered for the synced `audio_language` / `subtitle_language` preferences
+/// (same list as lune-web and the Apple TV app).
+private enum PreferenceLanguage {
+    static let codes = ["ja", "en", "es", "fr", "de", "ko", "zh", "pt", "it"]
+
+    static func name(_ code: String) -> String {
+        switch code.lowercased() {
+        case "ja": return "Japanese (日本語)"
+        case "en": return "English"
+        default:
+            return Locale(identifier: "en").localizedString(forLanguageCode: code)?.capitalized ?? code.uppercased()
+        }
+    }
+}
+
+/// Settings sheet: profile, appearance, playback, subtitle style, auto-skip, ratings, poster
+/// badges, streaming quality, Apple TV sign-in, server and About. Every preference except
+/// Appearance is synced to the account, so it follows the user to the Apple TV and the web.
+struct SettingsView: View {
+    @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var prefs = UserPreferences()
+    @State private var didLoadPrefs = false
+    @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
+    @State private var errorMessage: String?
+    @State private var showAvatarPicker = false
+    @State private var showApproveDevice = false
+    @State private var confirmSignOut = false
+    @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let user = session.currentUser {
+                    profileSection(user)
+                }
+                displaySection
+                playbackSection
+                audioLanguageSection
+                subtitleLanguageSection
+                animeAudioSection
+                playbackOptionsSection
+                subtitleStyleSection
+                autoSkipSection
+                ratingsSection
+                posterBadgesSection
+                devicesSection
+                serverSection
+                aboutSection
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showAvatarPicker) {
+                ProfileIconPickerSheet()
+            }
+            .sheet(isPresented: $showApproveDevice) {
+                ApproveDeviceView()
+            }
+            .alert("Couldn't Save", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+        .onAppear {
+            guard !didLoadPrefs, let current = session.currentUser?.preferences else { return }
+            prefs = current
+            didLoadPrefs = true
+        }
+        .onChange(of: session.currentUser?.preferences) { _, updated in
+            if let updated { prefs = updated }
+        }
+    }
+
+    // MARK: - Sections
+
+    private func profileSection(_ user: UserDTO) -> some View {
+        Section {
+            HStack(spacing: 14) {
+                ProfileAvatarView(avatarURL: user.avatarURL, avatarIcon: user.avatarIcon, size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(user.displayName)
+                        .font(.headline)
+                    Text("@\(user.username)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+
+            Button {
+                showAvatarPicker = true
+            } label: {
+                LabeledContent("Profile Avatar", value: ProfileIcon.label(for: user.avatarIcon))
+            }
+            .foregroundStyle(LuneColor.ink)
+
+            Button {
+                dismiss()
+                router.showProfileSwitcher = true
+            } label: {
+                Label("Switch Profile", systemImage: "person.2")
+            }
+        }
+    }
+
+    private var displaySection: some View {
+        Section {
+            Picker("Appearance", selection: $appearance) {
+                ForEach(LuneAppearance.allCases) { option in
+                    Label(option.displayName, systemImage: option.systemImage).tag(option)
+                }
+            }
+        } header: {
+            Text("Display")
+        } footer: {
+            Text("Match System follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
+        }
+    }
+
+    // Playback rows carry the Apple TV app's explanations, one footer per row.
+    private var playbackSection: some View {
+        Section {
+            Picker("Player Engine", selection: $playerEngine) {
+                ForEach(PlayerEnginePreference.allCases) { engine in
+                    Text(engine.displayName).tag(engine)
+                }
+            }
+            .onChange(of: playerEngine) { _, engine in
+                PlayerEnginePreference.current = engine
+            }
+        } header: {
+            Text("Playback")
+        } footer: {
+            Text("AetherEngine plays almost any file directly. Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+        }
+    }
+
+    private var audioLanguageSection: some View {
+        Section {
+            Picker("Audio Language", selection: binding(\.audioLanguage)) {
+                Text("File's Default Track").tag(String?.none)
+                ForEach(PreferenceLanguage.codes, id: \.self) { code in
+                    Text(PreferenceLanguage.name(code)).tag(Optional(code))
+                }
+            }
+        } footer: {
+            Text("Plays this language when a file has it, otherwise the file's default track. Anime set to Subbed or Dubbed follows that choice instead.")
+        }
+    }
+
+    private var subtitleLanguageSection: some View {
+        Section {
+            // The server treats an unset subtitle language as English.
+            Picker("Subtitle Language", selection: Binding(
+                get: { prefs.subtitleLanguage?.isEmpty == false ? prefs.subtitleLanguage! : "en" },
+                set: { prefs.subtitleLanguage = $0; save() }
+            )) {
+                ForEach(PreferenceLanguage.codes, id: \.self) { code in
+                    Text(PreferenceLanguage.name(code)).tag(code)
+                }
+            }
+        } footer: {
+            Text("Your language: subtitles in it turn on whenever the audio is in another language.")
+        }
+    }
+
+    private var animeAudioSection: some View {
+        Section {
+            Picker("Anime Audio & Subtitles", selection: binding(\.animeAudio)) {
+                ForEach(AnimeAudioMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+        } footer: {
+            Text("Only for anime libraries. Movies, TV and everything else follow your audio and subtitle languages.")
+        }
+    }
+
+    private var playbackOptionsSection: some View {
+        Section {
+            Toggle("Always Show Subtitles", isOn: binding(\.subtitlesEnabled))
+            Toggle("Autoplay Next Episode", isOn: binding(\.autoplayNext))
+            Toggle("Combine Next Up", isOn: binding(\.combineNextUp))
+
+            Picker("Streaming Quality", selection: binding(\.maxBitrate)) {
+                Text("Auto").tag(Int64?.none)
+                Text("4K · 20 Mbps").tag(Optional<Int64>(20_000_000))
+                Text("1080p · 10 Mbps").tag(Optional<Int64>(10_000_000))
+                Text("720p · 4 Mbps").tag(Optional<Int64>(4_000_000))
+                Text("480p · 2 Mbps").tag(Optional<Int64>(2_000_000))
+            }
+        } footer: {
+            Text("When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles. A quality limit makes the server convert files above it.")
+        }
+    }
+
+    private var subtitleStyleSection: some View {
+        Section {
+            SubtitleStylePreview(style: prefs.effectiveSubtitleStyle)
+                .listRowInsets(EdgeInsets())
+
+            Picker("Size", selection: styleBinding(\.size)) {
+                ForEach(SubtitleStyle.Size.allCases) { size in
+                    Text(size.displayName).tag(size)
+                }
+            }
+            Picker("Colour", selection: styleBinding(\.color)) {
+                ForEach(SubtitleStyle.Color.allCases) { color in
+                    Text(color.displayName).tag(color)
+                }
+            }
+            Toggle("Background", isOn: styleBinding(\.background))
+            Toggle("Outline", isOn: styleBinding(\.outline))
+        } header: {
+            Text("Subtitle Style")
+        } footer: {
+            Text("Applies to text subtitles in both players and on every device you use. Picture-based subtitles (PGS, DVD) keep their own look.")
+        }
+    }
+
+    private var autoSkipSection: some View {
+        Section {
+            Picker("Skip Intro", selection: binding(\.autoSkipIntro)) {
+                ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
+            }
+            Picker("Skip Recap", selection: binding(\.autoSkipRecap)) {
+                ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
+            }
+            Picker("Skip Credits", selection: binding(\.autoSkipCredits)) {
+                ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
+            }
+        } header: {
+            Text("Skip Intros & Credits")
+        } footer: {
+            Text("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB. After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; tap Keep Watching to cancel. Credits are skipped on episodes only: Lune goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically.")
+        }
+    }
+
+    private var ratingsSection: some View {
+        Section {
+            ForEach(session.availableRatingSources, id: \.self) { source in
+                Toggle(source.displayName, isOn: Binding(
+                    get: { prefs.effectiveRatingSources.contains(source) },
+                    set: { enabled in
+                        var current = prefs.effectiveRatingSources
+                        if enabled {
+                            if !current.contains(source) { current.append(source) }
+                        } else {
+                            current.removeAll { $0 == source }
+                        }
+                        prefs.ratingSources = current
+                        save()
+                    }
+                ))
+            }
+        } header: {
+            Text("Ratings")
+        } footer: {
+            if let primary = tmdbFallbackNoteSource {
+                Text("Choose which ratings appear on the Home banner and media pages. New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
+            } else {
+                Text("Choose which ratings appear on the Home banner and media pages.")
+            }
+        }
+    }
+
+    /// The source filters use, while the TMDB fallback note applies (some source active and TMDB
+    /// not among them).
+    private var tmdbFallbackNoteSource: RatingSource? {
+        let active = RatingSource.active(enabled: prefs.effectiveRatingSources, available: session.availableRatingSources)
+        guard let first = active.first, !active.contains(.tmdb) else { return nil }
+        return first
+    }
+
+    private var posterBadgesSection: some View {
+        Section {
+            ForEach(PosterBadge.allCases, id: \.self) { badge in
+                Toggle(LuneShellFormat.badgeDisplayName(badge), isOn: Binding(
+                    get: { (prefs.posterBadges ?? []).contains(badge) },
+                    set: { enabled in
+                        var current = prefs.posterBadges ?? []
+                        if enabled {
+                            if !current.contains(badge) { current.append(badge) }
+                        } else {
+                            current.removeAll { $0 == badge }
+                        }
+                        prefs.posterBadges = current
+                        save()
+                    }
+                ))
+            }
+        } header: {
+            Text("Poster Badges")
+        } footer: {
+            Text("Posters are clean by default. Enable badges to overlay metadata.")
+        }
+    }
+
+    private var devicesSection: some View {
+        Section {
+            Button {
+                showApproveDevice = true
+            } label: {
+                Label("Sign In an Apple TV", systemImage: "appletv")
+            }
+        } footer: {
+            Text("Enter the code your Apple TV shows to sign it in to this account.")
+        }
+    }
+
+    private var serverSection: some View {
+        Section("Server") {
+            if let host = session.serverURL?.host() {
+                LabeledContent("Address", value: host)
+            }
+            if let version = session.systemInfo?.version, !version.isEmpty {
+                LabeledContent("Version", value: version)
+            }
+            Button("Switch Server") {
+                Task { await session.signOut(disconnectServer: true) }
+            }
+            Button("Sign Out", role: .destructive) {
+                confirmSignOut = true
+            }
+            .confirmationDialog("Sign out of Lune?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                Button("Sign Out", role: .destructive) {
+                    Task { await session.signOut(disconnectServer: false) }
+                }
+            }
+        }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    LuneHorizonMark(size: 36, includeClearspace: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Lune")
+                            .font(.headline)
+                        Text("Version \(appVersion)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .luneTabular()
+                    }
+                }
+                Image("tmdb_logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 14)
+                    .accessibilityLabel("The Movie Database (TMDB)")
+                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Information courtesy of IMDb (https://www.imdb.com). Used with permission.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("About")
+        }
+    }
+
+    // MARK: - Saving
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<UserPreferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { prefs[keyPath: keyPath] },
+            set: { newValue in
+                prefs[keyPath: keyPath] = newValue
+                save()
+            }
+        )
+    }
+
+    private func styleBinding<Value>(_ keyPath: WritableKeyPath<SubtitleStyle, Value>) -> Binding<Value> {
+        Binding(
+            get: { prefs.effectiveSubtitleStyle[keyPath: keyPath] },
+            set: { newValue in
+                var style = prefs.effectiveSubtitleStyle
+                style[keyPath: keyPath] = newValue
+                guard style != prefs.subtitleStyle else { return }
+                prefs.subtitleStyle = style
+                save()
+            }
+        )
+    }
+
+    private func save() {
+        let snapshot = prefs
+        Task {
+            do {
+                _ = try await session.updatePreferences(snapshot)
+                router.notifyLibraryMutation()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// A sample cue on a dark, video-like strip, so the chosen style shows as it changes.
+private struct SubtitleStylePreview: View {
+    let style: SubtitleStyle
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Text("Subtitles will look like this.")
+                .font(.system(size: 17 * style.fontScale, weight: .medium))
+                .foregroundStyle(style.textColor)
+                .subtitleGlyphEffects(style, shadowOpacity: 0.7)
+                .padding(.horizontal, style.background ? 8 : 0)
+                .padding(.vertical, style.background ? 3 : 0)
+                .subtitleBox(style, opacity: 0.6)
+        }
+        .frame(height: 88)
+        .environment(\.colorScheme, .dark)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Approve an Apple TV
+
+/// Signs an Apple TV in from the phone: the TV shows a pairing code (RFC 8628 device flow) and
+/// `POST /api/v1/auth/device/approve` approves it for the signed-in profile.
+struct ApproveDeviceView: View {
+    @Environment(AuthSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var code = ""
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var approved = false
+    @FocusState private var isFocused: Bool
+
+    private var normalizedCode: String {
+        code.uppercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Image(systemName: approved ? "checkmark.circle.fill" : "appletv")
+                    .font(.system(size: 52, weight: .regular))
+                    .foregroundStyle(LuneColor.ink)
+                    .contentTransition(.symbolEffect(.replace))
+
+                VStack(spacing: 8) {
+                    Text(approved ? "Apple TV Signed In" : "Sign In an Apple TV")
+                        .font(.title2.weight(.semibold))
+                    Text(approved
+                         ? "Your Apple TV is now signed in as \(session.currentUser?.displayName ?? "you")."
+                         : "Open Lune on your Apple TV, choose Sign In with Another Device, and enter the code it shows.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                if !approved {
+                    TextField("ABCD-EFGH", text: $code)
+                        .font(LuneFont.pairingCode)
+                        .multilineTextAlignment(.center)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                        .focused($isFocused)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await approve() } }
+                        .padding(.vertical, 14)
+                        .background(LuneColor.tone.opacity(0.06), in: RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(LuneColor.danger)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    Button {
+                        Task { await approve() }
+                    } label: {
+                        if isSubmitting {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else {
+                            Text("Sign In").frame(maxWidth: .infinity)
+                        }
+                    }
+                    .buttonStyle(LunePrimaryCTAStyle())
+                    .disabled(normalizedCode.count < 4 || isSubmitting)
+                } else {
+                    Button("Done") { dismiss() }
+                        .buttonStyle(LunePrimaryCTAStyle())
+                }
+
+                Spacer()
+            }
+            .padding(24)
+            .padding(.top, 20)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if !approved {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+            .onAppear { isFocused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func approve() async {
+        guard normalizedCode.count >= 4, !isSubmitting else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            // The server normalises the code (case, dashes), so send what was typed.
+            let response = try await session.client.approveDevice(userCode: code)
+            if response.approved {
+                withAnimation { approved = true }
+            } else {
+                errorMessage = "That code wasn't accepted. Check it and try again."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
