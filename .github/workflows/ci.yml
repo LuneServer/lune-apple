@@ -1,0 +1,15 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lunekit:
+    name: LuneKit (Swift Test)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run LuneKit tests
+        run: swift test --package-path Packages/LuneKit
