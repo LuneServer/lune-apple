@@ -464,4 +464,42 @@ struct LuneClientRefreshTests {
         #expect(collected[1].plainText == "Second line")
         #expect(collected[1].spans.first?.isItalic == true)
     }
+
+    @Test("AetherEngine capabilities advertise client-side audio selection and lossless bridge defaults on")
+    @MainActor
+    func aetherCapabilitiesAndAudioBridgePreference() async throws {
+        let caps = await AppleTVCapabilities.probeForAether(clientName: "Lune Test")
+        #expect(caps.supportsClientAudioSelection == true)
+        #expect(caps.audioStreamIndex == nil)
+
+        let encoded = try JSONEncoder().encode(caps)
+        let json = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        #expect(json?["supports_client_audio_selection"] as? Bool == true)
+
+        let defaults = UserDefaults.standard
+        let prior = defaults.object(forKey: AudioBridgePreference.userDefaultsKey)
+        defer {
+            if let prior {
+                defaults.set(prior, forKey: AudioBridgePreference.userDefaultsKey)
+            } else {
+                defaults.removeObject(forKey: AudioBridgePreference.userDefaultsKey)
+            }
+        }
+        defaults.removeObject(forKey: AudioBridgePreference.userDefaultsKey)
+        #expect(AudioBridgePreference.current == .lossless)
+        #expect(AudioBridgePreference.isLosslessEnabled == true)
+
+        AudioBridgePreference.isLosslessEnabled = false
+        #expect(AudioBridgePreference.current == .surroundCompat)
+        AudioBridgePreference.isLosslessEnabled = true
+        #expect(AudioBridgePreference.current == .lossless)
+
+        let atmosJSON = Data(#"{"index":1,"codec":"eac3","channels":6,"is_atmos":true}"#.utf8)
+        let atmosTrack = try JSONDecoder().decode(AudioTrackDTO.self, from: atmosJSON)
+        #expect(atmosTrack.isAtmos == true)
+
+        let plainJSON = Data(#"{"index":2,"codec":"eac3","channels":6}"#.utf8)
+        let plainTrack = try JSONDecoder().decode(AudioTrackDTO.self, from: plainJSON)
+        #expect(plainTrack.isAtmos == nil)
+    }
 }

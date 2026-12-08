@@ -511,9 +511,25 @@ struct AetherPlayerView: View {
             .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
             .onReceive(engine.$duration) { duration = $0 }
             .onReceive(engine.$videoFormat) { videoFormat = $0 }
-            .onReceive(engine.$audioTracks) { audioTracks = $0 }
+            .onReceive(engine.$audioTracks) { tracks in
+                audioTracks = tracks
+                AetherDolbyLPCMBridge.reconcile(
+                    engine: engine,
+                    plan: plan,
+                    audioTracks: tracks,
+                    activeTrackIndex: activeAudioTrackIndex
+                )
+            }
             .onReceive(engine.$subtitleTracks) { subtitleTracks = $0 }
-            .onReceive(engine.$activeAudioTrackIndex) { activeAudioTrackIndex = $0 }
+            .onReceive(engine.$activeAudioTrackIndex) { idx in
+                activeAudioTrackIndex = idx
+                AetherDolbyLPCMBridge.reconcile(
+                    engine: engine,
+                    plan: plan,
+                    audioTracks: audioTracks,
+                    activeTrackIndex: idx
+                )
+            }
             .onReceive(engine.$activeSubtitleTrackIndex) { activeSubtitleTrackIndex = $0 }
             .onReceive(engine.$subtitleCues) { subtitleCues = $0 }
     }
@@ -1289,7 +1305,19 @@ struct AetherPlayerView: View {
                 }
             }
 
+            var audioStream = preferredAudioStreamIndex
+            if audioStream == nil, negotiated.mode == "direct" {
+                audioStream = negotiated.selectedAudioIndex
+            }
+
+            let bridgePreference = AudioBridgePreference.current
             var options = LoadOptions()
+            options.audioBridgeMode = bridgePreference.aetherMode
+            options.audioShaping = AetherDolbyLPCMBridge.shaping(
+                forPlan: negotiated,
+                selectedAudioIndex: audioStream,
+                bridgePreference: bridgePreference
+            )
             options.externalSubtitles = externalSubs
             // Start on the tracks the server picked from the user's preferences (it applies the
             // anime Sub/Dub choice to anime only), unless the viewer chose one explicitly.
@@ -1297,10 +1325,6 @@ struct AetherPlayerView: View {
                 plan: negotiated,
                 sidecarPositions: sidecarPositions
             )
-            var audioStream = preferredAudioStreamIndex
-            if audioStream == nil, negotiated.mode == "direct" {
-                audioStream = negotiated.selectedAudioIndex
-            }
 
             try await engine.load(
                 url: streamURL,
