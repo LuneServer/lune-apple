@@ -9,12 +9,22 @@ struct CollectionDetailView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var detail: CollectionDetailDTO?
     @State private var isLoading = true
     @State private var errorMessage: String?
 
     @FocusState private var isErrorBackFocused: Bool
+
+    /// Height of the header (title, count, overview) and how far the page has scrolled: the dark
+    /// artwork band is sized to the header and moves with it, so the grid below never scrolls
+    /// over it (in Light mode its titles are dark ink).
+    @State private var headerHeight: CGFloat = 0
+    @State private var scrollOffset: CGFloat = 0
+
+    /// tvOS safe-area top inset: the header starts this far below the band's top edge.
+    private let safeAreaTop: CGFloat = 60
 
     private let columns = Array(
         repeating: GridItem(.fixed(250), spacing: 40, alignment: .top),
@@ -93,15 +103,21 @@ struct CollectionDetailView: View {
                     alignment: .top,
                     fallbackMarkSize: 80
                 )
-                .frame(maxWidth: .infinity, maxHeight: 740)
+                .frame(maxWidth: .infinity)
+                .frame(height: max(headerHeight + safeAreaTop + 16, 1))
                 .clipped()
                 .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
+                .luneCinemaBand()
+                .offset(y: -scrollOffset)
                 .ignoresSafeArea()
             }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 48) {
                     heroHeader(detail)
+                        // On the artwork band, so it stays dark in Light mode too.
+                        .environment(\.colorScheme, backdropPath == nil ? colorScheme : .dark)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
 
                     if detail.items.isEmpty {
                         VStack(spacing: 16) {
@@ -133,6 +149,11 @@ struct CollectionDetailView: View {
                 .padding(.bottom, 96)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                scrollOffset = max(0, offset)
+            }
         }
     }
 

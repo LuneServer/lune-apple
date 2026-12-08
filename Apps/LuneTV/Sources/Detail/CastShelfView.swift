@@ -137,15 +137,10 @@ enum DetailFormatting {
         }
     }
 
+    /// Same wording as everywhere else (`LuneShellFormat.formatDuration`, lune-web's
+    /// `formatRuntime`): `1h 12m` / `42m`, seconds under a minute, never `0m`.
     static func durationLabel(ms: Int64) -> String? {
-        let totalSeconds = Int(ms / 1000)
-        guard totalSeconds > 0 else { return nil }
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        if hours > 0 {
-            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
-        }
-        return "\(max(1, minutes))m"
+        LuneShellFormat.formatDuration(ms: ms)
     }
 
     static func timecode(ms: Int64) -> String {
@@ -505,11 +500,20 @@ struct DiscoverGlassPillLink: View {
 
 /// Apple TV+-style 3-line synopsis button that smoothly expands inline in Liquid Glass
 /// without presenting an opaque full-screen modal.
+///
+/// Only a synopsis that is actually cut off at 3 lines can take focus and expand: a short one is
+/// plain text, so it is never a focus stop that opens to the same text with "LESS" under it.
 struct ExpandableSynopsisButton: View {
     let text: String
 
     @State private var isExpanded = false
+    @State private var clampedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
     @FocusState private var isFocused: Bool
+
+    private var isTruncated: Bool {
+        fullHeight > clampedHeight + 1
+    }
 
     var body: some View {
         Button {
@@ -526,14 +530,28 @@ struct ExpandableSynopsisButton: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: isExpanded ? 1080 : 920, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: isExpanded)
+                    .background(alignment: .topLeading) {
+                        // The same text without the line limit, to tell whether 3 lines cut it off.
+                        if !isExpanded {
+                            Text(text)
+                                .font(LuneFont.body)
+                                .lineSpacing(5)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .hidden()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if !isExpanded { clampedHeight = height }
+                    }
 
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(isExpanded ? "LESS" : "MORE")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .tracking(1.2)
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                 }
                 .foregroundStyle(LuneColor.ink.opacity(0.85))
                 .opacity((isFocused || isExpanded) ? 1 : 0)
@@ -563,6 +581,7 @@ struct ExpandableSynopsisButton: View {
             .animation(.easeOut(duration: 0.16), value: isFocused)
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
+        .disabled(!isTruncated && !isExpanded)
         .focused($isFocused)
         .padding(.horizontal, isExpanded ? 0 : -14)
         .padding(.vertical, isExpanded ? 0 : -10)

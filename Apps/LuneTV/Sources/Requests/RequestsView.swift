@@ -343,6 +343,8 @@ struct RequestsView: View {
                     applyCancelledRequest(requestID: requestID)
                 }
             )
+            // A full-screen title page over its artwork: dark in both themes, like the item page.
+            .luneCinemaBand()
         }
         .sheet(item: $selectedRequest) { req in
             ExistingRequestSheet(
@@ -353,6 +355,7 @@ struct RequestsView: View {
                     applyCancelledRequest(requestID: deletedID)
                 }
             )
+            .luneCinemaBand()
         }
     }
 

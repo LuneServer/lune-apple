@@ -68,3 +68,15 @@ public struct LuneHeroScrim: View {
         .allowsHitTesting(false)
     }
 }
+
+public extension View {
+    /// Keeps an artwork band (the Home hero, the item / series / collection page headers) dark in
+    /// both themes, like lune-web's `data-theme="dark"` hero bands: the band gets the dark canvas
+    /// behind its artwork, and everything in it (scrim, ink, pills, glass buttons) resolves Dark.
+    /// In Light mode a light scrim over dark artwork turned it a washed-out grey; now the band ends
+    /// in a clean edge and the rest of the page stays Light.
+    func luneCinemaBand() -> some View {
+        background(LuneColor.canvas)
+            .environment(\.colorScheme, .dark)
+    }
+}

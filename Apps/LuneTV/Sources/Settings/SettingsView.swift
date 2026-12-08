@@ -600,6 +600,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(LuneSettingsToggleStyle())
         // In Light mode the system's default row label style dims to the same grey as the
         // `confirmationDialog` backdrop, so labels vanish behind the dialog. Pin explicit ink
         // in Light only; Dark keeps the system style (which flips to black on the white focus platter).
@@ -721,6 +722,28 @@ private struct SubtitleStylePreviewRow: View {
         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
         .listRowBackground(Color.clear)
         .accessibilityHidden(true)
+    }
+}
+
+/// Settings on/off rows drawn like the picker rows (label left, value right in `.secondary`).
+///
+/// The system tvOS toggle draws its "On"/"Off" in the row's foreground style, so with
+/// `LightModeFormInk` pinning ink in Light mode the values came out black while every picker value
+/// (Appearance, languages, subtitle size and colour) was grey. Pressing the row flips the value.
+struct LuneSettingsToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Text(configuration.isOn ? "On" : "Off")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 

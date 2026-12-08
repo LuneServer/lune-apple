@@ -135,7 +135,7 @@ public struct LuneSecondaryGlassButton: View {
                     .fill(
                         isFocused
                             ? Color.white
-                            : (isActive ? LuneColor.tone.opacity(0.22) : LuneColor.tone.opacity(0.12))
+                            : (isActive ? LuneColor.tone.opacity(0.32) : LuneColor.tone.opacity(0.12))
                     )
             )
             .overlay(
@@ -143,7 +143,7 @@ public struct LuneSecondaryGlassButton: View {
                     .strokeBorder(
                         isFocused
                             ? Color.clear
-                            : (isActive ? LuneColor.tone.opacity(0.42) : LuneColor.tone.opacity(0.18)),
+                            : (isActive ? LuneColor.tone.opacity(0.6) : LuneColor.tone.opacity(0.18)),
                         lineWidth: 1
                     )
             )
@@ -264,7 +264,7 @@ public struct LuneGlassPillLabel: View {
                 Text(title)
             }
         }
-        .font(.system(size: 20, weight: .medium))
+        .font(.system(size: 20, weight: isActive ? .semibold : .medium))
         .foregroundStyle(foregroundColor)
         .luneTabular()
         .padding(.horizontal, 6)

@@ -256,6 +256,8 @@ public struct SeriesDetailView: View {
             .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
         }
         .clipped()
+        // Artwork stays dark in Light mode too (lune-web's dark header band).
+        .luneCinemaBand()
         .focusSection()
     }
 
@@ -276,19 +278,10 @@ public struct SeriesDetailView: View {
                 LuneGlassPill(contentRating)
             }
 
-            if let year = item.year {
-                Text(String(year))
-                    .font(LuneFont.cardSubtitle)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
-
-            if let duration = DetailFormatting.durationLabel(ms: item.durationMS) {
-                Text(duration)
-                    .font(LuneFont.cardSubtitle)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
+            LuneMetaLine([
+                item.year.flatMap { $0 > 0 ? String($0) : nil },
+                DetailFormatting.durationLabel(ms: item.durationMS),
+            ])
 
             if let res = DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight) {
                 LuneGlassPill(res)
@@ -325,17 +318,7 @@ public struct SeriesDetailView: View {
                 LuneGlassPill(contentRating)
             }
 
-            if let year = detail.year {
-                Text(String(year))
-                    .font(LuneFont.cardSubtitle)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
-
-            Text(seasonEpisodeSummary(detail))
-                .font(LuneFont.cardSubtitle)
-                .foregroundStyle(LuneColor.inkSecondary)
-                .luneTabular()
+            LuneMetaLine([detail.year.flatMap { $0 > 0 ? String($0) : nil }] + seasonEpisodeSummary(detail))
 
             if detail.episodeCount > 0 {
                 LuneGlassPill("\(detail.watchedCount)/\(detail.episodeCount) Watched")
@@ -347,10 +330,10 @@ public struct SeriesDetailView: View {
         }
     }
 
-    private func seasonEpisodeSummary(_ detail: SeriesDetailDTO) -> String {
+    private func seasonEpisodeSummary(_ detail: SeriesDetailDTO) -> [String?] {
         let sLabel = detail.seasonCount == 1 ? "1 Season" : "\(detail.seasonCount) Seasons"
         let eLabel = detail.episodeCount == 1 ? "1 Episode" : "\(detail.episodeCount) Episodes"
-        return "\(sLabel) · \(eLabel)"
+        return [detail.seasonCount > 0 ? sLabel : nil, detail.episodeCount > 0 ? eLabel : nil]
     }
 
     private func actionBar(_ detail: SeriesDetailDTO) -> some View {
