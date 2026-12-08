@@ -39,6 +39,36 @@ public enum PlayerEnginePreference: String, CaseIterable, Sendable, Identifiable
     }
 }
 
+/// How `AetherEngine` bridges audio codecs that cannot be stream-copied into fMP4 (DTS, TrueHD,
+/// Opus, Vorbis, PCM, etc.). Defaults to `.lossless` (FLAC -> up to 7.1 LPCM) to avoid lossy
+/// E-AC-3 re-encoding; `.surroundCompat` keeps surround working over legacy ARC links.
+public enum AudioBridgePreference: String, CaseIterable, Sendable, Identifiable {
+    case lossless
+    case surroundCompat
+
+    public var id: String { rawValue }
+
+    public static let userDefaultsKey = "lune_audio_bridge_mode"
+
+    public static var current: AudioBridgePreference {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: userDefaultsKey),
+               let pref = AudioBridgePreference(rawValue: raw) {
+                return pref
+            }
+            return .lossless
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: userDefaultsKey)
+        }
+    }
+
+    public static var isLosslessEnabled: Bool {
+        get { current == .lossless }
+        set { current = newValue ? .lossless : .surroundCompat }
+    }
+}
+
 public enum AppleTVCapabilities {
     /// Configures and activates `AVAudioSession` for multichannel / Dolby Atmos (Dolby MAT 2.0)
     /// movie playback before probing output channels or starting `AVPlayer`.
@@ -202,6 +232,7 @@ public enum AppleTVCapabilities {
             maxWidth: display.maxWidth,
             maxHeight: display.maxHeight,
             audioStreamIndex: nil,
+            supportsClientAudioSelection: true,
             burnSubtitleStreamIndex: nil,
             startPositionMS: startPositionMS,
             forceTranscode: forceTranscode,

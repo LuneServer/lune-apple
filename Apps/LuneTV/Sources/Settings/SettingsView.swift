@@ -65,6 +65,7 @@ struct SettingsView: View {
 
     @State private var prefs: UserPreferences
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
+    @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
     @State private var showEngineDialog = false
     @State private var showAppearanceDialog = false
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
@@ -267,6 +268,19 @@ struct SettingsView: View {
                     Button("Cancel", role: .cancel) {}
                 }
 
+                if playerEngine == .aether {
+                    Toggle(
+                        "Lossless Audio",
+                        isOn: Binding(
+                            get: { losslessAudio },
+                            set: { newValue in
+                                losslessAudio = newValue
+                                AudioBridgePreference.isLosslessEnabled = newValue
+                            }
+                        )
+                    )
+                }
+
                 Button {
                     showAudioLanguageDialog = true
                 } label: {
@@ -379,7 +393,7 @@ struct SettingsView: View {
                     )
                 )
                 SettingsSectionFooter(
-                    "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
+                    "Lossless Audio decodes DTS, TrueHD, and non-Atmos Dolby Digital / E-AC-3 tracks to uncompressed LPCM (up to 7.1) while keeping Dolby Atmos passthrough intact; turn it off for legacy ARC receivers. When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
                 )
             }
 

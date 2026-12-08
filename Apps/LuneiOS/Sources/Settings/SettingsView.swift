@@ -33,6 +33,7 @@ struct SettingsView: View {
     @State private var showApproveDevice = false
     @State private var confirmSignOut = false
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
+    @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -147,10 +148,17 @@ struct SettingsView: View {
             .onChange(of: playerEngine) { _, engine in
                 PlayerEnginePreference.current = engine
             }
+
+            if playerEngine == .aether {
+                Toggle("Lossless Audio", isOn: $losslessAudio)
+                    .onChange(of: losslessAudio) { _, enabled in
+                        AudioBridgePreference.isLosslessEnabled = enabled
+                    }
+            }
         } header: {
             Text("Playback")
         } footer: {
-            Text("AetherEngine plays almost any file directly. Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+            Text("AetherEngine plays almost any file directly; Lossless Audio decodes DTS, TrueHD, and non-Atmos Dolby Digital / E-AC-3 tracks to uncompressed LPCM (up to 7.1) while keeping Dolby Atmos passthrough intact. Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
         }
     }
 

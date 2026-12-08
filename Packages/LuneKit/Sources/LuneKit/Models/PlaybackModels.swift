@@ -13,6 +13,7 @@ public struct ClientCapabilities: Codable, Sendable, Hashable {
     public var maxWidth: Int?
     public var maxHeight: Int?
     public var audioStreamIndex: Int?
+    public var supportsClientAudioSelection: Bool?
     public var burnSubtitleStreamIndex: Int?
     public var startPositionMS: Int64?
     public var forceTranscode: Bool?
@@ -31,6 +32,7 @@ public struct ClientCapabilities: Codable, Sendable, Hashable {
         maxWidth: Int? = nil,
         maxHeight: Int? = nil,
         audioStreamIndex: Int? = nil,
+        supportsClientAudioSelection: Bool? = nil,
         burnSubtitleStreamIndex: Int? = nil,
         startPositionMS: Int64? = nil,
         forceTranscode: Bool? = nil,
@@ -48,6 +50,7 @@ public struct ClientCapabilities: Codable, Sendable, Hashable {
         self.maxWidth = maxWidth
         self.maxHeight = maxHeight
         self.audioStreamIndex = audioStreamIndex
+        self.supportsClientAudioSelection = supportsClientAudioSelection
         self.burnSubtitleStreamIndex = burnSubtitleStreamIndex
         self.startPositionMS = startPositionMS
         self.forceTranscode = forceTranscode
@@ -67,6 +70,7 @@ public struct ClientCapabilities: Codable, Sendable, Hashable {
         case maxWidth = "max_width"
         case maxHeight = "max_height"
         case audioStreamIndex = "audio_stream_index"
+        case supportsClientAudioSelection = "supports_client_audio_selection"
         case burnSubtitleStreamIndex = "burn_subtitle_stream_index"
         case startPositionMS = "start_position_ms"
         case forceTranscode = "force_transcode"
@@ -83,6 +87,7 @@ public struct AudioTrackDTO: Codable, Sendable, Hashable, Identifiable {
     public let channels: Int?
     public let channelLayout: String?
     public let isDefault: Bool?
+    public let isAtmos: Bool?
 
     public init(
         index: Int,
@@ -91,7 +96,8 @@ public struct AudioTrackDTO: Codable, Sendable, Hashable, Identifiable {
         title: String? = nil,
         channels: Int? = nil,
         channelLayout: String? = nil,
-        isDefault: Bool? = nil
+        isDefault: Bool? = nil,
+        isAtmos: Bool? = nil
     ) {
         self.index = index
         self.codec = codec
@@ -100,12 +106,14 @@ public struct AudioTrackDTO: Codable, Sendable, Hashable, Identifiable {
         self.channels = channels
         self.channelLayout = channelLayout
         self.isDefault = isDefault
+        self.isAtmos = isAtmos
     }
 
     enum CodingKeys: String, CodingKey {
         case index, codec, language, title, channels
         case channelLayout = "channel_layout"
         case isDefault = "default"
+        case isAtmos = "is_atmos"
     }
 }
 
