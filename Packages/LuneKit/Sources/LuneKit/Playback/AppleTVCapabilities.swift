@@ -116,9 +116,9 @@ public enum AppleTVCapabilities {
         let supportsHDR: Bool
         let supportsDoVi: Bool
         #if os(tvOS) || os(iOS)
-        let hdrModes = AVPlayer.availableHDRModes
-        supportsHDR = hdrModes.contains(.hdr10) || hdrModes.contains(.hlg)
-        supportsDoVi = hdrModes.contains(.dolbyVision)
+        let hdrEligible = AVPlayer.eligibleForHDRPlayback
+        supportsHDR = hdrEligible
+        supportsDoVi = hdrEligible
         #else
         supportsHDR = true
         supportsDoVi = false

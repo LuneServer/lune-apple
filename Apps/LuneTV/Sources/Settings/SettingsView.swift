@@ -69,6 +69,8 @@ struct SettingsView: View {
     @State private var showEngineDialog = false
     @State private var showAppearanceDialog = false
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
+    @State private var showTopShelfStyleDialog = false
+    @State private var topShelfStyle: TopShelfStyle = TopShelfStyle.current
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
@@ -239,6 +241,32 @@ struct SettingsView: View {
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Match Apple TV follows Settings ▸ General ▸ Appearance. Playback always stays dark.")
+                }
+
+                Button {
+                    showTopShelfStyleDialog = true
+                } label: {
+                    HStack {
+                        Text("Top Shelf")
+                        Spacer()
+                        Text(topShelfStyle.displayName)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .confirmationDialog(
+                    "Top Shelf Style",
+                    isPresented: $showTopShelfStyleDialog,
+                    titleVisibility: .visible
+                ) {
+                    ForEach(TopShelfStyle.allCases) { style in
+                        Button(style.displayName) {
+                            topShelfStyle = style
+                            TopShelfStyle.current = style
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Choose how Continue Watching appears on the Apple TV Home Screen when Lune is in the top row.")
                 }
             }
 

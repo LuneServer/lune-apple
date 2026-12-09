@@ -67,10 +67,16 @@ public struct RootView: View {
             }
         }
         .onChange(of: session.state) { _, newState in
-            if case .signedIn = newState {
+            switch newState {
+            case .signedIn:
                 showPasswordLogin = false
-            } else if case .disconnected = newState {
+            case .disconnected:
                 showPasswordLogin = false
+                Task { await TopShelfSync.shared.clear() }
+            case .signedOut, .needsSetup:
+                Task { await TopShelfSync.shared.clear() }
+            case .loading, .pairing, .totpEnrollmentRequired:
+                break
             }
         }
     }
@@ -109,6 +115,7 @@ private struct SignedInShellView: View {
 
     @State private var selectedTab: AppTab
     @State private var tabResetTokens: [AppTab: Int] = [:]
+    @State private var homeDeepLinkDestination: AppDestination?
     @State private var libraries: [LibraryDTO] = []
     @State private var initialHomeData: HomeInitialData?
     @State private var isReady = false
@@ -160,6 +167,7 @@ private struct SignedInShellView: View {
                         LuneTabNavigationStack(
                             isHomeTab: true,
                             resetToken: tabResetTokens[.home, default: 0],
+                            deepLinkDestination: $homeDeepLinkDestination,
                             onBackToHome: backToHome
                         ) {
                             HomeView(
@@ -320,6 +328,14 @@ private struct SignedInShellView: View {
                 selectedTab = .home
             }
         }
+        .onChange(of: isReady) { _, ready in
+            if ready {
+                consumePendingDeepLinkIfReady()
+            }
+        }
+        .onChange(of: router.pendingDeepLink) { _, _ in
+            consumePendingDeepLinkIfReady()
+        }
         .task(id: router.libraryRefreshEpoch) {
             await loadLibraries()
         }
@@ -388,11 +404,35 @@ private struct SignedInShellView: View {
         selectedTab = .home
     }
 
+    private func consumePendingDeepLinkIfReady() {
+        guard isReady, let link = router.pendingDeepLink else { return }
+        router.pendingDeepLink = nil
+        router.showSettings = false
+        router.showProfileSwitcher = false
+        switch link {
+        case let .play(id):
+            selectedTab = .home
+            router.play(itemID: id, startPositionMs: nil)
+        case let .item(id):
+            router.activePlayback = nil
+            selectedTab = .home
+            homeDeepLinkDestination = .item(id: id)
+        }
+    }
+
     private func loadLibraries() async {
         if !isReady {
+            await TopShelfSync.shared.clear()
             let preloaded = await HomeView.preload(client: session.client)
             libraries = preloaded.libraries
             initialHomeData = preloaded
+            let combine = (session.currentUser ?? user).preferences.combineNextUp ?? true
+            await TopShelfSync.shared.sync(
+                continueItems: preloaded.continueItems,
+                nextUpItems: preloaded.nextUpItems,
+                combineNextUp: combine,
+                fetchArtwork: artworkFetcher
+            )
             #if DEBUG
             if !didApplyDebugLibraryTab, let arg = Self.debugTabArgument() {
                 didApplyDebugLibraryTab = true
@@ -414,6 +454,20 @@ private struct SignedInShellView: View {
             libraries = fetched
         } catch {
             // Keep previously loaded libraries if refresh fails transiently.
+        }
+
+        // When HomeView isn't active (e.g. playback finished from a Library or Search tab),
+        // keep Top Shelf's Continue Watching snapshot fresh here too.
+        if selectedTab != .home {
+            async let fetchedContinue = (try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)) ?? []
+            async let fetchedNextUp = (try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)) ?? []
+            let combine = (session.currentUser ?? user).preferences.combineNextUp ?? true
+            await TopShelfSync.shared.sync(
+                continueItems: await fetchedContinue,
+                nextUpItems: await fetchedNextUp,
+                combineNextUp: combine,
+                fetchArtwork: artworkFetcher
+            )
         }
     }
 
@@ -448,6 +502,7 @@ private struct LuneTabNavigationStack<Content: View>: View {
     let isHomeTab: Bool
     var isSearchTab: Bool = false
     let resetToken: Int
+    var deepLinkDestination: Binding<AppDestination?> = .constant(nil)
     let onBackToHome: () -> Void
 
     /// Typed (every push is an `AppDestination`) so `luneNavigate` can see what's already open.
@@ -499,6 +554,11 @@ private struct LuneTabNavigationStack<Content: View>: View {
             if !path.isEmpty {
                 path = []
             }
+        }
+        .onChange(of: deepLinkDestination.wrappedValue, initial: true) { _, destination in
+            guard let destination else { return }
+            path = [destination]
+            deepLinkDestination.wrappedValue = nil
         }
         .environment(\.luneNavigate, navigate(to:))
     }

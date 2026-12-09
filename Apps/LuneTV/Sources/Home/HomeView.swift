@@ -26,6 +26,7 @@ struct HomeView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.luneNavigate) private var navigate
+    @Environment(\.luneArtworkFetcher) private var artworkFetcher
 
     @State private var continueItems: [ContinueWatchingItemDTO]
     @State private var nextUpItems: [NextUpItemDTO]
@@ -248,6 +249,9 @@ struct HomeView: View {
                 return
             }
             await loadHome()
+        }
+        .onChange(of: combineNextUp) { _, _ in
+            syncTopShelf()
         }
     }
 
@@ -583,6 +587,22 @@ struct HomeView: View {
         watchlistItems = await fetchedWatchlist
         libraryShelves = shelves
         isLoading = false
+        syncTopShelf()
+    }
+
+    private func syncTopShelf() {
+        let continueSnapshot = continueItems
+        let nextUpSnapshot = nextUpItems
+        let combine = combineNextUp
+        let fetcher = artworkFetcher
+        Task {
+            await TopShelfSync.shared.sync(
+                continueItems: continueSnapshot,
+                nextUpItems: nextUpSnapshot,
+                combineNextUp: combine,
+                fetchArtwork: fetcher
+            )
+        }
     }
 
     private nonisolated static func fetchRecentEntries(
@@ -618,6 +638,7 @@ struct HomeView: View {
                         && other.item.libraryID == item.libraryID
                         && other.item.seriesTitle?.lowercased() == seriesKey)
             }
+            syncTopShelf()
             router.notifyLibraryMutation()
         } catch {
             // Keep UI consistent on transient failure
