@@ -37,11 +37,7 @@ struct WatchTogetherLobbyView: View {
             .map(\.displayName)
         let loadingHere = me?.status != .ready && me?.canWatch != false
 
-        ZStack {
-            Color.black.opacity(0.64)
-                .ignoresSafeArea()
-
-            LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+        LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
@@ -179,10 +175,9 @@ struct WatchTogetherLobbyView: View {
                 .frame(width: 720, alignment: .leading)
             }
             .focusSection()
-        }
-        .onAppear {
-            Task { @MainActor in focus = .startVote }
-        }
+            .onAppear {
+                Task { @MainActor in focus = .startVote }
+            }
     }
 
     private func lobbyAvatar(
