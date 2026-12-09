@@ -22,6 +22,10 @@ public final class AuthSession {
     public private(set) var lastError: String?
 
     public let client: LuneClient
+    /// Runs before this session's server-side session is replaced or ended (profile switch, sign
+    /// out), while its tokens are still valid, e.g. to leave a Watch Together room. Server-side
+    /// state keyed by the session can't be cleaned up once the tokens have rotated.
+    public var willEndServerSession: (@MainActor () async -> Void)?
     private let tokenStore: TokenStore
     private var pollingTask: Task<Void, Never>?
 
@@ -224,6 +228,7 @@ public final class AuthSession {
     ) async throws -> UserDTO {
         cancelDevicePolling()
         lastError = nil
+        await willEndServerSession?()
         do {
             let tokenResponse = try await client.switchProfile(
                 profileID: profileID,
@@ -269,6 +274,7 @@ public final class AuthSession {
     /// Signs out on the server (best-effort) and clears Keychain credentials.
     public func signOut(disconnectServer: Bool = false) async {
         cancelDevicePolling()
+        await willEndServerSession?()
         _ = try? await client.logout()
         await client.setCredentials(nil)
         currentUser = nil

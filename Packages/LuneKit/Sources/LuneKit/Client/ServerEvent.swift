@@ -6,6 +6,7 @@ public struct ServerEvent: Decodable, Sendable, Equatable {
     public static let libraryCreated = "library.created"
     public static let libraryDeleted = "library.deleted"
     public static let userStateChanged = "user.state_changed"
+    public static let togetherInvites = "together.invites"
 
     public let type: String
     public let libraryID: String?

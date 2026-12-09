@@ -25,6 +25,7 @@ struct HomeView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
     @Environment(\.luneNavigate) private var navigate
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
 
@@ -160,6 +161,10 @@ struct HomeView: View {
                     LazyVStack(alignment: .leading, spacing: 54) {
                         if let hero = heroContent {
                             heroBanner(hero)
+                        }
+
+                        if session.systemInfo?.watchTogetherEnabled == true && !together.invites.isEmpty {
+                            watchTogetherInvitesShelf
                         }
 
                         ForEach(upNextRows) { row in
@@ -652,6 +657,59 @@ struct HomeView: View {
             router.notifyLibraryMutation()
         } catch {
             // Keep UI consistent on transient failure
+        }
+    }
+
+    // MARK: - Watch Together Invites Shelf
+
+    private var watchTogetherInvitesShelf: some View {
+        MediaShelfView(title: "Watch Together Invites", itemSpacing: 28) {
+            ForEach(together.invites) { invite in
+                HStack(spacing: 22) {
+                    ProfileAvatarCircle(
+                        avatarURL: invite.fromAvatarURL,
+                        avatarIcon: invite.fromAvatarIcon,
+                        size: 64
+                    )
+                    .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.22), lineWidth: 1))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(invite.fromDisplayName) invited you")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(LuneColor.telemetry)
+                            .lineLimit(1)
+                        Text(together.itemTitle(for: invite))
+                            .font(.system(size: 25, weight: .semibold))
+                            .foregroundStyle(LuneColor.ink)
+                            .lineLimit(1)
+                        Text("\(invite.state == .lobby ? "Waiting to start" : "Already watching") · \(invite.memberCount) in the room")
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(LuneColor.inkSecondary)
+                            .lineLimit(1)
+                    }
+                    .frame(minWidth: 260, maxWidth: 380, alignment: .leading)
+
+                    HStack(spacing: 14) {
+                        LunePrimaryButton("Join", systemImage: "person.2.fill") {
+                            Task {
+                                if let membership = try? await together.acceptInvite(invite) {
+                                    router.play(
+                                        itemID: membership.room.itemID,
+                                        startPositionMs: Int64(membership.expectedPositionMS())
+                                    )
+                                }
+                            }
+                        }
+
+                        LuneSecondaryGlassButton("Decline", minHeight: 56) {
+                            Task { try? await together.declineInvite(invite) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 22)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: LuneRadius.lg, style: .continuous))
+            }
         }
     }
 }
