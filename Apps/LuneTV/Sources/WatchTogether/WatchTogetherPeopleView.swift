@@ -2,10 +2,13 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// Manage Watch Together people, favourites, saved groups, and invite policy on tvOS.
+/// Manage Watch Together people, favourites, and saved groups on tvOS.
+/// Laid out like `SettingsView` and `CreateProfileView` (summary column on the left, native
+/// grouped `Form` on the right) on an opaque `LuneColor.canvas` background.
 struct WatchTogetherPeopleView: View {
     @Environment(AuthSession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var data: TogetherPeople?
     @State private var isLoading = true
@@ -17,141 +20,31 @@ struct WatchTogetherPeopleView: View {
     @State private var showGroupEditor = false
     @State private var editingGroup: TogetherGroup?
 
+    private var favouriteCount: Int {
+        data?.people.filter(\.favourite).count ?? 0
+    }
+
+    private var groupCount: Int {
+        data?.groups.count ?? 0
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(LuneColor.danger)
-                    }
-                }
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
 
-                if let data {
-                    Section {
-                        Picker("Who Can Invite You", selection: Binding(
-                            get: { data.invitePolicy },
-                            set: { newValue in
-                                Task { await updatePolicy(newValue) }
-                            }
-                        )) {
-                            Text("Anyone on this server").tag(TogetherInvitePolicy.everyone)
-                            Text("Only my favourites").tag(TogetherInvitePolicy.favourites)
-                            Text("Nobody").tag(TogetherInvitePolicy.nobody)
-                        }
-                    } header: {
-                        Text("Invites")
-                    } footer: {
-                        Text("Profiles in your own household can invite you unless you choose Nobody.")
+            HStack(spacing: 0) {
+                summaryColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        width * 0.38
                     }
 
-                    Section {
-                        TextField("Add favourite by exact username", text: $usernameInput)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.asciiCapable)
-                            .submitLabel(.done)
-                            .onSubmit { Task { await addPerson() } }
-
-                        Button {
-                            Task { await addPerson() }
-                        } label: {
-                            HStack {
-                                Label(isAddingPerson ? "Adding…" : "Add Favourite", systemImage: "person.badge.plus")
-                                Spacer()
-                                if isAddingPerson { ProgressView() }
-                            }
-                        }
-                        .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingPerson)
-
-                        if data.people.isEmpty {
-                            Text("People you watch with and profiles in your household appear here.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(data.people) { person in
-                                Button {
-                                    Task { await toggleFavourite(person) }
-                                } label: {
-                                    HStack(spacing: 16) {
-                                        ProfileAvatarCircle(avatarURL: person.avatarURL, avatarIcon: person.avatarIcon, size: 48)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(person.displayName)
-                                                .fontWeight(.semibold)
-                                            Text(person.household ? "Your household" : "@\(person.username)")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: person.favourite ? "star.fill" : "star")
-                                            .foregroundStyle(person.favourite ? LuneColor.warning : .secondary)
-                                    }
-                                }
-                            }
-                        }
-                    } header: {
-                        Text("People & Favourites")
-                    } footer: {
-                        Text("Select a person to add or remove them from your favourites.")
-                    }
-
-                    Section {
-                        Button {
-                            editingGroup = nil
-                            showGroupEditor = true
-                        } label: {
-                            Label("New Group", systemImage: "plus.circle.fill")
-                        }
-                        .disabled(data.people.isEmpty)
-
-                        if data.groups.isEmpty {
-                            Text(data.people.isEmpty
-                                 ? "Add a favourite or watch with someone first to create a group."
-                                 : "Save a group to invite several people at once.")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(data.groups) { group in
-                                Button {
-                                    editingGroup = group
-                                    showGroupEditor = true
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(group.name)
-                                                .fontWeight(.semibold)
-                                            Text(group.members.isEmpty ? "No members" : group.members.map(\.displayName).joined(separator: ", "))
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        Text("Edit")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    } header: {
-                        Text("Saved Groups")
-                    }
-                } else if isLoading {
-                    Section {
-                        HStack(spacing: 16) {
-                            ProgressView()
-                            Text("Loading your people…")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("People & Groups")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
+                rightForm
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .sheet(isPresented: $showGroupEditor) {
-            WatchTogetherGroupEditorSheet(
+        .fullScreenCover(isPresented: $showGroupEditor) {
+            WatchTogetherGroupEditorView(
                 existing: editingGroup,
                 availablePeople: data?.people ?? [],
                 onSaved: { Task { await load() } }
@@ -160,6 +53,179 @@ struct WatchTogetherPeopleView: View {
         .task {
             await load()
         }
+    }
+
+    // MARK: - Left Column (Summary)
+
+    private var summaryColumn: some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 0)
+
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 56, weight: .semibold))
+                .foregroundStyle(LuneColor.ink)
+                .frame(width: 140, height: 140)
+                .background(Circle().fill(LuneColor.tone.opacity(0.12)))
+                .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.2), lineWidth: 1.5))
+
+            VStack(spacing: 10) {
+                Text("People & Groups")
+                    .font(.system(size: 40, weight: .semibold))
+                    .foregroundStyle(LuneColor.ink)
+                    .lineLimit(1)
+
+                Text("Save favourites by username and group people together for one-tap room invites.")
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
+            }
+
+            if data != nil {
+                HStack(spacing: 10) {
+                    LuneGlassPill(favouriteCount == 1 ? "1 Favourite" : "\(favouriteCount) Favourites")
+                    LuneGlassPill(groupCount == 1 ? "1 Group" : "\(groupCount) Groups")
+                }
+            }
+
+            Group {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .multilineTextAlignment(.center)
+                } else if isLoading && data == nil {
+                    HStack(spacing: 14) {
+                        ProgressView()
+                            .tint(LuneColor.inkSecondary)
+                        Text("Loading your people…")
+                            .font(LuneFont.cardSubtitle)
+                            .foregroundStyle(LuneColor.inkSecondary)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 48)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 48)
+    }
+
+    // MARK: - Right Column (Native tvOS Form)
+
+    private var rightForm: some View {
+        Form {
+            if let data {
+                Section {
+                    SettingsSectionHeader("Add Favourite")
+
+                    TextField("Exact username", text: $usernameInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await addPerson() } }
+
+                    Button {
+                        Task { await addPerson() }
+                    } label: {
+                        HStack {
+                            Label(isAddingPerson ? "Adding…" : "Add Favourite", systemImage: "person.badge.plus")
+                            Spacer()
+                            if isAddingPerson { ProgressView() }
+                        }
+                    }
+                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingPerson)
+
+                    SettingsSectionFooter("Enter someone’s exact username on this server to star them as a favourite.")
+                }
+
+                Section {
+                    SettingsSectionHeader("People")
+
+                    if data.people.isEmpty {
+                        Text("People you watch with and profiles in your household appear here.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(data.people) { person in
+                            Button {
+                                Task { await toggleFavourite(person) }
+                            } label: {
+                                HStack(spacing: 16) {
+                                    ProfileAvatarCircle(avatarURL: person.avatarURL, avatarIcon: person.avatarIcon, size: 46)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(person.displayName)
+                                            .fontWeight(.semibold)
+                                        Text(person.household ? "Your household" : "@\(person.username)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: person.favourite ? "star.fill" : "star")
+                                        .foregroundStyle(person.favourite ? LuneColor.warning : .secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionFooter("Select a person to add or remove them from your favourites.")
+                }
+
+                Section {
+                    SettingsSectionHeader("Saved Groups")
+
+                    Button {
+                        editingGroup = nil
+                        showGroupEditor = true
+                    } label: {
+                        Label("New Group", systemImage: "plus.circle.fill")
+                    }
+                    .disabled(data.people.isEmpty)
+
+                    if data.groups.isEmpty {
+                        Text(data.people.isEmpty
+                             ? "Add a favourite or watch with someone first to create a group."
+                             : "Save a group to invite several people at once.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(data.groups) { group in
+                            Button {
+                                editingGroup = group
+                                showGroupEditor = true
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(group.name)
+                                            .fontWeight(.semibold)
+                                        Text(group.members.isEmpty ? "No members" : group.members.map(\.displayName).joined(separator: ", "))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text("Edit")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button(role: .cancel) {
+                    dismiss()
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .modifier(LightModeFormInk(isLight: colorScheme == .light))
+        .scrollClipDisabled()
+        .contentMargins(.horizontal, 40, for: .scrollContent)
+        .padding(.trailing, 48)
     }
 
     private func load() async {
@@ -171,22 +237,6 @@ struct WatchTogetherPeopleView: View {
             errorMessage = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t load your people.")
         }
         isLoading = false
-    }
-
-    private func updatePolicy(_ policy: TogetherInvitePolicy) async {
-        let previous = data?.invitePolicy
-        if let cur = data {
-            data = TogetherPeople(people: cur.people, groups: cur.groups, invitePolicy: policy)
-        }
-        errorMessage = nil
-        do {
-            try await session.client.setTogetherInvitePolicy(policy)
-        } catch {
-            if let cur = data, let previous {
-                data = TogetherPeople(people: cur.people, groups: cur.groups, invitePolicy: previous)
-            }
-            errorMessage = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t update invite setting.")
-        }
     }
 
     private func addPerson() async {
@@ -218,9 +268,10 @@ struct WatchTogetherPeopleView: View {
 
 // MARK: - Group Editor
 
-private struct WatchTogetherGroupEditorSheet: View {
+private struct WatchTogetherGroupEditorView: View {
     @Environment(AuthSession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     let existing: TogetherGroup?
     let availablePeople: [TogetherPerson]
@@ -239,94 +290,146 @@ private struct WatchTogetherGroupEditorSheet: View {
         _selectedIDs = State(initialValue: Set(existing?.members.map(\.userID) ?? []))
     }
 
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(LuneColor.danger)
-                    }
-                }
+        ZStack {
+            LuneColor.canvas.ignoresSafeArea()
 
-                Section("Group Name") {
-                    TextField("e.g. Film Club", text: $name)
-                        .autocorrectionDisabled()
-                }
-
-                Section {
-                    ForEach(availablePeople) { person in
-                        let selected = selectedIDs.contains(person.userID)
-                        Button {
-                            if selected {
-                                selectedIDs.remove(person.userID)
-                            } else if selectedIDs.count < 15 {
-                                selectedIDs.insert(person.userID)
-                            }
-                        } label: {
-                            HStack(spacing: 16) {
-                                ProfileAvatarCircle(avatarURL: person.avatarURL, avatarIcon: person.avatarIcon, size: 44)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(person.displayName)
-                                        .fontWeight(.semibold)
-                                    Text(person.household ? "Your household" : "@\(person.username)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected ? LuneColor.telemetry : .secondary)
-                            }
-                        }
+            HStack(spacing: 0) {
+                summaryColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        width * 0.38
                     }
-                } header: {
-                    Text("Members (\(selectedIDs.count) of 15)")
-                }
 
-                Section {
-                    Button {
-                        Task { await save() }
-                    } label: {
-                        HStack {
-                            Text(isBusy ? "Saving…" : (existing == nil ? "Create Group" : "Save Changes"))
-                                .fontWeight(.semibold)
-                            Spacer()
-                            if isBusy { ProgressView() }
-                        }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
-
-                    if existing != nil {
-                        Button(role: .destructive) {
-                            Task { await deleteGroup() }
-                        } label: {
-                            Text("Delete Group")
-                        }
-                        .disabled(isBusy)
-                    }
-                }
-            }
-            .navigationTitle(existing == nil ? "New Group" : "Edit Group")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
+                form
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
+    private var summaryColumn: some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 0)
+
+            Image(systemName: "person.3.fill")
+                .font(.system(size: 52, weight: .semibold))
+                .foregroundStyle(LuneColor.ink)
+                .frame(width: 140, height: 140)
+                .background(Circle().fill(LuneColor.tone.opacity(0.12)))
+                .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.2), lineWidth: 1.5))
+
+            Text(trimmedName.isEmpty ? (existing == nil ? "New Group" : "Edit Group") : trimmedName)
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundStyle(trimmedName.isEmpty ? LuneColor.inkMuted : LuneColor.ink)
+                .lineLimit(1)
+
+            LuneGlassPill("\(selectedIDs.count) of 15 Members")
+
+            Group {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(minHeight: 40)
+            .padding(.horizontal, 48)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 48)
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                SettingsSectionHeader("Group Name")
+
+                TextField("e.g. Film Club", text: $name)
+                    .autocorrectionDisabled()
+            }
+
+            Section {
+                SettingsSectionHeader("Members (\(selectedIDs.count) of 15)")
+
+                ForEach(availablePeople) { person in
+                    let selected = selectedIDs.contains(person.userID)
+                    Button {
+                        if selected {
+                            selectedIDs.remove(person.userID)
+                        } else if selectedIDs.count < 15 {
+                            selectedIDs.insert(person.userID)
+                        }
+                    } label: {
+                        HStack(spacing: 16) {
+                            ProfileAvatarCircle(avatarURL: person.avatarURL, avatarIcon: person.avatarIcon, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(person.displayName)
+                                    .fontWeight(.semibold)
+                                Text(person.household ? "Your household" : "@\(person.username)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected ? LuneColor.telemetry : .secondary)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    Task { await save() }
+                } label: {
+                    HStack {
+                        Label(isBusy ? "Saving…" : (existing == nil ? "Create Group" : "Save Changes"), systemImage: "checkmark.circle.fill")
+                        Spacer()
+                        if isBusy { ProgressView() }
+                    }
+                }
+                .disabled(trimmedName.isEmpty || isBusy)
+
+                if existing != nil {
+                    Button(role: .destructive) {
+                        Task { await deleteGroup() }
+                    } label: {
+                        Label("Delete Group", systemImage: "trash")
+                    }
+                    .disabled(isBusy)
+                }
+
+                Button(role: .cancel) {
+                    dismiss()
+                } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .disabled(isBusy)
+            }
+        }
+        .formStyle(.grouped)
+        .modifier(LightModeFormInk(isLight: colorScheme == .light))
+        .scrollClipDisabled()
+        .contentMargins(.horizontal, 40, for: .scrollContent)
+        .padding(.trailing, 48)
+    }
+
     private func save() async {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isBusy else { return }
+        guard !trimmedName.isEmpty, !isBusy else { return }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         let memberIDs = availablePeople.map(\.userID).filter { selectedIDs.contains($0) }
         do {
             if let existing {
-                _ = try await session.client.updateTogetherGroup(id: existing.id, name: trimmed, memberIDs: memberIDs)
+                _ = try await session.client.updateTogetherGroup(id: existing.id, name: trimmedName, memberIDs: memberIDs)
             } else {
-                _ = try await session.client.createTogetherGroup(name: trimmed, memberIDs: memberIDs)
+                _ = try await session.client.createTogetherGroup(name: trimmedName, memberIDs: memberIDs)
             }
             onSaved()
             dismiss()
