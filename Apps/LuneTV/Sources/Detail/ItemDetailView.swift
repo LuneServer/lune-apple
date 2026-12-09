@@ -10,6 +10,7 @@ public struct ItemDetailView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
 
     @State private var currentItemID: String
     @State private var focusedSeasonEpisodeID: String?
@@ -26,6 +27,8 @@ public struct ItemDetailView: View {
     @State private var isFavorite = false
     @State private var isWatched = false
     @State private var isMutating = false
+    @State private var isStartingTogether = false
+    @State private var togetherError: String?
 
     private enum HeroInlinePanel: Equatable {
         case tracks
@@ -190,6 +193,13 @@ public struct ItemDetailView: View {
                 actionBar(item)
                     .padding(.top, 8)
 
+                if let togetherError {
+                    Text(togetherError)
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 // Dynamic inline Liquid Glass drawer for Audio & Subtitles or Media Info
                 if let expandedPanel {
                     inlineDetailPanel(expandedPanel, item: item)
@@ -330,6 +340,17 @@ public struct ItemDetailView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     }
+                }
+
+                if session.systemInfo?.watchTogetherEnabled == true {
+                    LuneIconGlassButton(
+                        systemImage: isStartingTogether ? "ellipsis" : "person.2",
+                        accessibilityLabel: "Watch Together"
+                    ) {
+                        startWatchTogether(item: item)
+                    }
+                    .disabled(isStartingTogether)
+                    .glassEffectID("item-together", in: actionNamespace)
                 }
 
                 LuneIconGlassButton(
@@ -829,6 +850,22 @@ public struct ItemDetailView: View {
     }
 
     // MARK: - Playback & Mutations
+
+    private func startWatchTogether(item: MediaItemDetailDTO) {
+        guard !isStartingTogether else { return }
+        isStartingTogether = true
+        togetherError = nil
+        let startMS = isInProgress ? (item.progress?.positionMS ?? 0) : 0
+        Task {
+            defer { isStartingTogether = false }
+            do {
+                _ = try await together.create(itemID: item.id, positionMS: startMS)
+                launchPlayback(item: item, startPositionMS: startMS)
+            } catch {
+                togetherError = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t start Watch Together. Try again.")
+            }
+        }
+    }
 
     private func launchPlayback(item: MediaItemDetailDTO, startPositionMS: Int64?) {
         let subTrack = selectedSubtitleTrack

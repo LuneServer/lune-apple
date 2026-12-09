@@ -62,6 +62,7 @@ struct SettingsView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
 
     @State private var prefs: UserPreferences
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
@@ -80,6 +81,10 @@ struct SettingsView: View {
     @State private var showSubtitleSizeDialog = false
     @State private var showSubtitleColorDialog = false
     @State private var showProfileIconPicker = false
+    @State private var showWatchTogetherJoin = false
+    @State private var showWatchTogetherPeople = false
+    @State private var showWatchTogetherPolicyDialog = false
+    @State private var watchTogetherPolicy: TogetherInvitePolicy?
     @State private var showAbout = false
     @FocusState private var isSignOutFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -126,6 +131,17 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showProfileIconPicker) {
             ProfileIconPickerSheet()
+        }
+        .fullScreenCover(isPresented: $showWatchTogetherJoin) {
+            WatchTogetherJoinView()
+        }
+        .fullScreenCover(isPresented: $showWatchTogetherPeople) {
+            WatchTogetherPeopleView()
+        }
+        .task {
+            if session.systemInfo?.watchTogetherEnabled == true {
+                watchTogetherPolicy = (try? await session.client.togetherPeople().invitePolicy) ?? .everyone
+            }
         }
         .sheet(isPresented: $showAbout) {
             AboutSheet(
@@ -576,6 +592,72 @@ struct SettingsView: View {
                 SettingsSectionFooter("Posters are clean by default. Enable badges to overlay metadata.")
             }
 
+            if session.systemInfo?.watchTogetherEnabled == true {
+                Section {
+                    SettingsSectionHeader("Watch Together")
+                    Button {
+                        showWatchTogetherJoin = true
+                    } label: {
+                        HStack {
+                            Text("Join a Room")
+                            Spacer()
+                            if !together.invites.isEmpty {
+                                Label(
+                                    "\(together.invites.count) Pending",
+                                    systemImage: "envelope.badge.fill"
+                                )
+                                .foregroundStyle(LuneColor.telemetry)
+                            } else {
+                                Label("Enter Code", systemImage: "person.2")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Button {
+                        showWatchTogetherPolicyDialog = true
+                    } label: {
+                        HStack {
+                            Text("Who Can Invite You")
+                            Spacer()
+                            Text(watchTogetherPolicyLabel(watchTogetherPolicy ?? .everyone))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .confirmationDialog(
+                        "Who Can Invite You",
+                        isPresented: $showWatchTogetherPolicyDialog,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Anyone on this server") {
+                            updateWatchTogetherPolicy(.everyone)
+                        }
+                        Button("Only my favourites") {
+                            updateWatchTogetherPolicy(.favourites)
+                        }
+                        Button("Nobody") {
+                            updateWatchTogetherPolicy(.nobody)
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Profiles in your own household can invite you unless you choose Nobody.")
+                    }
+
+                    Button {
+                        showWatchTogetherPeople = true
+                    } label: {
+                        HStack {
+                            Text("People & Groups")
+                            Spacer()
+                            Text("Manage")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    SettingsSectionFooter("Start a room from any movie or episode page. Profiles in your own household can invite you unless you choose Nobody.")
+                }
+            }
+
             Section {
                 SettingsSectionHeader("Account")
                 Button {
@@ -659,6 +741,28 @@ struct SettingsView: View {
     }
 
     // MARK: - Preference Mutations
+
+    private func watchTogetherPolicyLabel(_ policy: TogetherInvitePolicy) -> String {
+        switch policy {
+        case .everyone: return "Anyone on this server"
+        case .favourites: return "Only my favourites"
+        case .nobody: return "Nobody"
+        }
+    }
+
+    private func updateWatchTogetherPolicy(_ next: TogetherInvitePolicy) {
+        let previous = watchTogetherPolicy
+        watchTogetherPolicy = next
+        errorMessage = nil
+        Task {
+            do {
+                try await session.client.setTogetherInvitePolicy(next)
+            } catch {
+                watchTogetherPolicy = previous
+                errorMessage = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t update Watch Together setting.")
+            }
+        }
+    }
 
     private func autoSkipMode(_ setting: AutoSkipSetting) -> AutoSkipMode {
         switch setting {

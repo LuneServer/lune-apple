@@ -10,6 +10,7 @@ public struct SeriesDetailView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
 
     @State private var detail: SeriesDetailDTO?
     @State private var similar: SimilarItemsResponse?
@@ -22,6 +23,8 @@ public struct SeriesDetailView: View {
     @State private var inWatchlist = false
     @State private var isFavorite = false
     @State private var isMutating = false
+    @State private var isStartingTogether = false
+    @State private var togetherError: String?
 
     private enum DetailFocusTarget: Hashable {
         case play
@@ -237,6 +240,13 @@ public struct SeriesDetailView: View {
                 // Liquid Glass Action Bar
                 actionBar(detail)
                     .padding(.top, 8)
+
+                if let togetherError {
+                    Text(togetherError)
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -350,6 +360,17 @@ public struct SeriesDetailView: View {
                     }
                     .focused($defaultFocusTarget, equals: .play)
                     .glassEffectID("series-play", in: actionNamespace)
+
+                    if session.systemInfo?.watchTogetherEnabled == true {
+                        LuneIconGlassButton(
+                            systemImage: isStartingTogether ? "ellipsis" : "person.2",
+                            accessibilityLabel: "Watch Together"
+                        ) {
+                            startWatchTogether(detail: detail, episode: ep)
+                        }
+                        .disabled(isStartingTogether)
+                        .glassEffectID("series-together", in: actionNamespace)
+                    }
                 }
 
                 if detail.representativeItemID != nil {
@@ -386,6 +407,26 @@ public struct SeriesDetailView: View {
             }
         }
         .disabled(isMutating)
+    }
+
+    private func startWatchTogether(detail: SeriesDetailDTO, episode: SeriesEpisodeDTO) {
+        guard !isStartingTogether else { return }
+        isStartingTogether = true
+        togetherError = nil
+        let startMS: Int64 = (episode.progress?.completed == true) ? 0 : (episode.progress?.positionMS ?? 0)
+        Task {
+            defer { isStartingTogether = false }
+            do {
+                _ = try await together.create(itemID: episode.item.id, positionMS: startMS)
+                router.play(
+                    itemID: episode.item.id,
+                    title: "\(detail.title) · \(episode.item.title)",
+                    startPositionMs: startMS
+                )
+            } catch {
+                togetherError = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t start Watch Together. Try again.")
+            }
+        }
     }
 
     private func seasonAndEpisodesSection(_ detail: SeriesDetailDTO) -> some View {

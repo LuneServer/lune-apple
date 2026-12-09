@@ -1018,6 +1018,214 @@ public actor LuneClient {
         )
     }
 
+    // MARK: - 13. Watch Together
+
+    /// `GET /api/v1/together`: the room this session is in (if any) and household rooms to join.
+    public func togetherOverview() async throws -> TogetherOverview {
+        try await send(method: "GET", path: "/api/v1/together", authenticated: true)
+    }
+
+    /// `POST /api/v1/together`: starts a room for `itemID` in the lobby at `startPositionMS`, with
+    /// this session as host.
+    public func createTogetherRoom(
+        itemID: String,
+        startPositionMS: Int64 = 0,
+        controlMode: TogetherControlMode? = nil,
+        waitForAll: Bool? = nil
+    ) async throws -> TogetherRoomResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together",
+            body: CreateTogetherRoomRequest(
+                itemID: itemID,
+                startPositionMS: max(0, startPositionMS),
+                controlMode: controlMode,
+                waitForAll: waitForAll
+            ),
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/together/join`. The code is normalized (`abc-def` → `ABCDEF`) first.
+    public func joinTogetherRoom(code: String) async throws -> TogetherRoomResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/join",
+            body: JoinTogetherRoomRequest(code: TogetherCode.normalize(code)),
+            authenticated: true
+        )
+    }
+
+    /// `GET /api/v1/together/{id}` (members only).
+    public func togetherRoom(id: String) async throws -> TogetherRoomResponse {
+        try await send(
+            method: "GET",
+            path: "/api/v1/together/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    /// `PATCH /api/v1/together/{id}` (host only). Nil fields are unchanged.
+    public func updateTogetherRoom(
+        id: String,
+        controlMode: TogetherControlMode? = nil,
+        waitForAll: Bool? = nil,
+        locked: Bool? = nil
+    ) async throws -> TogetherRoom {
+        try await send(
+            method: "PATCH",
+            path: "/api/v1/together/\(encodePathSegment(id))",
+            body: UpdateTogetherRoomRequest(controlMode: controlMode, waitForAll: waitForAll, locked: locked),
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/together/{id}/control`: play, pause (optionally at this client's exact frame),
+    /// seek, or change the item for everyone.
+    public func controlTogetherRoom(
+        id: String,
+        action: TogetherControlAction,
+        positionMS: Int64? = nil,
+        itemID: String? = nil,
+        baseSeq: UInt64? = nil
+    ) async throws -> TogetherRoom {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/\(encodePathSegment(id))/control",
+            body: TogetherControlRequest(
+                action: action,
+                positionMS: positionMS.map { max(0, $0) },
+                itemID: itemID,
+                baseSeq: baseSeq
+            ),
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/together/{id}/heartbeat`: reports this player's status, position and the epoch
+    /// it has synced to; the ack carries `server_time_ms` for clock-offset estimation.
+    public func togetherHeartbeat(
+        id: String,
+        status: TogetherLocalStatus,
+        positionMS: Int64,
+        epoch: UInt64
+    ) async throws -> TogetherHeartbeatAck {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/\(encodePathSegment(id))/heartbeat",
+            body: TogetherHeartbeatRequest(status: status, positionMS: max(0, positionMS), epoch: epoch),
+            authenticated: true
+        )
+    }
+
+    /// `DELETE /api/v1/together/{id}/members/{member_id}`: `"me"` leaves; another ID removes that
+    /// member (host only).
+    public func removeTogetherMember(roomID: String, memberID: String = "me") async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/together/\(encodePathSegment(roomID))/members/\(encodePathSegment(memberID))",
+            authenticated: true
+        )
+    }
+
+    /// `GET /api/v1/together/people`: favourites, companions, household profiles, groups, and invite policy.
+    public func togetherPeople() async throws -> TogetherPeople {
+        try await send(method: "GET", path: "/api/v1/together/people", authenticated: true)
+    }
+
+    /// `POST /api/v1/together/people`: add someone to your favourites by their exact username.
+    public func addTogetherPerson(username: String) async throws -> TogetherPerson {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/people",
+            body: AddTogetherPersonRequest(username: username.trimmingCharacters(in: .whitespacesAndNewlines)),
+            authenticated: true
+        )
+    }
+
+    /// `PUT /api/v1/together/people/{user_id}`: mark or unmark someone in your people list as a favourite.
+    public func setTogetherFavourite(userID: String, favourite: Bool) async throws {
+        try await sendNoContent(
+            method: "PUT",
+            path: "/api/v1/together/people/\(encodePathSegment(userID))",
+            body: SetTogetherFavouriteRequest(favourite: favourite),
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/together/groups`: create a saved group of people to invite together.
+    public func createTogetherGroup(name: String, memberIDs: [String]) async throws -> TogetherGroup {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/groups",
+            body: SaveTogetherGroupRequest(name: name.trimmingCharacters(in: .whitespacesAndNewlines), memberIDs: memberIDs),
+            authenticated: true
+        )
+    }
+
+    /// `PATCH /api/v1/together/groups/{id}`: rename a group or replace its members.
+    public func updateTogetherGroup(id: String, name: String? = nil, memberIDs: [String]? = nil) async throws -> TogetherGroup {
+        try await send(
+            method: "PATCH",
+            path: "/api/v1/together/groups/\(encodePathSegment(id))",
+            body: UpdateTogetherGroupRequest(name: name?.trimmingCharacters(in: .whitespacesAndNewlines), memberIDs: memberIDs),
+            authenticated: true
+        )
+    }
+
+    /// `DELETE /api/v1/together/groups/{id}`.
+    public func deleteTogetherGroup(id: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/together/groups/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    /// `PUT /api/v1/together/settings`: choose who may invite you (`everyone`, `favourites`, `nobody`).
+    public func setTogetherInvitePolicy(_ policy: TogetherInvitePolicy) async throws {
+        try await sendNoContent(
+            method: "PUT",
+            path: "/api/v1/together/settings",
+            body: TogetherSettingsRequest(invitePolicy: policy),
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/together/{id}/invites`: invite people by exact username, user IDs, or group IDs.
+    public func inviteToTogetherRoom(
+        roomID: String,
+        usernames: [String]? = nil,
+        userIDs: [String]? = nil,
+        groupIDs: [String]? = nil
+    ) async throws -> [TogetherInviteResult] {
+        let response: TogetherInviteResponse = try await send(
+            method: "POST",
+            path: "/api/v1/together/\(encodePathSegment(roomID))/invites",
+            body: TogetherInviteRequest(usernames: usernames, userIDs: userIDs, groupIDs: groupIDs),
+            authenticated: true
+        )
+        return response.results
+    }
+
+    /// `POST /api/v1/together/invites/{room_id}/accept`: join an invited room (even if locked).
+    public func acceptTogetherInvite(roomID: String) async throws -> TogetherRoomResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/together/invites/\(encodePathSegment(roomID))/accept",
+            authenticated: true
+        )
+    }
+
+    /// `DELETE /api/v1/together/invites/{room_id}`: decline a pending Watch Together invite.
+    public func declineTogetherInvite(roomID: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/together/invites/\(encodePathSegment(roomID))",
+            authenticated: true
+        )
+    }
+
     // MARK: - Private HTTP Pipeline & Coalesced Refresh
 
     private func applyTokenResponse(_ token: TokenResponse) async {
@@ -1141,6 +1349,24 @@ public actor LuneClient {
             path: path,
             queryItems: queryItems,
             bodyData: nil,
+            authenticated: authenticated,
+            isDeviceTokenPoll: false
+        )
+    }
+
+    private func sendNoContent<Body: Encodable>(
+        method: String,
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        body: Body,
+        authenticated: Bool
+    ) async throws {
+        let encoded = try encoder.encode(body)
+        _ = try await performRequest(
+            method: method,
+            path: path,
+            queryItems: queryItems,
+            bodyData: encoded,
             authenticated: authenticated,
             isDeviceTokenPoll: false
         )

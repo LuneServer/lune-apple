@@ -13,6 +13,7 @@ struct AetherPlayerView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @Environment(\.luneArtworkProvider) private var artworkProvider
     @Environment(\.displayScale) private var displayScale
@@ -72,6 +73,15 @@ struct AetherPlayerView: View {
     @State private var stoppedByAdmin = false
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
+
+    // Watch Together: while in a room, the room (not this player) decides when to play and where.
+    @State private var togetherSync = AetherTogetherSync()
+    @State private var showTogetherPanel = false
+    @State private var togetherPanelInitialFocus: WatchTogetherPanel.InitialFocus = .standard
+
+    private var isInTogetherLobby: Bool {
+        together.activeSession?.room.state == .lobby
+    }
 
     private enum HUDFocusTarget: Hashable {
         case surface
@@ -332,10 +342,67 @@ struct AetherPlayerView: View {
                     .transition(.opacity)
                 }
 
-                // Liquid Glass Transport HUD
-                if isHUDVisible {
+                // Liquid Glass Transport HUD (hidden while the Watch Together lobby is showing)
+                if isHUDVisible && !isInTogetherLobby {
                     hudOverlay(engine: engine)
                         .transition(.opacity)
+                }
+
+                // Watch Together lobby: shown over the loading video until everyone presses Start.
+                if let membership = together.activeSession, membership.room.state == .lobby, !showTogetherPanel {
+                    WatchTogetherLobbyView(
+                        session: membership,
+                        title: activeTitle ?? itemDetail?.title ?? "Watch Together",
+                        onInvite: {
+                            togetherPanelInitialFocus = .invite
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                showInfoPanel = false
+                                showTogetherPanel = true
+                            }
+                        },
+                        onLeave: {
+                            leaveTogether()
+                            teardownAndStop(resetDisplayCriteria: true)
+                            router.dismissPlayback()
+                        }
+                    )
+                    .transition(.opacity)
+                }
+
+                // Watch Together panel: opened from the lobby's "Invite People" or the HUD's "Together · N".
+                if let membership = together.activeSession,
+                   showTogetherPanel,
+                   (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
+                    HStack {
+                        Spacer()
+                        WatchTogetherPanel(
+                            session: membership,
+                            initialFocus: togetherPanelInitialFocus,
+                            onLeave: {
+                                let wasLobby = membership.room.state == .lobby
+                                leaveTogether()
+                                if wasLobby {
+                                    teardownAndStop(resetDisplayCriteria: true)
+                                    router.dismissPlayback()
+                                }
+                            }
+                        )
+                        .frame(maxHeight: 820, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 60)
+                    .padding(.trailing, 80)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+
+                // Watch Together status: who we're waiting for, synchronized starts, others' actions.
+                if let status = togetherStatus {
+                    WatchTogetherStatusPill(text: status.text, showsSpinner: status.spinner)
+                        .frame(maxWidth: 1100)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 56)
+                        .transition(.opacity)
+                        .animation(.easeOut(duration: 0.2), value: status.text)
                 }
 
                 // Up Next: the next episode's details while this one plays on in the corner card.
@@ -347,7 +414,7 @@ struct AetherPlayerView: View {
                         countdownTotal: upNextDisplayedCountdown.total,
                         focus: $upNextFocus,
                         onPlayNow: {
-                            Task { await playNextEpisode(nextEpisode) }
+                            Task { await playNextEpisode(nextEpisode, automatic: false) }
                         },
                         onDismiss: {
                             dismissUpNext(phase)
@@ -364,7 +431,7 @@ struct AetherPlayerView: View {
                             // Not awaited here: `playNextEpisode` clears `nextEpisode`, which
                             // removes this screen and cancels its task, and a cancelled task
                             // aborts the next episode's playback request ("cancelled").
-                            Task { await playNextEpisode(nextEpisode) }
+                            Task { await playNextEpisode(nextEpisode, automatic: true) }
                         }
                     }
                 }
@@ -463,6 +530,9 @@ struct AetherPlayerView: View {
         }
         .onDisappear {
             teardownAndStop(resetDisplayCriteria: true)
+            // Leaving the player leaves the Watch Together room.
+            togetherSync.bind(nil)
+            Task { await together.leave() }
         }
         .onChange(of: plan?.trickplay) { _, info in
             trickplay.configure(info, fetcher: artworkFetcher)
@@ -490,6 +560,64 @@ struct AetherPlayerView: View {
                 withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = true }
             }
         }
+        // Watch Together: follow the app's membership, the room's updates and its closing.
+        .onChange(of: together.activeSession?.roomID, initial: true) { _, _ in
+            togetherSync.bind(together.activeSession)
+        }
+        .onChange(of: together.activeSession?.room) { _, room in
+            togetherSync.roomDidChange()
+            if room?.state != .lobby && showTogetherPanel && !isHUDVisible {
+                withAnimation(.easeOut(duration: 0.2)) { showTogetherPanel = false }
+            }
+        }
+        .onChange(of: together.session?.closedReason) { _, reason in
+            guard let reason else { return }
+            togetherSync.handleClosed(reason)
+            together.discardClosedSession()
+        }
+        .onChange(of: activeItemID, initial: true) { _, itemID in
+            togetherSync.noteItemLoading(itemID)
+        }
+        .onChange(of: plan != nil, initial: true) { _, hasPlan in
+            togetherSync.hasPlan = hasPlan
+        }
+        .onChange(of: showTogetherPanel) { _, isOpen in
+            if isOpen {
+                hudHideTask?.cancel()
+            } else {
+                restoreFocus()
+                scheduleHUDAutoHide()
+            }
+        }
+    }
+
+    /// Text for the Watch Together status pill, nil when there's nothing to say.
+    private var togetherStatus: (text: String, spinner: Bool)? {
+        if let membership = together.activeSession {
+            let room = membership.room
+            if !membership.canWatch {
+                return ("The room is playing something your profile can’t watch", false)
+            }
+            if room.itemID != activeItemID {
+                return ("Switching to what the room is watching…", true)
+            }
+            if room.state == .waiting {
+                let names = room.waitingOn.filter { $0.id != membership.memberID }.map(\.displayName)
+                return (names.isEmpty
+                        ? "Getting everyone ready…"
+                        : "Waiting for \(WatchTogetherCoordinator.formatNames(names))…", true)
+            }
+            if let seconds = togetherSync.countdownSeconds {
+                return ("Starting together in \(max(1, seconds))…", true)
+            }
+        }
+        if let notice = togetherSync.notice {
+            return (notice, false)
+        }
+        if let inviteNotice = together.inPlayerInviteNotice {
+            return (inviteNotice, false)
+        }
+        return nil
     }
 
     // MARK: - Combine Subscriptions (attached inside hud-wrapping helper via background)
@@ -499,14 +627,22 @@ struct AetherPlayerView: View {
             .frame(width: 0, height: 0)
             .onReceive(engine.$state) { state in
                 playerState = state
+                togetherSync.noteEngineState(state)
                 switch state {
                 case .playing: isUserPaused = false
                 case .paused: isUserPaused = true
                 default: break
                 }
             }
-            .onReceive(engine.$isBuffering) { isBuffering = $0 }
-            .onReceive(engine.clock.$currentTime) { currentTime = $0 }
+            .onReceive(engine.$isBuffering) { buffering in
+                isBuffering = buffering
+                togetherSync.noteBuffering(buffering)
+            }
+            .onReceive(engine.$isSeeking) { togetherSync.noteSeeking($0) }
+            .onReceive(engine.clock.$currentTime) { time in
+                currentTime = time
+                togetherSync.noteClock(time)
+            }
             .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
             .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
             .onReceive(engine.$duration) { duration = $0 }
@@ -606,6 +742,18 @@ struct AetherPlayerView: View {
                     if let segment = activeSkipSegment {
                         LuneSecondaryGlassButton(skipPillLabel, systemImage: "forward.end.fill", minHeight: 60) {
                             performSkip(segment)
+                        }
+                        .luneTabular()
+                    }
+
+                    if let membership = together.activeSession {
+                        LuneSecondaryGlassButton(
+                            "Together · \(membership.room.members.count)",
+                            systemImage: "person.2.fill",
+                            isActive: showTogetherPanel,
+                            minHeight: 60
+                        ) {
+                            toggleTogetherPanel()
                         }
                         .luneTabular()
                     }
@@ -802,7 +950,7 @@ struct AetherPlayerView: View {
                     }
                 case .chapters:
                     PlayerChaptersTabView(chapters: resolvedChapters) { startMS in
-                        Task { await seek(to: Double(startMS) / 1000.0) }
+                        userSeek(to: Double(startMS) / 1000.0)
                     }
                     .frame(height: infoTabHeight(.chapters))
                 case .mediaInfo:
@@ -842,7 +990,7 @@ struct AetherPlayerView: View {
                 message: message,
                 canRetry: true
             )
-        } else if playerState == .loading || isBuffering {
+        } else if (playerState == .loading || isBuffering) && !isInTogetherLobby {
             ProgressView()
                 .controlSize(.large)
                 .tint(LuneColor.ink)
@@ -983,6 +1131,11 @@ struct AetherPlayerView: View {
 
     private func togglePlayPause() {
         guard let engine else { return }
+        if togetherSync.isActive {
+            togetherSync.requestPlayPause()
+            showHUDTemporarily()
+            return
+        }
         if playerState == .playing {
             engine.pause()
             Task { await syncProgressNow() }
@@ -1006,6 +1159,10 @@ struct AetherPlayerView: View {
         // On the Up Next screen, left/right move between its buttons (the focus engine does
         // that) rather than skipping, and the HUD stays hidden.
         if isUpNextVisible || upNextFocus != nil {
+            return
+        }
+        // The Watch Together panel's controls take the remote while it's open.
+        if showTogetherPanel {
             return
         }
 
@@ -1062,6 +1219,7 @@ struct AetherPlayerView: View {
     /// Relative skip that stacks rapid presses on top of the pending target instead of the
     /// (still-settling) engine clock, so repeated presses always advance.
     private func skip(by delta: Double) {
+        guard togetherSync.mayControl() else { return }
         var target = max(0, (pendingSeekTarget ?? currentTime) + delta)
         if effectiveDuration > 0 {
             target = min(effectiveDuration, target)
@@ -1074,6 +1232,16 @@ struct AetherPlayerView: View {
                 pendingSeekTarget = nil
             }
         }
+        // In a room the seek moves everyone: applied here at once, sent after a short pause so
+        // rapid clicks coalesce.
+        togetherSync.noteLocalSeek(to: target)
+    }
+
+    /// A one-off seek the viewer asked for (a chapter, a Skip pill). In a room it moves everyone.
+    private func userSeek(to target: Double) {
+        guard togetherSync.mayControl() else { return }
+        Task { await seek(to: target) }
+        togetherSync.noteLocalSeek(to: target, immediate: true)
     }
 
     // MARK: - Paused Scrub Preview
@@ -1130,18 +1298,33 @@ struct AetherPlayerView: View {
     private func commitScrub() {
         guard let target = scrubTarget else { return }
         scrubTarget = nil
+        guard togetherSync.mayControl() else { return }
         pendingSeekTarget = target
         seekTask?.cancel()
+        let inRoom = togetherSync.isActive
         seekTask = Task {
             await seek(to: target)
             if pendingSeekTarget == target {
                 pendingSeekTarget = nil
             }
-            engine?.play()
+            // In a room, play goes through the room so everyone starts together.
+            if !inRoom { engine?.play() }
+        }
+        if inRoom {
+            togetherSync.noteLocalSeek(to: target, immediate: true, thenPlay: true)
         }
     }
 
     private func handleExitCommand() {
+        if showTogetherPanel {
+            withAnimation(.easeOut(duration: 0.25)) { showTogetherPanel = false }
+            return
+        }
+        if isInTogetherLobby {
+            teardownAndStop(resetDisplayCriteria: true)
+            router.dismissPlayback()
+            return
+        }
         if let phase = upNextPhase {
             dismissUpNext(phase)
             return
@@ -1181,6 +1364,10 @@ struct AetherPlayerView: View {
     }
 
     private func restoreFocus() {
+        if showTogetherPanel || isInTogetherLobby {
+            // The panel or lobby controls hold focus (they pull focus onto themselves when they appear).
+            return
+        }
         if isHUDVisible {
             if showInfoPanel, !availableInfoTabs.isEmpty {
                 let tabs = availableInfoTabs
@@ -1205,11 +1392,11 @@ struct AetherPlayerView: View {
 
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
-        guard playerState == .playing, !showInfoPanel else { return }
+        guard playerState == .playing, !showInfoPanel, !showTogetherPanel else { return }
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(4.5))
             if Task.isCancelled { return }
-            if playerState == .playing && !showInfoPanel {
+            if playerState == .playing && !showInfoPanel && !showTogetherPanel {
                 withAnimation(.easeOut(duration: 0.25)) {
                     isHUDVisible = false
                 }
@@ -1223,6 +1410,11 @@ struct AetherPlayerView: View {
         do {
             let shared = try AetherEngineHolder.shared.engine()
             engine = shared
+            togetherSync.engine = shared
+            togetherSync.isUserScrubbing = { scrubTarget != nil }
+            togetherSync.onFollowItem = { itemID, startMS in
+                Task { await followRoomItem(itemID, startPositionMS: startMS) }
+            }
         } catch {
             initError = error.localizedDescription
             return
@@ -1319,6 +1511,9 @@ struct AetherPlayerView: View {
                 bridgePreference: bridgePreference
             )
             options.externalSubtitles = externalSubs
+            // In a Watch Together room the room decides when to play: mount paused and let the
+            // sync loop start it on the shared timeline.
+            options.autoplay = together.activeSession == nil
             // Start on the tracks the server picked from the user's preferences (it applies the
             // anime Sub/Dub choice to anime only), unless the viewer chose one explicitly.
             options.initialSubtitleTrackID = subtitleStart.initialTrackID(
@@ -1368,23 +1563,28 @@ struct AetherPlayerView: View {
         )
         if state != skipState { skipState = state }
         if state.shouldSkipNow, let segment = state.segment {
-            performSkip(segment)
+            // In a room only the host auto-skips (it moves everyone); others would each send a
+            // seek, or be refused in host-only rooms. Their Skip pill still works by hand.
+            if let membership = together.activeSession, !membership.isHost { return }
+            performSkip(segment, automatic: true)
         }
     }
 
     /// Skips `segment`: seeks past it, or for credits that run to the end, plays the next
     /// episode (or seeks to the end so the `.ended` handler finishes playback).
-    private func performSkip(_ segment: SkipSegment) {
+    private func performSkip(_ segment: SkipSegment, automatic: Bool = false) {
+        if togetherSync.isActive && !automatic && !togetherSync.mayControl() { return }
         skipTracker.markHandled(segment)
         let endsPlayback = segment.isCredits && segment.reachesEnd(durationMS: Int64(effectiveDuration * 1000.0))
         updateSkipState()
         if endsPlayback, let next = nextEpisode, !upNextDismissed {
-            Task { await playNextEpisode(next) }
+            Task { await playNextEpisode(next, automatic: automatic) }
             return
         }
         var target = Double(segment.endMS) / 1000.0
         if effectiveDuration > 1 { target = min(target, effectiveDuration - 0.5) }
         Task { await seek(to: target) }
+        togetherSync.noteLocalSeek(to: target, immediate: true)
     }
 
     /// Cancels a running auto-skip countdown, leaving the Skip button.
@@ -1412,7 +1612,13 @@ struct AetherPlayerView: View {
         }
     }
 
-    private func playNextEpisode(_ next: MediaItemSummaryDTO) async {
+    private func playNextEpisode(_ next: MediaItemSummaryDTO, automatic: Bool = false) async {
+        if togetherSync.isActive {
+            // In a room the next episode is everyone's: ask the room, and the player follows it
+            // (`followRoomItem`) like every other member's. Repeated requests are no-ops.
+            togetherSync.requestSetItem(next.id, silent: automatic)
+            return
+        }
         let finishedItemID = activeItemID
         let finishedPositionMS = Int64(max(0, currentTime) * 1000.0)
         upNextDismissed = false
@@ -1448,6 +1654,63 @@ struct AetherPlayerView: View {
             subtitleStart: .serverDefault,
             maxBitrate: selectedMaxBitrate
         )
+    }
+
+    /// Switches to the item a Watch Together room moved to, at the shared position.
+    private func followRoomItem(_ itemID: String, startPositionMS: Int64) async {
+        guard itemID != activeItemID else { return }
+        let previousItemID = activeItemID
+        let previousPositionMS = Int64(max(0, currentTime) * 1000.0)
+        let previousCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        let previousSession = plan?.sessionID
+        upNextDismissed = false
+        upNextCountdown = nil
+        playbackEnded = false
+        activeItemID = itemID
+        activeTitle = nil
+        itemDetail = nil
+        nextEpisode = nil
+
+        let client = session.client
+        Task.detached {
+            if previousPositionMS > 0 {
+                _ = try? await client.updateProgress(
+                    itemID: previousItemID,
+                    positionMS: previousPositionMS,
+                    completed: previousCompleted ? true : nil,
+                    sessionID: previousSession
+                )
+            }
+            if let previousSession {
+                try? await client.stopPlaybackSession(sessionID: previousSession)
+            }
+        }
+        engine?.stop(resetDisplayCriteria: false)
+        plan = nil
+
+        await loadItem(
+            itemID: itemID,
+            startPositionMS: max(0, startPositionMS),
+            preferredAudioStreamIndex: nil,
+            subtitleStart: .serverDefault,
+            maxBitrate: selectedMaxBitrate
+        )
+    }
+
+    // MARK: - Watch Together
+
+    private func toggleTogetherPanel() {
+        togetherPanelInitialFocus = .standard
+        withAnimation(.easeOut(duration: 0.25)) {
+            showInfoPanel = false
+            showTogetherPanel.toggle()
+        }
+    }
+
+    private func leaveTogether() {
+        withAnimation(.easeOut(duration: 0.25)) { showTogetherPanel = false }
+        togetherSync.bind(nil)
+        Task { await together.leave() }
     }
 
     private func teardownAndStop(resetDisplayCriteria: Bool) {

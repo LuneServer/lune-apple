@@ -10,6 +10,7 @@ public struct LunePlayerView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @Environment(\.luneArtworkProvider) private var artworkProvider
 
@@ -92,11 +93,22 @@ public struct LunePlayerView: View {
         }
     }
 
+    /// The engine picked when this player opened; it never changes underneath a playing item
+    /// (e.g. when a Watch Together room ends).
+    @State private var usesAetherEngine: Bool?
+
     public var body: some View {
-        if PlayerEnginePreference.current == .aether {
-            AetherPlayerView(request: request)
-        } else {
-            nativePlayerBody
+        // Watch Together syncs through the Lune (Aether) player, whatever the engine preference.
+        let aether = usesAetherEngine ?? (PlayerEnginePreference.current == .aether || together.activeSession != nil)
+        Group {
+            if aether {
+                AetherPlayerView(request: request)
+            } else {
+                nativePlayerBody
+            }
+        }
+        .onAppear {
+            if usesAetherEngine == nil { usesAetherEngine = aether }
         }
     }
 

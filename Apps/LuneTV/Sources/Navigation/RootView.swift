@@ -111,6 +111,7 @@ private struct SignedInShellView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(WatchTogetherCoordinator.self) private var together
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab
@@ -333,6 +334,59 @@ private struct SignedInShellView: View {
                 consumePendingDeepLinkIfReady()
             }
         }
+        // A Watch Together room this session was still in (the app was quit mid-room): offer it.
+        .task(id: isReady) {
+            guard isReady else { return }
+            await together.checkForExistingRoom(enabled: session.systemInfo?.watchTogetherEnabled == true)
+        }
+        .alert(
+            "Rejoin Watch Together?",
+            isPresented: Binding(
+                get: { together.pendingRejoin != nil && router.activePlayback == nil },
+                set: { if !$0 { together.pendingRejoin = nil } }
+            ),
+            presenting: together.pendingRejoin
+        ) { pending in
+            Button("Rejoin") {
+                rejoinTogether(pending)
+            }
+            Button("Leave Room", role: .destructive) {
+                Task { await together.declineRejoin(pending) }
+            }
+        } message: { pending in
+            let others = pending.room.members.filter { $0.id != pending.memberID }.map(\.displayName)
+            if others.isEmpty {
+                Text("You’re still in room \(TogetherCode.format(pending.room.code)).")
+            } else {
+                Text("You’re still in room \(TogetherCode.format(pending.room.code)) with \(WatchTogetherCoordinator.formatNames(others)).")
+            }
+        }
+        .alert(
+            "Watch Together Invite",
+            isPresented: Binding(
+                get: {
+                    together.incomingInvite != nil
+                        && together.pendingRejoin == nil
+                        && router.activePlayback == nil
+                },
+                set: { if !$0 { together.incomingInvite = nil } }
+            ),
+            presenting: together.incomingInvite
+        ) { invite in
+            Button("Join") {
+                acceptTogetherInvite(invite)
+            }
+            Button("Decline", role: .destructive) {
+                Task { try? await together.declineInvite(invite) }
+            }
+            Button("Later", role: .cancel) {
+                together.incomingInvite = nil
+            }
+        } message: { invite in
+            let title = together.itemTitle(for: invite)
+            let stateText = invite.state == .lobby ? "Waiting to start" : "Already watching"
+            Text("\(invite.fromDisplayName) invited you to watch \(title). \(stateText).")
+        }
         .onChange(of: router.pendingDeepLink) { _, _ in
             consumePendingDeepLinkIfReady()
         }
@@ -354,11 +408,28 @@ private struct SignedInShellView: View {
             // libraries, Continue Watching and Recently Added rather than show the old data.
             guard isReady, newPhase == .active, oldPhase != .active else { return }
             router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
+            Task {
+                await together.refreshInvites(
+                    enabled: session.systemInfo?.watchTogetherEnabled == true,
+                    notifyNew: false,
+                    isPlaying: router.activePlayback != nil
+                )
+            }
         }
         .task(id: liveEventsTaskKey) {
             guard liveEventsTaskKey != "inactive" else { return }
-            for await _ in session.client.eventStream() {
+            for await event in session.client.eventStream() {
                 guard !Task.isCancelled else { break }
+                if event.type == ServerEvent.togetherInvites {
+                    await together.refreshInvites(
+                        enabled: session.systemInfo?.watchTogetherEnabled == true,
+                        notifyNew: true,
+                        isPlaying: router.activePlayback != nil
+                    )
+                    continue
+                }
+                // Skip catalog churn behind the player; refresh resumes on exit/foreground.
+                guard router.activePlayback == nil else { continue }
                 // A short minimum interval deduplicates our own echoed mutations and coalesces
                 // back-to-back scan events while still updating the screen immediately.
                 router.refreshIfStale(minimumInterval: Self.liveEventRefreshInterval)
@@ -367,7 +438,7 @@ private struct SignedInShellView: View {
     }
 
     private var liveEventsTaskKey: String {
-        guard isReady, scenePhase == .active, router.activePlayback == nil else {
+        guard isReady, scenePhase == .active else {
             return "inactive"
         }
         return (session.currentUser ?? user).id
@@ -402,6 +473,26 @@ private struct SignedInShellView: View {
     private func backToHome() {
         tabResetTokens[.home, default: 0] &+= 1
         selectedTab = .home
+    }
+
+    private func rejoinTogether(_ pending: TogetherRoomResponse) {
+        let membership = together.adopt(pending)
+        selectedTab = .home
+        router.play(itemID: pending.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
+    }
+
+    private func acceptTogetherInvite(_ invite: TogetherInvite) {
+        Task {
+            do {
+                let membership = try await together.acceptInvite(invite)
+                router.showSettings = false
+                router.showProfileSwitcher = false
+                selectedTab = .home
+                router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
+            } catch {
+                await together.refreshInvites(enabled: session.systemInfo?.watchTogetherEnabled == true, notifyNew: false)
+            }
+        }
     }
 
     private func consumePendingDeepLinkIfReady() {
