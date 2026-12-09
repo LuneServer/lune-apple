@@ -126,6 +126,8 @@ struct WatchTogetherPeopleView: View {
                         .keyboardType(.asciiCapable)
                         .submitLabel(.done)
                         .onSubmit { Task { await addPerson() } }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
 
                     Button {
                         Task { await addPerson() }
@@ -352,6 +354,8 @@ private struct WatchTogetherGroupEditorView: View {
 
                 TextField("e.g. Film Club", text: $name)
                     .autocorrectionDisabled()
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
             }
 
             Section {
