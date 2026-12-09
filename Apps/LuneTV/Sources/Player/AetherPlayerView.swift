@@ -373,8 +373,12 @@ struct AetherPlayerView: View {
                 if let membership = together.activeSession,
                    showTogetherPanel,
                    (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
-                    HStack {
-                        Spacer()
+                    ZStack(alignment: .topTrailing) {
+                        if isInTogetherLobby {
+                            Color.black.opacity(0.55)
+                                .ignoresSafeArea()
+                        }
+
                         WatchTogetherPanel(
                             session: membership,
                             initialFocus: togetherPanelInitialFocus,
@@ -387,11 +391,12 @@ struct AetherPlayerView: View {
                                 }
                             }
                         )
-                        .frame(maxHeight: 820, alignment: .top)
+                        .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
+                        .padding(.top, 48)
+                        .padding(.trailing, 48)
                     }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 60)
-                    .padding(.trailing, 80)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .ignoresSafeArea()
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
