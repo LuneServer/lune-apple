@@ -68,6 +68,8 @@ public final class AppRouter {
     /// tvOS 27+: Settings is a footer button that opens full screen rather than a tab.
     public var showSettings: Bool = false
     public var libraryRefreshEpoch: Int = 0
+    /// Queued deep link (e.g. from the tvOS Top Shelf) consumed once the signed-in shell is ready.
+    public var pendingDeepLink: TopShelfDeepLink?
 
     /// When `libraryRefreshEpoch` last moved (or the app first loaded), for `refreshIfStale`.
     private var lastRefreshAt = Date()
@@ -99,6 +101,11 @@ public final class AppRouter {
 
     public func notifyLibraryMutation() {
         bumpRefreshEpoch()
+    }
+
+    public func handleDeepLink(_ url: URL) {
+        guard let link = TopShelfDeepLink(url: url) else { return }
+        pendingDeepLink = link
     }
 
     /// Refetches libraries, Home (Continue Watching, Next Up, Recently Added) and every

@@ -31,6 +31,9 @@ struct LuneTVApp: App {
                 .onChange(of: appearance) { _, newValue in
                     newValue.apply()
                 }
+                .onOpenURL { url in
+                    router.handleDeepLink(url)
+                }
                 .task {
                     await session.bootstrap()
                 }
