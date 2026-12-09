@@ -421,6 +421,17 @@ struct AetherPlayerView: View {
                 loadingGlassHUD(message: activeTitle ?? "Preparing playback…")
             }
 
+            // Persistent cinema-dark scrim while the lobby (or its Invite panel) is active, so
+            // switching between the lobby card and the right-hand panel never slides or flashes it.
+            if isInTogetherLobby,
+               didRevealTogetherLobby || isTogetherLobbyMediaReady,
+               !hasBlockingPlaybackError {
+                Color.black.opacity(0.60)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             // Wait for the initial media load (and tvOS HDMI Match Frame Rate / Dynamic Range switch)
             // before revealing the lobby card so it fades in once over the paused frame.
             if let membership = together.activeSession,
@@ -456,28 +467,21 @@ struct AetherPlayerView: View {
             if let membership = together.activeSession,
                showTogetherPanel,
                (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
-                ZStack(alignment: .topTrailing) {
-                    if isInTogetherLobby {
-                        Color.black.opacity(0.55)
-                            .ignoresSafeArea()
-                    }
-
-                    WatchTogetherPanel(
-                        session: membership,
-                        initialFocus: togetherPanelInitialFocus,
-                        onLeave: {
-                            let wasLobby = membership.room.state == .lobby
-                            leaveTogether()
-                            if wasLobby {
-                                teardownAndStop(resetDisplayCriteria: true)
-                                router.dismissPlayback()
-                            }
+                WatchTogetherPanel(
+                    session: membership,
+                    initialFocus: togetherPanelInitialFocus,
+                    onLeave: {
+                        let wasLobby = membership.room.state == .lobby
+                        leaveTogether()
+                        if wasLobby {
+                            teardownAndStop(resetDisplayCriteria: true)
+                            router.dismissPlayback()
                         }
-                    )
-                    .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
-                    .padding(.top, 48)
-                    .padding(.trailing, 48)
-                }
+                    }
+                )
+                .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
+                .padding(.top, 48)
+                .padding(.trailing, 48)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .ignoresSafeArea()
                 .transition(.move(edge: .trailing).combined(with: .opacity))
