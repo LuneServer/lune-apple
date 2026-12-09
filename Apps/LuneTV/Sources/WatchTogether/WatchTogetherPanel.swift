@@ -13,6 +13,7 @@ struct WatchTogetherPanel: View {
 
     let session: WatchTogetherSession
     var initialFocus: InitialFocus = .standard
+    let onClose: () -> Void
     let onLeave: () -> Void
 
     var body: some View {
@@ -20,6 +21,7 @@ struct WatchTogetherPanel: View {
             WatchTogetherRoomDetails(
                 session: session,
                 initialFocus: initialFocus,
+                onClose: onClose,
                 onLeave: onLeave
             )
         }
@@ -35,6 +37,7 @@ private struct WatchTogetherRoomDetails: View {
 
     let session: WatchTogetherSession
     let initialFocus: WatchTogetherPanel.InitialFocus
+    let onClose: () -> Void
     let onLeave: () -> Void
 
     @State private var people: TogetherPeople?
@@ -266,10 +269,24 @@ private struct WatchTogetherRoomDetails: View {
                 .padding(.top, 16)
                 .padding(.bottom, 18)
 
-            LuneSecondaryGlassButton("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
-                onLeave()
+            HStack(spacing: 16) {
+                LuneSecondaryGlassButton(
+                    room.state == .lobby ? "Back to Lobby" : "Close",
+                    systemImage: room.state == .lobby ? "chevron.left" : "xmark",
+                    minHeight: 60,
+                    action: onClose
+                )
+
+                Spacer(minLength: 8)
+
+                LuneSecondaryGlassButton(
+                    "Leave Room",
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    minHeight: 60,
+                    action: onLeave
+                )
+                .focused($focus, equals: .leave)
             }
-            .focused($focus, equals: .leave)
             .padding(.horizontal, 14)
         }
         .task {

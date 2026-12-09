@@ -470,6 +470,11 @@ struct AetherPlayerView: View {
                 WatchTogetherPanel(
                     session: membership,
                     initialFocus: togetherPanelInitialFocus,
+                    onClose: {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            showTogetherPanel = false
+                        }
+                    },
                     onLeave: {
                         let wasLobby = membership.room.state == .lobby
                         leaveTogether()
