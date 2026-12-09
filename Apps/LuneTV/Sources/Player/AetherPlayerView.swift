@@ -78,9 +78,30 @@ struct AetherPlayerView: View {
     @State private var togetherSync = AetherTogetherSync()
     @State private var showTogetherPanel = false
     @State private var togetherPanelInitialFocus: WatchTogetherPanel.InitialFocus = .standard
+    /// Latched true once the initial video load (and tvOS HDMI display-mode switch) settles in the
+    /// lobby, so the lobby fades in once over the paused frame instead of flashing before blackout.
+    @State private var didRevealTogetherLobby = false
 
     private var isInTogetherLobby: Bool {
         together.activeSession?.room.state == .lobby
+    }
+
+    private var isTogetherLobbyMediaReady: Bool {
+        guard let membership = together.activeSession else { return false }
+        if !membership.canWatch { return true }
+        guard plan != nil else { return false }
+        switch playerState {
+        case .paused, .playing, .seeking, .ended:
+            return true
+        case .idle, .loading, .error:
+            return false
+        }
+    }
+
+    private var hasBlockingPlaybackError: Bool {
+        if stoppedByAdmin || initError != nil { return true }
+        if case .error = playerState { return true }
+        return false
     }
 
     private enum HUDFocusTarget: Hashable {
@@ -400,26 +421,36 @@ struct AetherPlayerView: View {
                 loadingGlassHUD(message: activeTitle ?? "Preparing playback…")
             }
 
-            // Watch Together lobby & panel live above `if let engine` so entering from a detail
-            // page opens straight into the lobby without flashing the "Preparing playback…" HUD.
-            if let membership = together.activeSession, membership.room.state == .lobby, !showTogetherPanel {
-                WatchTogetherLobbyView(
-                    session: membership,
-                    title: activeTitle ?? itemDetail?.title ?? "Watch Together",
-                    onInvite: {
-                        togetherPanelInitialFocus = .invite
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            showInfoPanel = false
-                            showTogetherPanel = true
+            // Wait for the initial media load (and tvOS HDMI Match Frame Rate / Dynamic Range switch)
+            // before revealing the lobby card so it fades in once over the paused frame.
+            if let membership = together.activeSession,
+               membership.room.state == .lobby,
+               !showTogetherPanel,
+               !hasBlockingPlaybackError {
+                if didRevealTogetherLobby || isTogetherLobbyMediaReady {
+                    WatchTogetherLobbyView(
+                        session: membership,
+                        title: activeTitle ?? itemDetail?.title ?? "Watch Together",
+                        onInvite: {
+                            togetherPanelInitialFocus = .invite
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                showInfoPanel = false
+                                showTogetherPanel = true
+                            }
+                        },
+                        onLeave: {
+                            leaveTogether()
+                            teardownAndStop(resetDisplayCriteria: true)
+                            router.dismissPlayback()
                         }
-                    },
-                    onLeave: {
-                        leaveTogether()
-                        teardownAndStop(resetDisplayCriteria: true)
-                        router.dismissPlayback()
-                    }
-                )
-                .transition(.opacity)
+                    )
+                    .transition(.opacity)
+                } else {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(LuneColor.ink)
+                        .allowsHitTesting(false)
+                }
             }
 
             if let membership = together.activeSession,
@@ -567,7 +598,14 @@ struct AetherPlayerView: View {
         }
         // Watch Together: follow the app's membership, the room's updates and its closing.
         .onChange(of: together.activeSession?.roomID, initial: true) { _, _ in
+            didRevealTogetherLobby = false
             togetherSync.bind(together.activeSession)
+        }
+        .onChange(of: isTogetherLobbyMediaReady, initial: true) { _, ready in
+            guard isInTogetherLobby, ready, !didRevealTogetherLobby else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                didRevealTogetherLobby = true
+            }
         }
         .onChange(of: together.activeSession?.room) { _, room in
             togetherSync.roomDidChange()
