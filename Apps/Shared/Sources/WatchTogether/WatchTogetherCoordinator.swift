@@ -195,7 +195,7 @@ final class WatchTogetherCoordinator {
         guard let item = inviteItems[invite.itemID] else { return "something" }
         if let series = item.seriesTitle, !series.isEmpty,
            let s = item.seasonNumber, let e = item.episodeNumber {
-            return "\(series) S\(s):E\(e)"
+            return String(format: "%@ S%02d:E%02d", series, s, e)
         }
         if let year = item.year, year > 0 {
             return "\(item.title) (\(year))"
