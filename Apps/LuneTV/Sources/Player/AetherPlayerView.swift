@@ -348,58 +348,6 @@ struct AetherPlayerView: View {
                         .transition(.opacity)
                 }
 
-                // Watch Together lobby: shown over the loading video until everyone presses Start.
-                if let membership = together.activeSession, membership.room.state == .lobby, !showTogetherPanel {
-                    WatchTogetherLobbyView(
-                        session: membership,
-                        title: activeTitle ?? itemDetail?.title ?? "Watch Together",
-                        onInvite: {
-                            togetherPanelInitialFocus = .invite
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                showInfoPanel = false
-                                showTogetherPanel = true
-                            }
-                        },
-                        onLeave: {
-                            leaveTogether()
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
-                        }
-                    )
-                    .transition(.opacity)
-                }
-
-                // Watch Together panel: opened from the lobby's "Invite People" or the HUD's "Together · N".
-                if let membership = together.activeSession,
-                   showTogetherPanel,
-                   (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
-                    ZStack(alignment: .topTrailing) {
-                        if isInTogetherLobby {
-                            Color.black.opacity(0.55)
-                                .ignoresSafeArea()
-                        }
-
-                        WatchTogetherPanel(
-                            session: membership,
-                            initialFocus: togetherPanelInitialFocus,
-                            onLeave: {
-                                let wasLobby = membership.room.state == .lobby
-                                leaveTogether()
-                                if wasLobby {
-                                    teardownAndStop(resetDisplayCriteria: true)
-                                    router.dismissPlayback()
-                                }
-                            }
-                        )
-                        .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
-                        .padding(.top, 48)
-                        .padding(.trailing, 48)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .ignoresSafeArea()
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-
                 // Watch Together status: who we're waiting for, synchronized starts, others' actions.
                 if let status = togetherStatus {
                     WatchTogetherStatusPill(text: status.text, showsSpinner: status.spinner)
@@ -448,8 +396,60 @@ struct AetherPlayerView: View {
                     message: initError,
                     canRetry: false
                 )
-            } else {
+            } else if !isInTogetherLobby {
                 loadingGlassHUD(message: activeTitle ?? "Preparing playback…")
+            }
+
+            // Watch Together lobby & panel live above `if let engine` so entering from a detail
+            // page opens straight into the lobby without flashing the "Preparing playback…" HUD.
+            if let membership = together.activeSession, membership.room.state == .lobby, !showTogetherPanel {
+                WatchTogetherLobbyView(
+                    session: membership,
+                    title: activeTitle ?? itemDetail?.title ?? "Watch Together",
+                    onInvite: {
+                        togetherPanelInitialFocus = .invite
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            showInfoPanel = false
+                            showTogetherPanel = true
+                        }
+                    },
+                    onLeave: {
+                        leaveTogether()
+                        teardownAndStop(resetDisplayCriteria: true)
+                        router.dismissPlayback()
+                    }
+                )
+                .transition(.opacity)
+            }
+
+            if let membership = together.activeSession,
+               showTogetherPanel,
+               (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
+                ZStack(alignment: .topTrailing) {
+                    if isInTogetherLobby {
+                        Color.black.opacity(0.55)
+                            .ignoresSafeArea()
+                    }
+
+                    WatchTogetherPanel(
+                        session: membership,
+                        initialFocus: togetherPanelInitialFocus,
+                        onLeave: {
+                            let wasLobby = membership.room.state == .lobby
+                            leaveTogether()
+                            if wasLobby {
+                                teardownAndStop(resetDisplayCriteria: true)
+                                router.dismissPlayback()
+                            }
+                        }
+                    )
+                    .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
+                    .padding(.top, 48)
+                    .padding(.trailing, 48)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .ignoresSafeArea()
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .preferredColorScheme(.dark)

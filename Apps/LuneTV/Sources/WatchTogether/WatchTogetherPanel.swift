@@ -16,7 +16,7 @@ struct WatchTogetherPanel: View {
     let onLeave: () -> Void
 
     var body: some View {
-        LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 36) {
+        LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 28) {
             WatchTogetherRoomDetails(
                 session: session,
                 initialFocus: initialFocus,
@@ -59,9 +59,10 @@ private struct WatchTogetherRoomDetails: View {
         let hereUserIDs = Set(room.members.map(\.userID))
         let invitedUserIDs = Set(room.invited.map(\.userID))
 
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("ROOM CODE")
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("ROOM CODE")
                     .font(LuneFont.pill)
                     .tracking(1.4)
                     .foregroundStyle(LuneColor.inkSecondary)
@@ -246,25 +247,31 @@ private struct WatchTogetherRoomDetails: View {
                         .padding(.top, 20)
                 }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(LuneColor.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 16)
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(LuneColor.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 16)
+                    }
                 }
-
-                LuneSecondaryGlassButton("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
-                    onLeave()
-                }
-                .focused($focus, equals: .leave)
-                .padding(.top, 28)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+
+            Divider()
+                .overlay(LuneColor.tone.opacity(0.14))
+                .padding(.top, 16)
+                .padding(.bottom, 18)
+
+            LuneSecondaryGlassButton("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
+                onLeave()
+            }
+            .focused($focus, equals: .leave)
+            .padding(.horizontal, 14)
         }
-        .scrollClipDisabled()
         .task {
             await loadPeople()
         }
