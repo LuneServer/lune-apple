@@ -78,6 +78,11 @@ struct CollectionsView: View {
         }
         .background(LuneColor.canvas.ignoresSafeArea())
         .navigationTitle("Collections")
+        .toolbar {
+            if sizeClass == .regular {
+                AccountToolbarItem()
+            }
+        }
         .task(id: router.libraryRefreshEpoch) {
             await reload()
         }

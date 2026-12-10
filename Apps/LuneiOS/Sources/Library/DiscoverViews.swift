@@ -203,6 +203,7 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(LuneColor.canvas.ignoresSafeArea())
         .navigationTitle("Search")
+        .toolbar { AccountToolbarItem() }
         .overlay(alignment: .top) {
             if isSearching && seriesResults.isEmpty && itemResults.isEmpty {
                 VStack(spacing: 12) {

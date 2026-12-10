@@ -200,31 +200,7 @@ private struct SignedInShellView: View {
                         }
                     }
 
-                    if session.collectionsEnabled {
-                        Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
-                            LuneTabNavigationStack(
-                                isHomeTab: false,
-                                resetToken: tabResetTokens[.collections, default: 0],
-                                onBackToHome: backToHome
-                            ) {
-                                CollectionsView()
-                            }
-                        }
-                    }
-
-                    if session.canAccessRequests {
-                        Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
-                            LuneTabNavigationStack(
-                                isHomeTab: false,
-                                resetToken: tabResetTokens[.requests, default: 0],
-                                onBackToHome: backToHome
-                            ) {
-                                RequestsView()
-                            }
-                        }
-                    }
-
-                    if !libraries.isEmpty {
+                    if !libraries.isEmpty || session.collectionsEnabled {
                         TabSection("Libraries") {
                             ForEach(libraries) { library in
                                 let tab = AppTab.library(library.id)
@@ -240,6 +216,32 @@ private struct SignedInShellView: View {
                                     ) {
                                         LibraryBrowseView(library: library)
                                     }
+                                }
+                            }
+
+                            if session.collectionsEnabled {
+                                Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                                    LuneTabNavigationStack(
+                                        isHomeTab: false,
+                                        resetToken: tabResetTokens[.collections, default: 0],
+                                        onBackToHome: backToHome
+                                    ) {
+                                        CollectionsView()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if session.canAccessRequests {
+                        TabSection("Discover") {
+                            Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
+                                LuneTabNavigationStack(
+                                    isHomeTab: false,
+                                    resetToken: tabResetTokens[.requests, default: 0],
+                                    onBackToHome: backToHome
+                                ) {
+                                    RequestsView()
                                 }
                             }
                         }
