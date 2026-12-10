@@ -71,7 +71,7 @@ Touch-specific:
 
 ## 6. Settings, Profiles & Requests
 
-The same synced preferences as tvOS (languages, anime Sub/Dub, autoplay, Combine Next Up, auto-skip modes, subtitle style with a live preview, rating sources with the TMDB fallback note, poster badges, streaming quality, Player Engine) plus local Appearance. **Sign In an Apple TV** posts the TV's pairing code to `POST /api/v1/auth/device/approve` (`LuneClient.approveDevice`); the server normalises case and dashes. Profile switching follows `effectiveSwitchRequirement` and `profileAuthChallenge` (profile PIN, owner PIN or owner password).
+The same synced preferences as tvOS (languages, anime Sub/Dub, autoplay, Combine Next Up, auto-skip modes, subtitle style with a live preview, rating sources with the TMDB fallback note, poster badges, streaming quality, Player Engine) plus local Appearance. **Sign In an Apple TV** first looks the TV's pairing code up (`POST /api/v1/auth/device/lookup`, `LuneClient.lookupDevice`) and shows the device's name, address and request time, with a warning when it is not on the phone's network, then approves (`POST /api/v1/auth/device/approve`, `LuneClient.approveDevice`) or denies it (`/deny`, `LuneClient.denyDevice`). Servers without `SystemInfo.deviceApprovalLookup` get the old direct approval. The server normalises case and dashes. Profile switching follows `effectiveSwitchRequirement` and `profileAuthChallenge` (profile PIN, owner PIN or owner password).
 
 Media Requests (Discover with filters, TMDB search, My / All Requests, request and cancel) shares `RequestsBrowseModel` with tvOS. Household profiles: the switcher can add profiles (`CreateProfileView`, limits and ratings from `ProfileRules`) and customise the avatar.
 

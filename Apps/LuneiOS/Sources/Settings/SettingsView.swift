@@ -455,41 +455,95 @@ private struct SubtitleStylePreview: View {
 // MARK: - Approve an Apple TV
 
 /// Signs an Apple TV in from the phone: the TV shows a pairing code (RFC 8628 device flow) and
-/// `POST /api/v1/auth/device/approve` approves it for the signed-in profile.
+/// `POST /api/v1/auth/device/approve` approves it for the signed-in profile. On servers that
+/// support it (`SystemInfo.deviceApprovalLookup`) the device behind the code is shown first, with
+/// Deny, so a code someone else sent you cannot quietly sign their device into your account.
 struct ApproveDeviceView: View {
     @Environment(AuthSession.self) private var session
     @Environment(\.dismiss) private var dismiss
 
+    private enum Outcome { case approved, denied }
+
     @State private var code = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
-    @State private var approved = false
+    @State private var pending: PendingDevice?
+    @State private var outcome: Outcome?
     @FocusState private var isFocused: Bool
 
     private var normalizedCode: String {
         code.uppercased().filter { $0.isLetter || $0.isNumber }
     }
 
+    private var title: String {
+        switch outcome {
+        case .approved: "Apple TV Signed In"
+        case .denied: "Sign-In Denied"
+        case nil: pending == nil ? "Sign In an Apple TV" : "Confirm This Device"
+        }
+    }
+
+    private var subtitle: String {
+        switch outcome {
+        case .approved: "Your Apple TV is now signed in as \(session.currentUser?.displayName ?? "you")."
+        case .denied: "That device was not given access."
+        case nil:
+            pending == nil
+                ? "Open Lune on your Apple TV, choose Sign In with Another Device, and enter the code it shows."
+                : "Only continue if this is your own device and you started this sign-in yourself."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Image(systemName: approved ? "checkmark.circle.fill" : "appletv")
+                Image(systemName: outcome == .approved ? "checkmark.circle.fill" : (outcome == .denied ? "xmark.circle.fill" : "appletv"))
                     .font(.system(size: 52, weight: .regular))
                     .foregroundStyle(LuneColor.ink)
                     .contentTransition(.symbolEffect(.replace))
 
                 VStack(spacing: 8) {
-                    Text(approved ? "Apple TV Signed In" : "Sign In an Apple TV")
+                    Text(title)
                         .font(.title2.weight(.semibold))
-                    Text(approved
-                         ? "Your Apple TV is now signed in as \(session.currentUser?.displayName ?? "you")."
-                         : "Open Lune on your Apple TV, choose Sign In with Another Device, and enter the code it shows.")
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
                 }
 
-                if !approved {
+                if outcome != nil {
+                    Button("Done") { dismiss() }
+                        .buttonStyle(LunePrimaryCTAStyle())
+                } else if let pending {
+                    pendingDeviceCard(pending)
+
+                    if let errorMessage {
+                        errorText(errorMessage)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await decide(approve: false, userCode: pending.userCode) }
+                        } label: {
+                            Text("Deny").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(isSubmitting)
+
+                        Button {
+                            Task { await decide(approve: true, userCode: pending.userCode) }
+                        } label: {
+                            if isSubmitting {
+                                ProgressView().frame(maxWidth: .infinity)
+                            } else {
+                                Text("Sign In").frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(LunePrimaryCTAStyle())
+                        .disabled(isSubmitting)
+                    }
+                } else {
                     TextField("ABCD-EFGH", text: $code)
                         .font(LuneFont.pairingCode)
                         .multilineTextAlignment(.center)
@@ -498,31 +552,26 @@ struct ApproveDeviceView: View {
                         .keyboardType(.asciiCapable)
                         .focused($isFocused)
                         .submitLabel(.done)
-                        .onSubmit { Task { await approve() } }
+                        .onSubmit { Task { await submitCode() } }
                         .padding(.vertical, 14)
                         .background(LuneColor.tone.opacity(0.06), in: RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
 
                     if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(LuneColor.danger)
-                            .multilineTextAlignment(.center)
+                        errorText(errorMessage)
                     }
 
                     Button {
-                        Task { await approve() }
+                        Task { await submitCode() }
                     } label: {
                         if isSubmitting {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text("Sign In").frame(maxWidth: .infinity)
+                            Text(session.systemInfo?.deviceApprovalLookup == true ? "Continue" : "Sign In")
+                                .frame(maxWidth: .infinity)
                         }
                     }
                     .buttonStyle(LunePrimaryCTAStyle())
                     .disabled(normalizedCode.count < 4 || isSubmitting)
-                } else {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(LunePrimaryCTAStyle())
                 }
 
                 Spacer()
@@ -531,7 +580,7 @@ struct ApproveDeviceView: View {
             .padding(.top, 20)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if !approved {
+                    if outcome == nil {
                         Button("Cancel") { dismiss() }
                     }
                 }
@@ -541,18 +590,69 @@ struct ApproveDeviceView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func approve() async {
+    private func pendingDeviceCard(_ device: PendingDevice) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LabeledContent("Device", value: device.clientName.isEmpty ? "Unnamed device" : device.clientName)
+            LabeledContent("Address", value: device.clientIP.isEmpty ? "Unknown" : device.clientIP)
+            LabeledContent("Requested", value: device.requestedAt.formatted(date: .omitted, time: .shortened))
+            LabeledContent("Code", value: device.userCode)
+            if !device.sameNetwork {
+                Label(
+                    "This device isn't on your network. If someone sent you this code, deny it.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(LuneColor.warning)
+                .padding(.top, 4)
+            }
+        }
+        .font(.subheadline)
+        .padding(16)
+        .background(LuneColor.tone.opacity(0.06), in: RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
+    }
+
+    private func errorText(_ message: String) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(LuneColor.danger)
+            .multilineTextAlignment(.center)
+    }
+
+    /// Looks the code up first where the server supports it; older servers approve directly.
+    private func submitCode() async {
         guard normalizedCode.count >= 4, !isSubmitting else { return }
+        guard session.systemInfo?.deviceApprovalLookup == true else {
+            // The server normalises the code (case, dashes), so send what was typed.
+            await decide(approve: true, userCode: code)
+            return
+        }
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
         do {
-            // The server normalises the code (case, dashes), so send what was typed.
-            let response = try await session.client.approveDevice(userCode: code)
-            if response.approved {
-                withAnimation { approved = true }
+            let device = try await session.client.lookupDevice(userCode: code)
+            withAnimation { pending = device }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func decide(approve: Bool, userCode: String) async {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+        do {
+            if approve {
+                let response = try await session.client.approveDevice(userCode: userCode)
+                if response.approved {
+                    withAnimation { outcome = .approved }
+                } else {
+                    errorMessage = "That code wasn't accepted. Check it and try again."
+                }
             } else {
-                errorMessage = "That code wasn't accepted. Check it and try again."
+                _ = try await session.client.denyDevice(userCode: userCode)
+                withAnimation { outcome = .denied }
             }
         } catch {
             errorMessage = error.localizedDescription

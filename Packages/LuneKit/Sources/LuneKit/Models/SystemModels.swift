@@ -44,6 +44,10 @@ public struct SystemInfo: Codable, Sendable, Hashable {
     public let watchTogetherEnabled: Bool
     public let availableRatingSources: [RatingSource]
     public let authMethods: [String]
+    /// The server can describe a pairing code's device before approval
+    /// (`device_approval_lookup`, `POST /api/v1/auth/device/lookup` and `/deny`). Older servers
+    /// lack it; there the apps approve the code directly as before.
+    public let deviceApprovalLookup: Bool
 
     public init(
         brand: String,
@@ -56,7 +60,8 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         collectionsEnabled: Bool = false,
         watchTogetherEnabled: Bool = false,
         availableRatingSources: [RatingSource] = RatingSource.defaultAvailableSources,
-        authMethods: [String]
+        authMethods: [String],
+        deviceApprovalLookup: Bool = false
     ) {
         self.brand = brand
         self.tagline = tagline
@@ -69,6 +74,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         self.watchTogetherEnabled = watchTogetherEnabled
         self.availableRatingSources = availableRatingSources
         self.authMethods = authMethods
+        self.deviceApprovalLookup = deviceApprovalLookup
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +94,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
             self.availableRatingSources = RatingSource.defaultAvailableSources
         }
         self.authMethods = try container.decodeIfPresent([String].self, forKey: .authMethods) ?? []
+        self.deviceApprovalLookup = try container.decodeIfPresent(Bool.self, forKey: .deviceApprovalLookup) ?? false
     }
 
     enum CodingKeys: String, CodingKey {
@@ -102,6 +109,7 @@ public struct SystemInfo: Codable, Sendable, Hashable {
         case watchTogetherEnabled = "watch_together_enabled"
         case availableRatingSources = "available_rating_sources"
         case authMethods = "auth_methods"
+        case deviceApprovalLookup = "device_approval_lookup"
     }
 
     /// Returns the canonical pairing origin URL (`publicURL` if non-empty, otherwise fallback server URL).

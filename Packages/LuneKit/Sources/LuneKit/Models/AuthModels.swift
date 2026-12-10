@@ -929,6 +929,54 @@ public struct DeviceApproveResponse: Codable, Sendable, Hashable {
     }
 }
 
+/// The device behind a pairing code (`POST /api/v1/auth/device/lookup`), shown before it is
+/// approved so a code someone else sent you cannot quietly sign their device into your account.
+public struct PendingDevice: Codable, Sendable, Hashable {
+    public let userCode: String
+    public let clientName: String
+    public let clientIP: String
+    public let requestedAt: Date
+    public let expiresAt: Date
+    /// The device asked from the approver's address, or both are on the local network.
+    public let sameNetwork: Bool
+
+    public init(userCode: String, clientName: String, clientIP: String, requestedAt: Date, expiresAt: Date, sameNetwork: Bool) {
+        self.userCode = userCode
+        self.clientName = clientName
+        self.clientIP = clientIP
+        self.requestedAt = requestedAt
+        self.expiresAt = expiresAt
+        self.sameNetwork = sameNetwork
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        userCode = try c.decode(String.self, forKey: .userCode)
+        clientName = try c.decodeIfPresent(String.self, forKey: .clientName) ?? ""
+        clientIP = try c.decodeIfPresent(String.self, forKey: .clientIP) ?? ""
+        requestedAt = try c.decode(Date.self, forKey: .requestedAt)
+        expiresAt = try c.decode(Date.self, forKey: .expiresAt)
+        sameNetwork = try c.decodeIfPresent(Bool.self, forKey: .sameNetwork) ?? false
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case userCode = "user_code"
+        case clientName = "client_name"
+        case clientIP = "client_ip"
+        case requestedAt = "requested_at"
+        case expiresAt = "expires_at"
+        case sameNetwork = "same_network"
+    }
+}
+
+public struct DeviceDenyResponse: Codable, Sendable, Hashable {
+    public let denied: Bool
+
+    public init(denied: Bool) {
+        self.denied = denied
+    }
+}
+
 public struct UpdateSelfProfileRequest: Codable, Sendable, Hashable {
     public var displayName: String?
     public var avatarIcon: String?

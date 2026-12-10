@@ -14,22 +14,13 @@ final class OriginScopedRedirectDelegate: NSObject, URLSessionTaskDelegate, Send
             completionHandler(request)
             return
         }
-        let sameOrigin = originalURL.scheme?.lowercased() == newURL.scheme?.lowercased()
-            && originalURL.host?.lowercased() == newURL.host?.lowercased()
-            && normalizedPort(originalURL) == normalizedPort(newURL)
-
-        if sameOrigin {
+        if LuneClient.isSameOrigin(newURL, as: originalURL) {
             completionHandler(request)
         } else {
             var sanitized = request
             sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
             completionHandler(sanitized)
         }
-    }
-
-    private func normalizedPort(_ url: URL) -> Int {
-        if let port = url.port { return port }
-        return url.scheme?.lowercased() == "https" ? 443 : 80
     }
 }
 
@@ -156,13 +147,68 @@ public actor LuneClient {
     }
 
     public func isSameOrigin(_ url: URL) -> Bool {
-        guard let urlHost = url.host?.lowercased(),
-              let baseHost = baseURL.host?.lowercased() else {
+        Self.isSameOrigin(url, as: baseURL)
+    }
+
+    /// Whether `url` has the same scheme, host and port as `base`. The scheme matters: a
+    /// server reached over `https` must never have its bearer token sent to `http://` on the same
+    /// host and port, where anyone on the path could read it.
+    static func isSameOrigin(_ url: URL, as base: URL) -> Bool {
+        guard let urlScheme = url.scheme?.lowercased(),
+              let baseScheme = base.scheme?.lowercased(),
+              urlScheme == baseScheme,
+              let urlHost = url.host?.lowercased(),
+              let baseHost = base.host?.lowercased() else {
             return false
         }
-        let urlPort = url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
-        let basePort = baseURL.port ?? (baseURL.scheme?.lowercased() == "https" ? 443 : 80)
+        let urlPort = url.port ?? (urlScheme == "https" ? 443 : 80)
+        let basePort = base.port ?? (baseScheme == "https" ? 443 : 80)
         return urlHost == baseHost && urlPort == basePort
+    }
+
+    /// True when `url` is plain `http` to an address that looks like it is on the internet. The
+    /// apps allow cleartext HTTP because a Lune server on a home network speaks it on `:5863`
+    /// (App Transport Security cannot exempt `.lan` or `.home.arpa` names), so they warn instead:
+    /// a password or token sent this way can be read by anyone between you and the server.
+    /// Private, loopback, link-local and Tailscale (CGNAT `100.64.0.0/10`, `*.ts.net`) addresses,
+    /// `localhost`, single-label names and local suffixes (`.local`, `.lan`, `.home`,
+    /// `.home.arpa`, `.internal`, `.localdomain`) count as local.
+    public static func isCleartextToPublicHost(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http", let rawHost = url.host?.lowercased(), !rawHost.isEmpty else {
+            return false
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if let octets = ipv4Octets(host) {
+            return isPublicIPv4(octets)
+        }
+        if host.contains(":") {
+            if host == "::1" { return false }
+            if host.hasPrefix("fe8") || host.hasPrefix("fe9") || host.hasPrefix("fea") || host.hasPrefix("feb") { return false }
+            if host.hasPrefix("fc") || host.hasPrefix("fd") { return false }
+            if host.hasPrefix("::ffff:"), let mapped = ipv4Octets(String(host.dropFirst(7))) {
+                return isPublicIPv4(mapped)
+            }
+            return true
+        }
+        if host == "localhost" || !host.contains(".") { return false }
+        let localSuffixes = [".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".localhost", ".ts.net"]
+        return !localSuffixes.contains { host.hasSuffix($0) }
+    }
+
+    private static func isPublicIPv4(_ octets: [UInt8]) -> Bool {
+        switch (octets[0], octets[1]) {
+        case (0, _), (10, _), (127, _), (169, 254), (192, 168): return false
+        case (172, 16...31): return false
+        case (100, 64...127): return false // Tailscale / CGNAT
+        default: return true
+        }
+    }
+
+    private static func ipv4Octets(_ host: String) -> [UInt8]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        let octets = parts.compactMap { UInt8($0) }
+        return octets.count == 4 ? octets : nil
     }
 
     /// Returns a valid Bearer access token, proactively refreshing if within 120 seconds of expiry.
@@ -221,6 +267,27 @@ public actor LuneClient {
         try await send(
             method: "POST",
             path: "/api/v1/auth/device/approve",
+            body: DeviceApproveRequest(userCode: userCode),
+            authenticated: true
+        )
+    }
+
+    /// Describes the device behind a pairing code without approving it (servers with
+    /// `SystemInfo.deviceApprovalLookup`).
+    public func lookupDevice(userCode: String) async throws -> PendingDevice {
+        try await send(
+            method: "POST",
+            path: "/api/v1/auth/device/lookup",
+            body: DeviceApproveRequest(userCode: userCode),
+            authenticated: true
+        )
+    }
+
+    /// Rejects a pairing code: the device's sign-in fails instead of waiting for it to expire.
+    public func denyDevice(userCode: String) async throws -> DeviceDenyResponse {
+        try await send(
+            method: "POST",
+            path: "/api/v1/auth/device/deny",
             body: DeviceApproveRequest(userCode: userCode),
             authenticated: true
         )
