@@ -233,6 +233,16 @@ struct SignInView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                if let serverURL = session.serverURL, LuneClient.isCleartextToPublicHost(serverURL) {
+                    Label(
+                        "This connection isn't encrypted. Your password can be read by anyone between you and the server. Use an https:// address if your server has one.",
+                        systemImage: "lock.open.fill"
+                    )
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(LuneColor.warning)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 VStack(alignment: .leading, spacing: 18) {
                     if requiresTOTP {
                         VStack(alignment: .leading, spacing: 10) {

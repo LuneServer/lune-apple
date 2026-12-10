@@ -53,6 +53,15 @@ struct PasswordLoginView: View {
                             .foregroundStyle(LuneColor.inkSecondary)
                         }
 
+                        if let serverURL = session.serverURL, LuneClient.isCleartextToPublicHost(serverURL) {
+                            Label(
+                                "This connection isn't encrypted. Your password can be read by anyone between you and the server. Use an https:// address if your server has one.",
+                                systemImage: "lock.open.fill"
+                            )
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(LuneColor.warning)
+                        }
+
                         if !requiresTOTP {
                             VStack(alignment: .leading, spacing: LuneSpacing.fieldGroupGap) {
                                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
