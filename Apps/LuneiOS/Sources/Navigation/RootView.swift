@@ -166,6 +166,7 @@ struct SignedInShellView: View {
 
     @ViewBuilder
     private var tabView: some View {
+        let activeUser = session.currentUser ?? user
         TabView(selection: tabSelection) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 LuneTabNavigationStack(resetToken: tabResetTokens[.home, default: 0]) {
@@ -174,26 +175,14 @@ struct SignedInShellView: View {
             }
 
             if isRegularWidth {
-                // iPad: a sidebar like the Apple TV app (My List, Collections, then every library).
+                // iPad: same hierarchy as tvOS (Home · My List, Libraries + Collections, Discover / Requests).
                 Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
                     LuneTabNavigationStack(resetToken: tabResetTokens[.myList, default: 0]) {
                         MyListView()
                     }
                 }
 
-                if session.collectionsEnabled {
-                    Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
-                        LuneTabNavigationStack(resetToken: tabResetTokens[.collections, default: 0]) {
-                            CollectionsView()
-                        }
-                    }
-                }
-
-                if session.canAccessRequests {
-                    requestsTab
-                }
-
-                if !libraries.isEmpty {
+                if !libraries.isEmpty || session.collectionsEnabled {
                     TabSection("Libraries") {
                         ForEach(libraries) { library in
                             let tab = AppTab.library(library.id)
@@ -207,10 +196,24 @@ struct SignedInShellView: View {
                                 }
                             }
                         }
+
+                        if session.collectionsEnabled {
+                            Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                                LuneTabNavigationStack(resetToken: tabResetTokens[.collections, default: 0]) {
+                                    CollectionsView()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if session.canAccessRequests {
+                    TabSection("Discover") {
+                        requestsTab
                     }
                 }
             } else {
-                // iPhone: one Library tab lists My List, Collections and every library.
+                // iPhone: one Library tab mirrors the sidebar hierarchy (My List, then Libraries + Collections).
                 Tab("Library", systemImage: "square.stack", value: AppTab.libraries) {
                     LuneTabNavigationStack(resetToken: tabResetTokens[.libraries, default: 0]) {
                         LibrariesHomeView(libraries: libraries)
@@ -230,6 +233,13 @@ struct SignedInShellView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .tabViewSidebarFooter {
+            SidebarFooterView(
+                user: activeUser,
+                onSettings: { showSettings = true },
+                onProfile: { router.showProfileSwitcher = true }
+            )
+        }
         .tabBarMinimizeBehavior(.onScrollDown)
         // Choosing Search focuses its field straight away, like the Apple TV search screen.
         .tabViewSearchActivation(.searchTabSelection)
@@ -346,6 +356,61 @@ struct LuneTabNavigationStack<Content: View>: View {
         case .collections:
             CollectionsView()
         }
+    }
+}
+
+// MARK: - Sidebar Footer (iPad)
+
+/// Pinned to the bottom of the iPad sidebar (ignored in the compact iPhone tab bar),
+/// matching the tvOS 27+ sidebar footer: Settings directly above the active profile.
+private struct SidebarFooterView: View {
+    let user: UserDTO
+    let onSettings: () -> Void
+    let onProfile: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Divider()
+                .padding(.bottom, 4)
+
+            Button(action: onSettings) {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape")
+                        .font(.body)
+                        .frame(width: 24)
+                    Text("Settings")
+                        .font(.body)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(LuneColor.ink)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onProfile) {
+                HStack(spacing: 12) {
+                    ProfileAvatarView(
+                        avatarURL: user.avatarURL,
+                        avatarIcon: user.avatarIcon,
+                        size: 24
+                    )
+                    Text(user.displayName)
+                        .font(.body)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(LuneColor.ink)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Switch Profile, \(user.displayName)")
+        }
+        .padding(.bottom, 4)
     }
 }
 

@@ -2,8 +2,8 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// iPhone Library tab: My List, Collections (when the server enables them), then every library.
-/// iPad shows the same destinations as sidebar tabs instead.
+/// iPhone Library tab: My List, then Libraries (every library plus Collections when enabled),
+/// matching the tvOS / iPad sidebar hierarchy.
 struct LibrariesHomeView: View {
     let libraries: [LibraryDTO]
 
@@ -14,17 +14,17 @@ struct LibrariesHomeView: View {
         List {
             Section {
                 row("My List", systemImage: "bookmark") { navigate(.myList) }
-                if session.collectionsEnabled {
-                    row("Collections", systemImage: "square.grid.2x2") { navigate(.collections) }
-                }
             }
 
-            if !libraries.isEmpty {
+            if !libraries.isEmpty || session.collectionsEnabled {
                 Section("Libraries") {
                     ForEach(libraries) { library in
                         row(library.name, systemImage: LuneShellFormat.libraryIcon(for: library.kind)) {
                             navigate(.library(library))
                         }
+                    }
+                    if session.collectionsEnabled {
+                        row("Collections", systemImage: "square.grid.2x2") { navigate(.collections) }
                     }
                 }
             }
@@ -135,6 +135,11 @@ struct MyListView: View {
         }
         .background(LuneColor.canvas.ignoresSafeArea())
         .navigationTitle("My List")
+        .toolbar {
+            if sizeClass == .regular {
+                AccountToolbarItem()
+            }
+        }
         .task(id: router.libraryRefreshEpoch) {
             await loadLists()
         }

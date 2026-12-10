@@ -37,6 +37,9 @@ struct LibraryBrowseView: View {
                         filter: $filter
                     )
                 }
+                if sizeClass == .regular {
+                    AccountToolbarItem()
+                }
             }
             .refreshable { await refresh() }
             .task(id: library.id) {
