@@ -103,6 +103,7 @@ private enum AppTab: Hashable {
     case myList
     case requests
     case search
+    case notifications
     case settings
 }
 
@@ -112,6 +113,7 @@ private struct SignedInShellView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(WatchTogetherCoordinator.self) private var together
+    @Environment(NotificationsStore.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: AppTab
@@ -162,137 +164,7 @@ private struct SignedInShellView: View {
 
         Group {
             if isReady {
-                let activeUser = session.currentUser ?? user
-                TabView(selection: tabSelection) {
-                    Tab("Home", systemImage: "house", value: AppTab.home) {
-                        LuneTabNavigationStack(
-                            isHomeTab: true,
-                            resetToken: tabResetTokens[.home, default: 0],
-                            deepLinkDestination: $homeDeepLinkDestination,
-                            onBackToHome: backToHome
-                        ) {
-                            HomeView(
-                                libraries: libraries,
-                                initialData: initialHomeData,
-                                heroFocus: $isHomeContentFocused
-                            )
-                        }
-                    }
-
-                    Tab(value: AppTab.search, role: .search) {
-                        LuneTabNavigationStack(
-                            isHomeTab: false,
-                            isSearchTab: true,
-                            resetToken: tabResetTokens[.search, default: 0],
-                            onBackToHome: backToHome
-                        ) {
-                            SearchView()
-                        }
-                    }
-
-                    Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
-                        LuneTabNavigationStack(
-                            isHomeTab: false,
-                            resetToken: tabResetTokens[.myList, default: 0],
-                            onBackToHome: backToHome
-                        ) {
-                            MyListView()
-                        }
-                    }
-
-                    if !libraries.isEmpty || session.collectionsEnabled {
-                        TabSection("Libraries") {
-                            ForEach(libraries) { library in
-                                let tab = AppTab.library(library.id)
-                                Tab(
-                                    library.name,
-                                    systemImage: LuneShellFormat.libraryIcon(for: library.kind),
-                                    value: tab
-                                ) {
-                                    LuneTabNavigationStack(
-                                        isHomeTab: false,
-                                        resetToken: tabResetTokens[tab, default: 0],
-                                        onBackToHome: backToHome
-                                    ) {
-                                        LibraryBrowseView(library: library)
-                                    }
-                                }
-                            }
-
-                            if session.collectionsEnabled {
-                                Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
-                                    LuneTabNavigationStack(
-                                        isHomeTab: false,
-                                        resetToken: tabResetTokens[.collections, default: 0],
-                                        onBackToHome: backToHome
-                                    ) {
-                                        CollectionsView()
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if session.canAccessRequests {
-                        TabSection("Discover") {
-                            Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
-                                LuneTabNavigationStack(
-                                    isHomeTab: false,
-                                    resetToken: tabResetTokens[.requests, default: 0],
-                                    onBackToHome: backToHome
-                                ) {
-                                    RequestsView()
-                                }
-                            }
-                        }
-                    }
-
-                    // tvOS 26 has no sidebar footer: Settings and the profile are the last tabs, in a
-                    // group of their own. On tvOS 27+ both live in the footer (`SidebarFooter`).
-                    if !Self.hasSidebarFooter {
-                        TabSection {
-                            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                                LuneTabNavigationStack(
-                                    isHomeTab: false,
-                                    resetToken: tabResetTokens[.settings, default: 0],
-                                    onBackToHome: backToHome
-                                ) {
-                                    SettingsView(user: user)
-                                }
-                            }
-
-                            Tab(value: AppTab.profile) {
-                                ProfileSwitcherView(
-                                    isEmbeddedInTab: true,
-                                    onSwitched: { selectedTab = .home }
-                                )
-                            } label: {
-                                Label {
-                                    Text(activeUser.displayName)
-                                } icon: {
-                                    Image(uiImage: profileAvatarImage(for: activeUser))
-                                }
-                            }
-                        } header: {
-                            // A blank header: an empty or zero-height one collapses and adds no gap.
-                            Text(verbatim: " ").accessibilityHidden(true)
-                        }
-                    }
-                }
-                .tabViewStyle(.sidebarAdaptable)
-                .modifier(SidebarFooter(
-                    name: activeUser.displayName,
-                    avatar: profileAvatarImage(for: activeUser),
-                    onSettings: { router.showSettings = true },
-                    onProfile: { router.showProfileSwitcher = true }
-                ))
-                .task {
-                    // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
-                    // One run loop after the shell appears, so the hero button exists.
-                    guard selectedTab == .home else { return }
-                    try? await Task.sleep(for: .milliseconds(150))
-                    isHomeContentFocused = true
-                }
+                signedInTabView
             } else {
                 ZStack {
                     OnboardingAmbientBackground()
@@ -321,6 +193,14 @@ private struct SignedInShellView: View {
                     ProfileSwitcherView()
                 }
         }
+        // tvOS 27+: Notifications opens from the sidebar footer as a full-screen page (Menu closes it).
+        .fullScreenCover(isPresented: $bindableRouter.showNotifications) {
+            NotificationsView(
+                libraries: libraries,
+                onNavigate: handleNotificationRoute,
+                onAcceptTogetherInvite: acceptTogetherInvite
+            )
+        }
         .onChange(of: session.collectionsEnabled) { _, enabled in
             if !enabled && selectedTab == .collections {
                 selectedTab = .home
@@ -329,6 +209,14 @@ private struct SignedInShellView: View {
         .onChange(of: session.canAccessRequests) { _, canAccess in
             if !canAccess && selectedTab == .requests {
                 selectedTab = .home
+            }
+        }
+        .onChange(of: session.notificationsEnabled) { _, enabled in
+            if !enabled {
+                router.showNotifications = false
+                if selectedTab == .notifications {
+                    selectedTab = .home
+                }
             }
         }
         .onChange(of: isReady) { _, ready in
@@ -376,7 +264,7 @@ private struct SignedInShellView: View {
             presenting: together.incomingInvite
         ) { invite in
             Button("Join") {
-                acceptTogetherInvite(invite)
+                Task { await acceptTogetherInvite(invite) }
             }
             Button("Decline", role: .destructive) {
                 Task { try? await together.declineInvite(invite) }
@@ -416,7 +304,12 @@ private struct SignedInShellView: View {
                     notifyNew: false,
                     isPlaying: router.activePlayback != nil
                 )
+                await notifications.refresh(enabled: session.notificationsEnabled)
             }
+        }
+        .task(id: notificationsLoadKey) {
+            guard isReady else { return }
+            await notifications.refresh(enabled: session.notificationsEnabled)
         }
         .task(id: liveEventsTaskKey) {
             guard liveEventsTaskKey != "inactive" else { return }
@@ -430,6 +323,10 @@ private struct SignedInShellView: View {
                     )
                     continue
                 }
+                if event.type == ServerEvent.userNotifications {
+                    await notifications.refresh(enabled: session.notificationsEnabled)
+                    continue
+                }
                 // Skip catalog churn behind the player; refresh resumes on exit/foreground.
                 guard router.activePlayback == nil else { continue }
                 // A short minimum interval deduplicates our own echoed mutations and coalesces
@@ -439,11 +336,201 @@ private struct SignedInShellView: View {
         }
     }
 
+    private var signedInTabView: some View {
+        let activeUser = session.currentUser ?? user
+        return TabView(selection: tabSelection) {
+            primaryTabs
+            librariesTabSection
+            discoverTabSection
+            legacyFooterTabSection(activeUser: activeUser)
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .modifier(SidebarFooter(
+            name: activeUser.displayName,
+            avatar: profileAvatarImage(for: activeUser),
+            showNotifications: showNotificationsEntry,
+            unreadNotificationsCount: totalNotificationsBadge,
+            onNotifications: { router.showNotifications = true },
+            onSettings: { router.showSettings = true },
+            onProfile: { router.showProfileSwitcher = true }
+        ))
+        .task {
+            // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
+            // One run loop after the shell appears, so the hero button exists.
+            guard selectedTab == .home else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            isHomeContentFocused = true
+        }
+    }
+
+    @TabContentBuilder<AppTab>
+    private var primaryTabs: some TabContent<AppTab> {
+        Tab("Home", systemImage: "house", value: AppTab.home) {
+            LuneTabNavigationStack(
+                isHomeTab: true,
+                resetToken: tabResetTokens[.home, default: 0],
+                deepLinkDestination: $homeDeepLinkDestination,
+                onBackToHome: backToHome
+            ) {
+                HomeView(
+                    libraries: libraries,
+                    initialData: initialHomeData,
+                    heroFocus: $isHomeContentFocused
+                )
+            }
+        }
+
+        Tab(value: AppTab.search, role: .search) {
+            LuneTabNavigationStack(
+                isHomeTab: false,
+                isSearchTab: true,
+                resetToken: tabResetTokens[.search, default: 0],
+                onBackToHome: backToHome
+            ) {
+                SearchView()
+            }
+        }
+
+        Tab("My List", systemImage: "bookmark", value: AppTab.myList) {
+            LuneTabNavigationStack(
+                isHomeTab: false,
+                resetToken: tabResetTokens[.myList, default: 0],
+                onBackToHome: backToHome
+            ) {
+                MyListView()
+            }
+        }
+    }
+
+    @TabContentBuilder<AppTab>
+    private var librariesTabSection: some TabContent<AppTab> {
+        if !libraries.isEmpty || session.collectionsEnabled {
+            TabSection("Libraries") {
+                ForEach(libraries) { library in
+                    let tab = AppTab.library(library.id)
+                    Tab(
+                        library.name,
+                        systemImage: LuneShellFormat.libraryIcon(for: library.kind),
+                        value: tab
+                    ) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[tab, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            LibraryBrowseView(library: library)
+                        }
+                    }
+                }
+
+                if session.collectionsEnabled {
+                    Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[.collections, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            CollectionsView()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @TabContentBuilder<AppTab>
+    private var discoverTabSection: some TabContent<AppTab> {
+        if session.canAccessRequests {
+            TabSection("Discover") {
+                Tab("Requests", systemImage: "plus.rectangle.on.folder", value: AppTab.requests) {
+                    LuneTabNavigationStack(
+                        isHomeTab: false,
+                        resetToken: tabResetTokens[.requests, default: 0],
+                        onBackToHome: backToHome
+                    ) {
+                        RequestsView()
+                    }
+                }
+            }
+        }
+    }
+
+    // tvOS 26 has no sidebar footer: Notifications, Settings, and the profile are
+    // the last tabs, in a group of their own. On tvOS 27+ they live in `SidebarFooter`.
+    @TabContentBuilder<AppTab>
+    private func legacyFooterTabSection(activeUser: UserDTO) -> some TabContent<AppTab> {
+        if !Self.hasSidebarFooter {
+            TabSection {
+                if showNotificationsEntry {
+                    Tab(
+                        totalNotificationsBadge > 0
+                            ? "Notifications (\(NotificationsFormat.badgeLabel(for: totalNotificationsBadge)))"
+                            : "Notifications",
+                        systemImage: totalNotificationsBadge > 0 ? "bell.badge" : "bell",
+                        value: AppTab.notifications
+                    ) {
+                        LuneTabNavigationStack(
+                            isHomeTab: false,
+                            resetToken: tabResetTokens[.notifications, default: 0],
+                            onBackToHome: backToHome
+                        ) {
+                            NotificationsView(
+                                libraries: libraries,
+                                onNavigate: handleNotificationRoute,
+                                onAcceptTogetherInvite: acceptTogetherInvite
+                            )
+                        }
+                    }
+                }
+
+                Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                    LuneTabNavigationStack(
+                        isHomeTab: false,
+                        resetToken: tabResetTokens[.settings, default: 0],
+                        onBackToHome: backToHome
+                    ) {
+                        SettingsView(user: user)
+                    }
+                }
+
+                Tab(value: AppTab.profile) {
+                    ProfileSwitcherView(
+                        isEmbeddedInTab: true,
+                        onSwitched: { selectedTab = .home }
+                    )
+                } label: {
+                    Label {
+                        Text(activeUser.displayName)
+                    } icon: {
+                        Image(uiImage: profileAvatarImage(for: activeUser))
+                    }
+                }
+            } header: {
+                // A blank header: an empty or zero-height one collapses and adds no gap.
+                Text(verbatim: " ").accessibilityHidden(true)
+            }
+        }
+    }
+
     private var liveEventsTaskKey: String {
         guard isReady, scenePhase == .active else {
             return "inactive"
         }
         return (session.currentUser ?? user).id
+    }
+
+    private var notificationsLoadKey: String {
+        "\(isReady)-\((session.currentUser ?? user).id)-\(session.notificationsEnabled)"
+    }
+
+    private var showNotificationsEntry: Bool {
+        guard session.notificationsEnabled else { return false }
+        return notifications.isSupported || (session.systemInfo?.watchTogetherEnabled == true && !together.invites.isEmpty)
+    }
+
+    private var totalNotificationsBadge: Int {
+        let inviteCount = session.systemInfo?.watchTogetherEnabled == true ? together.invites.count : 0
+        return notifications.unreadCount + inviteCount
     }
 
     /// The profile switcher is presented by the shell, or by the Settings cover while that is up.
@@ -483,16 +570,43 @@ private struct SignedInShellView: View {
         router.play(itemID: pending.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
     }
 
-    private func acceptTogetherInvite(_ invite: TogetherInvite) {
-        Task {
-            do {
-                let membership = try await together.acceptInvite(invite)
-                router.showSettings = false
-                router.showProfileSwitcher = false
+    private func acceptTogetherInvite(_ invite: TogetherInvite) async {
+        do {
+            let membership = try await together.acceptInvite(invite)
+            router.showNotifications = false
+            router.showSettings = false
+            router.showProfileSwitcher = false
+            selectedTab = .home
+            router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
+        } catch {
+            await together.refreshInvites(enabled: session.systemInfo?.watchTogetherEnabled == true, notifyNew: false)
+        }
+    }
+
+    private func handleNotificationRoute(_ route: NotificationRoute) {
+        router.showNotifications = false
+        switch route {
+        case .requests:
+            if session.canAccessRequests {
+                selectedTab = .requests
+            }
+        case .myList:
+            selectedTab = .myList
+        case .collections:
+            if session.collectionsEnabled {
+                selectedTab = .collections
+            }
+        case let .library(id):
+            if libraries.contains(where: { $0.id == id }) {
+                selectedTab = .library(id)
+            }
+        case let .item(id):
+            selectedTab = .home
+            homeDeepLinkDestination = .item(id: id)
+        case let .collection(id):
+            if session.collectionsEnabled {
                 selectedTab = .home
-                router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
-            } catch {
-                await together.refreshInvites(enabled: session.systemInfo?.watchTogetherEnabled == true, notifyNew: false)
+                homeDeepLinkDestination = .collection(id: id)
             }
         }
     }
@@ -500,6 +614,7 @@ private struct SignedInShellView: View {
     private func consumePendingDeepLinkIfReady() {
         guard isReady, let link = router.pendingDeepLink else { return }
         router.pendingDeepLink = nil
+        router.showNotifications = false
         router.showSettings = false
         router.showProfileSwitcher = false
         switch link {
@@ -582,6 +697,7 @@ private struct SignedInShellView: View {
         case "mylist", "my-list": return .myList
         case "requests": return .requests
         case "search": return .search
+        case "notifications": return Self.hasSidebarFooter ? nil : .notifications
         case "settings": return Self.hasSidebarFooter ? nil : .settings
         default: return nil
         }
@@ -889,17 +1005,30 @@ enum ProfileTabAvatar {
     }
 }
 
-/// On tvOS 27+, the bottom of the sidebar (below the system separator): Settings, then the active
-/// profile (avatar and name). Settings opens full screen; the profile opens the profile switcher.
+/// On tvOS 27+, the bottom of the sidebar (below the system separator): Notifications (when
+/// enabled), Settings, then the active profile (avatar and name).
 private struct SidebarFooter: ViewModifier {
     let name: String
     let avatar: UIImage
+    let showNotifications: Bool
+    let unreadNotificationsCount: Int
+    let onNotifications: () -> Void
     let onSettings: () -> Void
     let onProfile: () -> Void
 
     func body(content: Content) -> some View {
         if #available(tvOS 27.0, *) {
             content.tabViewSidebarFooter {
+                if showNotifications {
+                    Button(action: onNotifications) {
+                        Label(
+                            unreadNotificationsCount > 0
+                                ? "Notifications (\(NotificationsFormat.badgeLabel(for: unreadNotificationsCount)))"
+                                : "Notifications",
+                            systemImage: unreadNotificationsCount > 0 ? "bell.badge" : "bell"
+                        )
+                    }
+                }
                 Button(action: onSettings) {
                     Label("Settings", systemImage: "gearshape")
                 }

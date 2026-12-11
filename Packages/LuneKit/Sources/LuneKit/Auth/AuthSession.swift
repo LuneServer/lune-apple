@@ -56,6 +56,11 @@ public final class AuthSession {
         systemInfo?.collectionsEnabled ?? false
     }
 
+    /// Whether in-app notifications are enabled in the current user's preferences (default `true`).
+    public var notificationsEnabled: Bool {
+        currentUser?.preferences.isNotificationsEnabled ?? true
+    }
+
     public var availableRatingSources: [RatingSource] {
         systemInfo?.availableRatingSources ?? RatingSource.defaultAvailableSources
     }

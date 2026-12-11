@@ -7,18 +7,24 @@ struct LuneTVApp: App {
     @State private var session: AuthSession
     @State private var router: AppRouter
     @State private var together: WatchTogetherCoordinator
+    @State private var notifications: NotificationsStore
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     private let artworkLoader: ArtworkLoader
 
     init() {
         let authSession = AuthSession()
         _session = State(initialValue: authSession)
-        _router = State(initialValue: AppRouter())
+        let appRouter = AppRouter()
+        _router = State(initialValue: appRouter)
         let coordinator = WatchTogetherCoordinator(client: authSession.client)
         _together = State(initialValue: coordinator)
-        // Leave any Watch Together room while this session's tokens are still valid.
-        authSession.willEndServerSession = { [coordinator] in
+        let notificationsStore = NotificationsStore(client: authSession.client)
+        _notifications = State(initialValue: notificationsStore)
+        // Leave any Watch Together room and clear notifications while tokens are still valid.
+        authSession.willEndServerSession = { [coordinator, notificationsStore, appRouter] in
             await coordinator.resetForAccountChange()
+            notificationsStore.resetForAccountChange()
+            appRouter.showNotifications = false
         }
         self.artworkLoader = ArtworkLoader(client: authSession.client)
     }
@@ -29,6 +35,7 @@ struct LuneTVApp: App {
                 .environment(session)
                 .environment(router)
                 .environment(together)
+                .environment(notifications)
                 .environment(\.luneArtworkProvider, artworkLoader)
                 .environment(\.luneArtworkFetcher) { [artworkLoader] path in
                     try? await artworkLoader.loadData(for: path)

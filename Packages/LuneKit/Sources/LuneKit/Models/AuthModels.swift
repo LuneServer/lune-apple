@@ -209,6 +209,9 @@ public struct UserPreferences: Codable, Sendable, Hashable {
     /// Rating sources shown on the Home hero banner and media detail pages (default `[.imdb]`).
     /// Nil means use default (`[.imdb]`); an explicit empty array `[]` hides all ratings.
     public var ratingSources: [RatingSource]?
+    /// Whether in-app notifications are shown and recorded for this user (default `true`).
+    /// Nil means use default (`true`) and is omitted on PATCH so older clients don't erase it.
+    public var notificationsEnabled: Bool?
 
     public init(
         audioLanguage: String? = nil,
@@ -224,7 +227,8 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         autoSkipCredits: AutoSkipMode = AutoSkipMode.defaultCredits,
         subtitleStyle: SubtitleStyle? = nil,
         animeAudio: AnimeAudioMode = .defaultMode,
-        ratingSources: [RatingSource]? = nil
+        ratingSources: [RatingSource]? = nil,
+        notificationsEnabled: Bool? = nil
     ) {
         self.audioLanguage = audioLanguage
         self.subtitleLanguage = subtitleLanguage
@@ -240,6 +244,12 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         self.subtitleStyle = subtitleStyle
         self.animeAudio = animeAudio
         self.ratingSources = ratingSources
+        self.notificationsEnabled = notificationsEnabled
+    }
+
+    /// Whether in-app notifications are enabled (default `true` when unset).
+    public var isNotificationsEnabled: Bool {
+        notificationsEnabled ?? true
     }
 
     /// The rating sources to display: stored selection, or `[.imdb]` when never customized.
@@ -272,6 +282,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         } else {
             self.ratingSources = nil
         }
+        self.notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -289,6 +300,7 @@ public struct UserPreferences: Codable, Sendable, Hashable {
         case subtitleStyle = "subtitle_style"
         case animeAudio = "anime_audio"
         case ratingSources = "rating_sources"
+        case notificationsEnabled = "notifications_enabled"
     }
 }
 

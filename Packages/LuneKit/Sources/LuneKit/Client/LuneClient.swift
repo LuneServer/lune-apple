@@ -1293,6 +1293,63 @@ public actor LuneClient {
         )
     }
 
+    // MARK: - In-App User Notifications
+
+    /// `GET /api/v1/notifications`: lists the newest in-app notifications for the current user
+    /// along with the total unread count.
+    public func listUserNotifications(limit: Int = 30) async throws -> UserNotificationsListResponse {
+        let clamped = max(1, min(50, limit))
+        return try await send(
+            method: "GET",
+            path: "/api/v1/notifications",
+            queryItems: [URLQueryItem(name: "limit", value: String(clamped))],
+            authenticated: true
+        )
+    }
+
+    /// `POST /api/v1/notifications/{id}/read`: marks a single notification read and returns the
+    /// remaining unread count.
+    @discardableResult
+    public func markUserNotificationRead(id: String) async throws -> Int {
+        let response: NotificationUnreadCountResponse = try await send(
+            method: "POST",
+            path: "/api/v1/notifications/\(encodePathSegment(id))/read",
+            authenticated: true
+        )
+        return response.unreadCount
+    }
+
+    /// `POST /api/v1/notifications/read-all`: marks all notifications for the current user read.
+    @discardableResult
+    public func markAllUserNotificationsRead() async throws -> Int {
+        let response: NotificationUnreadCountResponse = try await send(
+            method: "POST",
+            path: "/api/v1/notifications/read-all",
+            authenticated: true
+        )
+        return response.unreadCount
+    }
+
+    /// `DELETE /api/v1/notifications/{id}`: dismisses a single notification.
+    public func deleteUserNotification(id: String) async throws {
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/notifications/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    /// `DELETE /api/v1/notifications`: clears read notifications, or all notifications when `all` is `true`.
+    public func clearUserNotifications(all: Bool = false) async throws {
+        let queryItems = all ? [URLQueryItem(name: "all", value: "true")] : []
+        try await sendNoContent(
+            method: "DELETE",
+            path: "/api/v1/notifications",
+            queryItems: queryItems,
+            authenticated: true
+        )
+    }
+
     // MARK: - Private HTTP Pipeline & Coalesced Refresh
 
     private func applyTokenResponse(_ token: TokenResponse) async {

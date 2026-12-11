@@ -72,15 +72,19 @@ struct SignedInShellView: View {
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
+    @Environment(NotificationsStore.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var selectedTab: AppTab = .home
     @State private var tabResetTokens: [AppTab: Int] = [:]
+    @State private var homeDeepLinkDestination: AppDestination?
+    @State private var librariesDeepLinkDestination: AppDestination?
     @State private var libraries: [LibraryDTO] = []
     @State private var initialHomeData: HomeInitialData?
     @State private var isReady = false
     @State private var showSettings = false
+    @State private var showNotifications = false
     @State private var searchQuery = ""
 
     /// Coming back from the background refreshes after this long.
@@ -120,8 +124,15 @@ struct SignedInShellView: View {
             }
         }
         .environment(\.luneShowSettings, { showSettings = true })
+        .environment(\.luneShowNotifications, { showNotifications = true })
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showNotifications) {
+            NotificationsSheetView(
+                libraries: libraries,
+                onNavigate: handleNotificationRoute
+            )
         }
         .sheet(isPresented: $bindableRouter.showProfileSwitcher) {
             ProfileSwitcherView()
@@ -154,11 +165,23 @@ struct SignedInShellView: View {
             // Continue Watching and Recently Added rather than show stale data.
             guard isReady, newPhase == .active, oldPhase != .active else { return }
             router.refreshIfStale(minimumInterval: Self.foregroundRefreshInterval)
+            Task {
+                await notifications.refresh(enabled: session.notificationsEnabled)
+            }
+        }
+        .task(id: notificationsLoadKey) {
+            guard isReady else { return }
+            await notifications.refresh(enabled: session.notificationsEnabled)
         }
         .task(id: liveEventsTaskKey) {
             guard liveEventsTaskKey != "inactive" else { return }
-            for await _ in session.client.eventStream() {
+            for await event in session.client.eventStream() {
                 guard !Task.isCancelled else { break }
+                if event.type == ServerEvent.userNotifications {
+                    await notifications.refresh(enabled: session.notificationsEnabled)
+                    continue
+                }
+                guard router.activePlayback == nil else { continue }
                 router.refreshIfStale(minimumInterval: Self.liveEventRefreshInterval)
             }
         }
@@ -169,7 +192,10 @@ struct SignedInShellView: View {
         let activeUser = session.currentUser ?? user
         TabView(selection: tabSelection) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
-                LuneTabNavigationStack(resetToken: tabResetTokens[.home, default: 0]) {
+                LuneTabNavigationStack(
+                    resetToken: tabResetTokens[.home, default: 0],
+                    deepLinkDestination: $homeDeepLinkDestination
+                ) {
                     HomeView(libraries: libraries, initialData: initialHomeData)
                 }
             }
@@ -215,7 +241,10 @@ struct SignedInShellView: View {
             } else {
                 // iPhone: one Library tab mirrors the sidebar hierarchy (My List, then Libraries + Collections).
                 Tab("Library", systemImage: "square.stack", value: AppTab.libraries) {
-                    LuneTabNavigationStack(resetToken: tabResetTokens[.libraries, default: 0]) {
+                    LuneTabNavigationStack(
+                        resetToken: tabResetTokens[.libraries, default: 0],
+                        deepLinkDestination: $librariesDeepLinkDestination
+                    ) {
                         LibrariesHomeView(libraries: libraries)
                     }
                 }
@@ -236,6 +265,9 @@ struct SignedInShellView: View {
         .tabViewSidebarFooter {
             SidebarFooterView(
                 user: activeUser,
+                showNotifications: session.notificationsEnabled && notifications.isSupported,
+                unreadNotificationsCount: notifications.unreadCount,
+                onNotifications: { showNotifications = true },
                 onSettings: { showSettings = true },
                 onProfile: { router.showProfileSwitcher = true }
             )
@@ -263,10 +295,53 @@ struct SignedInShellView: View {
     }
 
     private var liveEventsTaskKey: String {
-        guard isReady, scenePhase == .active, router.activePlayback == nil else {
+        guard isReady, scenePhase == .active else {
             return "inactive"
         }
         return (session.currentUser ?? user).id
+    }
+
+    private var notificationsLoadKey: String {
+        "\(isReady)-\((session.currentUser ?? user).id)-\(session.notificationsEnabled)"
+    }
+
+    private func handleNotificationRoute(_ route: NotificationRoute) {
+        switch route {
+        case .requests:
+            if session.canAccessRequests {
+                selectedTab = .requests
+            }
+        case .myList:
+            if isRegularWidth {
+                selectedTab = .myList
+            } else {
+                selectedTab = .libraries
+                librariesDeepLinkDestination = .myList
+            }
+        case .collections:
+            guard session.collectionsEnabled else { return }
+            if isRegularWidth {
+                selectedTab = .collections
+            } else {
+                selectedTab = .libraries
+                librariesDeepLinkDestination = .collections
+            }
+        case let .library(id):
+            guard let library = libraries.first(where: { $0.id == id }) else { return }
+            if isRegularWidth {
+                selectedTab = .library(id)
+            } else {
+                selectedTab = .libraries
+                librariesDeepLinkDestination = .library(library)
+            }
+        case let .item(id):
+            selectedTab = .home
+            homeDeepLinkDestination = .item(id: id)
+        case let .collection(id):
+            guard session.collectionsEnabled else { return }
+            selectedTab = .home
+            homeDeepLinkDestination = .collection(id: id)
+        }
     }
 
     private func loadLibraries() async {
@@ -294,11 +369,21 @@ private struct LuneShowSettingsKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }
 
+private struct LuneShowNotificationsKey: EnvironmentKey {
+    static let defaultValue: @MainActor () -> Void = {}
+}
+
 extension EnvironmentValues {
     /// Opens the Settings sheet from any tab root's account button.
     var luneShowSettings: @MainActor () -> Void {
         get { self[LuneShowSettingsKey.self] }
         set { self[LuneShowSettingsKey.self] = newValue }
+    }
+
+    /// Opens the Notifications sheet from any tab root's toolbar bell button.
+    var luneShowNotifications: @MainActor () -> Void {
+        get { self[LuneShowNotificationsKey.self] }
+        set { self[LuneShowNotificationsKey.self] = newValue }
     }
 }
 
@@ -309,6 +394,7 @@ extension EnvironmentValues {
 /// series breadcrumb returns to the open series page). Same contract as the tvOS shell.
 struct LuneTabNavigationStack<Content: View>: View {
     let resetToken: Int
+    var deepLinkDestination: Binding<AppDestination?> = .constant(nil)
     @ViewBuilder let content: () -> Content
 
     @State private var path: [AppDestination] = []
@@ -332,6 +418,11 @@ struct LuneTabNavigationStack<Content: View>: View {
         }
         .onChange(of: resetToken) { _, _ in
             if !path.isEmpty { path = [] }
+        }
+        .onChange(of: deepLinkDestination.wrappedValue, initial: true) { _, destination in
+            guard let destination else { return }
+            path = [destination]
+            deepLinkDestination.wrappedValue = nil
         }
         .environment(\.luneNavigate, navigate(to:))
     }
@@ -362,16 +453,58 @@ struct LuneTabNavigationStack<Content: View>: View {
 // MARK: - Sidebar Footer (iPad)
 
 /// Pinned to the bottom of the iPad sidebar (ignored in the compact iPhone tab bar),
-/// matching the tvOS 27+ sidebar footer: Settings directly above the active profile.
+/// matching the tvOS 27+ sidebar footer: Notifications, Settings, then the active profile.
 private struct SidebarFooterView: View {
     let user: UserDTO
+    let showNotifications: Bool
+    let unreadNotificationsCount: Int
+    let onNotifications: () -> Void
     let onSettings: () -> Void
     let onProfile: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var badgeInk: Color {
+        colorScheme == .dark ? LuneColor.onAccent : Color.white
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Divider()
                 .padding(.bottom, 4)
+
+            if showNotifications {
+                Button(action: onNotifications) {
+                    HStack(spacing: 12) {
+                        Image(systemName: unreadNotificationsCount > 0 ? "bell.badge" : "bell")
+                            .font(.body)
+                            .frame(width: 24)
+                        Text("Notifications")
+                            .font(.body)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if unreadNotificationsCount > 0 {
+                            Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
+                                .font(.caption2.weight(.bold))
+                                .luneTabular()
+                                .foregroundStyle(badgeInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(LuneColor.telemetry, in: Capsule())
+                        }
+                    }
+                    .foregroundStyle(LuneColor.ink)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    unreadNotificationsCount > 0
+                        ? "Notifications, \(unreadNotificationsCount) unread"
+                        : "Notifications"
+                )
+            }
 
             Button(action: onSettings) {
                 HStack(spacing: 12) {
@@ -416,13 +549,48 @@ private struct SidebarFooterView: View {
 
 // MARK: - Account Toolbar Button
 
-/// The active profile's avatar in the top-trailing toolbar of every tab root; opens Settings
-/// (profile switching, preferences, pairing an Apple TV, sign out).
+/// The notifications bell (when enabled) and active profile's avatar in the top-trailing toolbar
+/// of every tab root.
 struct AccountToolbarItem: ToolbarContent {
     @Environment(AuthSession.self) private var session
+    @Environment(NotificationsStore.self) private var notifications
     @Environment(\.luneShowSettings) private var showSettings
+    @Environment(\.luneShowNotifications) private var showNotifications
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var badgeInk: Color {
+        colorScheme == .dark ? LuneColor.onAccent : Color.white
+    }
 
     var body: some ToolbarContent {
+        if session.notificationsEnabled && notifications.isSupported {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showNotifications()
+                } label: {
+                    Image(systemName: "bell")
+                        .overlay(alignment: .topTrailing) {
+                            if notifications.unreadCount > 0 {
+                                Text(NotificationsFormat.badgeLabel(for: notifications.unreadCount))
+                                    .font(.system(size: 10, weight: .bold))
+                                    .luneTabular()
+                                    .foregroundStyle(badgeInk)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(LuneColor.telemetry, in: Capsule())
+                                    .offset(x: 7, y: -6)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                }
+                .accessibilityLabel(
+                    notifications.unreadCount > 0
+                        ? "Notifications, \(notifications.unreadCount) unread"
+                        : "Notifications"
+                )
+            }
+        }
+
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 showSettings()

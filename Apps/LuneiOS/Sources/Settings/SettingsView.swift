@@ -46,6 +46,7 @@ struct SettingsView: View {
                     profileSection(user)
                 }
                 displaySection
+                notificationsSection
                 playbackSection
                 audioLanguageSection
                 subtitleLanguageSection
@@ -134,6 +135,22 @@ struct SettingsView: View {
             Text("Display")
         } footer: {
             Text("Match System follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
+        }
+    }
+
+    private var notificationsSection: some View {
+        Section {
+            Toggle("In-App Notifications", isOn: Binding(
+                get: { prefs.isNotificationsEnabled },
+                set: { newValue in
+                    prefs.notificationsEnabled = newValue
+                    save()
+                }
+            ))
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text("Show the Notifications bell in the navigation bar for Watch Together invites, request updates, and alerts.")
         }
     }
 
