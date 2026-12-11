@@ -8,6 +8,7 @@ struct LuneiOSApp: App {
     @UIApplicationDelegateAdaptor(LuneAppDelegate.self) private var appDelegate
     @State private var session: AuthSession
     @State private var router: AppRouter
+    @State private var notifications: NotificationsStore
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     private let artworkLoader: ArtworkLoader
 
@@ -15,6 +16,11 @@ struct LuneiOSApp: App {
         let authSession = AuthSession()
         _session = State(initialValue: authSession)
         _router = State(initialValue: AppRouter())
+        let notificationsStore = NotificationsStore(client: authSession.client)
+        _notifications = State(initialValue: notificationsStore)
+        authSession.willEndServerSession = { [notificationsStore] in
+            notificationsStore.resetForAccountChange()
+        }
         self.artworkLoader = ArtworkLoader(client: authSession.client)
     }
 
@@ -23,6 +29,7 @@ struct LuneiOSApp: App {
             RootView()
                 .environment(session)
                 .environment(router)
+                .environment(notifications)
                 // Artwork pipeline invariant (shared with tvOS): decoded, downsampled bitmaps from
                 // the RAM + disk cached `ArtworkLoader`, never `UIImage(data:)` in views.
                 .environment(\.luneArtworkProvider, artworkLoader)

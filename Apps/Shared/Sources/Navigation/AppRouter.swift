@@ -67,6 +67,8 @@ public final class AppRouter {
     public var showProfileSwitcher: Bool = false
     /// tvOS 27+: Settings is a footer button that opens full screen rather than a tab.
     public var showSettings: Bool = false
+    /// tvOS 27+: Notifications is a footer button that opens full screen rather than a tab.
+    public var showNotifications: Bool = false
     public var libraryRefreshEpoch: Int = 0
     /// Queued deep link (e.g. from the tvOS Top Shelf) consumed once the signed-in shell is ready.
     public var pendingDeepLink: TopShelfDeepLink?

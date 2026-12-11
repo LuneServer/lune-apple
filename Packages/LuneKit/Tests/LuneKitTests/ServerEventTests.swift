@@ -27,6 +27,13 @@ struct ServerEventTests {
         ))
     }
 
+    @Test("Decodes user.notifications data line")
+    func decodesUserNotifications() {
+        let line = #"data: {"type":"user.notifications"}"#
+        let event = ServerEvent.parseSSELine(line)
+        #expect(event == ServerEvent(type: ServerEvent.userNotifications))
+    }
+
     @Test("Ignores comments, event headers, blank lines, and invalid JSON")
     func ignoresNonDataLines() {
         #expect(ServerEvent.parseSSELine(": connected") == nil)

@@ -287,6 +287,23 @@ struct SettingsView: View {
             }
 
             Section {
+                SettingsSectionHeader("Notifications")
+                Toggle(
+                    "In-App Notifications",
+                    isOn: Binding(
+                        get: { prefs.isNotificationsEnabled },
+                        set: { newValue in
+                            prefs.notificationsEnabled = newValue
+                            savePreferences()
+                        }
+                    )
+                )
+                SettingsSectionFooter(
+                    "Show Notifications in the sidebar for Watch Together invites, request updates, and alerts."
+                )
+            }
+
+            Section {
                 SettingsSectionHeader("Player")
                 Button {
                     showEngineDialog = true
