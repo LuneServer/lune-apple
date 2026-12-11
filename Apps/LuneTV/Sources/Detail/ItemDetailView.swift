@@ -3,7 +3,7 @@ import LuneKit
 import LuneUI
 
 /// Full-bleed Movie / Episode Detail screen with atmospheric backdrop, Liquid Glass action bar,
-/// pre-play Audio/Subtitle picker, Media Info sheet, More from Season shelf, clickable Chapters,
+/// pre-play Audio/Subtitle picker, Media Info sheet, clickable Chapters, More from Season shelf,
 /// Cast shelf, Genres & Studios pills, and More Like This shelf.
 public struct ItemDetailView: View {
     public let itemID: String
@@ -114,12 +114,12 @@ public struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: 56) {
                 heroHeader(item)
 
-                if !seasonEpisodes.isEmpty {
-                    moreFromSeasonSection(item)
-                }
-
                 if !item.chapters.isEmpty {
                     chaptersSection(item)
+                }
+
+                if !seasonEpisodes.isEmpty {
+                    moreFromSeasonSection(item)
                 }
 
                 if !item.cast.isEmpty {
@@ -146,8 +146,9 @@ public struct ItemDetailView: View {
     }
 
     private func heroHeader(_ item: MediaItemDetailDTO) -> some View {
-        let hasLeadingChapterThumbnails = seasonEpisodes.isEmpty
-            && item.chapters.contains { $0.thumbnailURL?.isEmpty == false }
+        // Chapters are the first shelf under the hero whenever they exist (movies and episodes alike),
+        // so tighten the hero to keep their thumbnails fully on the first screen.
+        let hasLeadingChapterThumbnails = item.chapters.contains { $0.thumbnailURL?.isEmpty == false }
 
         return HStack(alignment: .bottom, spacing: 48) {
             LuneArtworkImage(path: item.posterURL ?? item.backdropURL, alignment: .top, fallbackMarkSize: 56)
@@ -455,55 +456,66 @@ public struct ItemDetailView: View {
                 .foregroundStyle(LuneColor.ink)
                 .padding(.horizontal, 80)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 36) {
-                    ForEach(seasonEpisodes) { ep in
-                        DetailEpisodeNavCard(
-                            episode: ep,
-                            fallbackBackdropPath: item.backdropURL ?? item.posterURL,
-                            isCurrentEpisode: ep.item.id == item.id,
-                            onPlay: {
-                                let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
-                                router.play(
-                                    itemID: ep.item.id,
-                                    title: ep.item.title,
-                                    startPositionMs: startMS
-                                )
-                            },
-                            onStartOver: {
-                                router.play(itemID: ep.item.id, title: ep.item.title, startPositionMs: 0)
-                            },
-                            onToggleWatched: {
-                                Task { await toggleSeasonEpisodeWatched(ep) }
-                            },
-                            onSelect: {
-                                currentItemID = ep.item.id
-                                if ep.item.id == item.id {
-                                    let startMS = (item.progress?.completed == true) ? 0 : item.progress?.positionMS
-                                    launchPlayback(item: item, startPositionMS: startMS)
-                                } else {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 36) {
+                        ForEach(seasonEpisodes) { ep in
+                            DetailEpisodeNavCard(
+                                episode: ep,
+                                fallbackBackdropPath: item.backdropURL ?? item.posterURL,
+                                isCurrentEpisode: ep.item.id == item.id,
+                                onPlay: {
                                     let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
                                     router.play(
                                         itemID: ep.item.id,
                                         title: ep.item.title,
                                         startPositionMs: startMS
                                     )
+                                },
+                                onStartOver: {
+                                    router.play(itemID: ep.item.id, title: ep.item.title, startPositionMs: 0)
+                                },
+                                onToggleWatched: {
+                                    Task { await toggleSeasonEpisodeWatched(ep) }
+                                },
+                                onSelect: {
+                                    currentItemID = ep.item.id
+                                    if ep.item.id == item.id {
+                                        let startMS = (item.progress?.completed == true) ? 0 : item.progress?.positionMS
+                                        launchPlayback(item: item, startPositionMS: startMS)
+                                    } else {
+                                        let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
+                                        router.play(
+                                            itemID: ep.item.id,
+                                            title: ep.item.title,
+                                            startPositionMs: startMS
+                                        )
+                                    }
+                                },
+                                onFocusChange: { focused in
+                                    if focused {
+                                        focusedSeasonEpisodeID = ep.item.id
+                                    } else if focusedSeasonEpisodeID == ep.item.id {
+                                        focusedSeasonEpisodeID = nil
+                                    }
                                 }
-                            },
-                            onFocusChange: { focused in
-                                if focused {
-                                    focusedSeasonEpisodeID = ep.item.id
-                                } else if focusedSeasonEpisodeID == ep.item.id {
-                                    focusedSeasonEpisodeID = nil
-                                }
-                            }
-                        )
+                            )
+                            .id(ep.item.id)
+                        }
                     }
+                    .padding(.vertical, 20)
                 }
-                .padding(.horizontal, 80)
-                .padding(.vertical, 20)
+                // Content margins (not padding) so scrolling an episode to the leading edge keeps the inset.
+                .contentMargins(.horizontal, 80, for: .scrollContent)
+                .scrollClipDisabled()
+                .task(id: loadedSeasonKey) {
+                    // Open the shelf on the episode being viewed (e.g. E10 picked from Recently Added),
+                    // once per season load; never while focus is moving through the shelf itself.
+                    guard focusedSeasonEpisodeID == nil else { return }
+                    await Task.yield()
+                    proxy.scrollTo(item.id, anchor: .leading)
+                }
             }
-            .scrollClipDisabled()
         }
         .focusSection()
     }

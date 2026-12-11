@@ -3,7 +3,7 @@ import LuneKit
 import LuneUI
 
 /// Film / episode page: cinema-dark hero band (title, metadata row, Play / Resume, Start Over,
-/// library toggles, audio & subtitle picker, versions), then More from Season, Chapters, Cast,
+/// library toggles, audio & subtitle picker, versions), then Chapters, More from Season, Cast,
 /// Genres & Studios, Collections and More Like This. Same data rules as the tvOS page.
 struct ItemDetailView: View {
     let itemID: String
@@ -88,10 +88,6 @@ struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: layout.sectionSpacing) {
                 hero(item)
 
-                if !seasonEpisodes.isEmpty {
-                    seasonShelf(item)
-                }
-
                 if !item.chapters.isEmpty {
                     DetailSection(title: "Chapters") {
                         DetailShelf {
@@ -109,6 +105,10 @@ struct ItemDetailView: View {
                             }
                         }
                     }
+                }
+
+                if !seasonEpisodes.isEmpty {
+                    seasonShelf(item)
                 }
 
                 if !item.cast.isEmpty {
@@ -398,7 +398,12 @@ struct ItemDetailView: View {
                         }
                     }
                 }
-                .onAppear { proxy.scrollTo(item.id, anchor: .leading) }
+                .task(id: loadedSeasonKey) {
+                    // Open on the episode being viewed (e.g. E10 from Recently Added), once per
+                    // season load, after the lazy shelf has laid out; in-shelf taps don't re-scroll.
+                    await Task.yield()
+                    proxy.scrollTo(item.id, anchor: .leading)
+                }
             }
         }
     }
