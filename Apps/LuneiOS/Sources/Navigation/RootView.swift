@@ -487,9 +487,10 @@ private struct SidebarFooterView: View {
                 .foregroundStyle(LuneColor.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
-                .contentShape(Rectangle())
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+            .hoverEffect(.highlight)
 
             HStack(spacing: 4) {
                 Button(action: onProfile) {
@@ -507,9 +508,10 @@ private struct SidebarFooterView: View {
                     .foregroundStyle(LuneColor.ink)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
-                    .contentShape(Rectangle())
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .hoverEffect(.highlight)
                 .accessibilityLabel("Switch Profile, \(user.displayName)")
 
                 if showNotifications {
@@ -530,10 +532,11 @@ private struct SidebarFooterView: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
+                            .frame(width: 40, height: 40)
+                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
                     .padding(.trailing, 8)
                     .accessibilityLabel(
                         unreadNotificationsCount > 0

@@ -1043,6 +1043,7 @@ private struct SidebarFooter: ViewModifier {
 
                         Button(action: onNotifications) {
                             Image(systemName: "bell")
+                                .font(.system(size: 26, weight: .medium))
                                 .overlay(alignment: .topTrailing) {
                                     if unreadNotificationsCount > 0 {
                                         Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
@@ -1052,11 +1053,11 @@ private struct SidebarFooter: ViewModifier {
                                             .padding(.horizontal, 5)
                                             .frame(minWidth: 20, minHeight: 20)
                                             .background(LuneColor.telemetry, in: Capsule())
-                                            .offset(x: 6, y: -6)
+                                            .offset(x: 8, y: -7)
                                             .allowsHitTesting(false)
                                     }
                                 }
-                                .frame(width: 28, height: 28)
+                                .frame(width: 48, height: ProfileTabAvatar.pointSize)
                         }
                         .fixedSize(horizontal: true, vertical: false)
                         .accessibilityLabel(
@@ -1065,7 +1066,7 @@ private struct SidebarFooter: ViewModifier {
                                 : "Notifications"
                         )
                     }
-                    .padding(.trailing, 18)
+                    .padding(.trailing, 14)
                 } else {
                     Button(action: onProfile) {
                         Label {
