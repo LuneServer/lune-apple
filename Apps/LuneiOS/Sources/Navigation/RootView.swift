@@ -453,7 +453,8 @@ struct LuneTabNavigationStack<Content: View>: View {
 // MARK: - Sidebar Footer (iPad)
 
 /// Pinned to the bottom of the iPad sidebar (ignored in the compact iPhone tab bar),
-/// matching the tvOS 27+ sidebar footer: Notifications, Settings, then the active profile.
+/// matching the tvOS 27+ sidebar footer: Settings above the active profile, with the
+/// Notifications bell button beside the profile when enabled.
 private struct SidebarFooterView: View {
     let user: UserDTO
     let showNotifications: Bool
@@ -473,39 +474,6 @@ private struct SidebarFooterView: View {
             Divider()
                 .padding(.bottom, 4)
 
-            if showNotifications {
-                Button(action: onNotifications) {
-                    HStack(spacing: 12) {
-                        Image(systemName: unreadNotificationsCount > 0 ? "bell.badge" : "bell")
-                            .font(.body)
-                            .frame(width: 24)
-                        Text("Notifications")
-                            .font(.body)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if unreadNotificationsCount > 0 {
-                            Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
-                                .font(.caption2.weight(.bold))
-                                .luneTabular()
-                                .foregroundStyle(badgeInk)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(LuneColor.telemetry, in: Capsule())
-                        }
-                    }
-                    .foregroundStyle(LuneColor.ink)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    unreadNotificationsCount > 0
-                        ? "Notifications, \(unreadNotificationsCount) unread"
-                        : "Notifications"
-                )
-            }
-
             Button(action: onSettings) {
                 HStack(spacing: 12) {
                     Image(systemName: "gearshape")
@@ -523,25 +491,56 @@ private struct SidebarFooterView: View {
             }
             .buttonStyle(.plain)
 
-            Button(action: onProfile) {
-                HStack(spacing: 12) {
-                    ProfileAvatarView(
-                        avatarURL: user.avatarURL,
-                        avatarIcon: user.avatarIcon,
-                        size: 24
-                    )
-                    Text(user.displayName)
-                        .font(.body)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Button(action: onProfile) {
+                    HStack(spacing: 12) {
+                        ProfileAvatarView(
+                            avatarURL: user.avatarURL,
+                            avatarIcon: user.avatarIcon,
+                            size: 24
+                        )
+                        Text(user.displayName)
+                            .font(.body)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(LuneColor.ink)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(LuneColor.ink)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Switch Profile, \(user.displayName)")
+
+                if showNotifications {
+                    Button(action: onNotifications) {
+                        Image(systemName: "bell")
+                            .font(.body)
+                            .foregroundStyle(LuneColor.ink)
+                            .overlay(alignment: .topTrailing) {
+                                if unreadNotificationsCount > 0 {
+                                    Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
+                                        .font(.system(size: 10, weight: .bold))
+                                        .luneTabular()
+                                        .foregroundStyle(badgeInk)
+                                        .padding(.horizontal, 4)
+                                        .frame(minWidth: 16, minHeight: 16)
+                                        .background(LuneColor.telemetry, in: Capsule())
+                                        .offset(x: 7, y: -6)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        unreadNotificationsCount > 0
+                            ? "Notifications, \(unreadNotificationsCount) unread"
+                            : "Notifications"
+                    )
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Switch Profile, \(user.displayName)")
         }
         .padding(.bottom, 4)
     }

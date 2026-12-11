@@ -1005,8 +1005,8 @@ enum ProfileTabAvatar {
     }
 }
 
-/// On tvOS 27+, the bottom of the sidebar (below the system separator): Notifications (when
-/// enabled), Settings, then the active profile (avatar and name).
+/// On tvOS 27+, the bottom of the sidebar (below the system separator): Settings, then the active
+/// profile (avatar and name) with the Notifications bell button beside it when enabled.
 private struct SidebarFooter: ViewModifier {
     let name: String
     let avatar: UIImage
@@ -1016,27 +1016,62 @@ private struct SidebarFooter: ViewModifier {
     let onSettings: () -> Void
     let onProfile: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var badgeInk: Color {
+        colorScheme == .dark ? LuneColor.onAccent : Color.white
+    }
+
     func body(content: Content) -> some View {
         if #available(tvOS 27.0, *) {
             content.tabViewSidebarFooter {
-                if showNotifications {
-                    Button(action: onNotifications) {
-                        Label(
-                            unreadNotificationsCount > 0
-                                ? "Notifications (\(NotificationsFormat.badgeLabel(for: unreadNotificationsCount)))"
-                                : "Notifications",
-                            systemImage: unreadNotificationsCount > 0 ? "bell.badge" : "bell"
-                        )
-                    }
-                }
                 Button(action: onSettings) {
                     Label("Settings", systemImage: "gearshape")
                 }
-                Button(action: onProfile) {
-                    Label {
-                        Text(name)
-                    } icon: {
-                        Image(uiImage: avatar)
+
+                if showNotifications {
+                    HStack(spacing: 12) {
+                        Button(action: onProfile) {
+                            Label {
+                                Text(name)
+                                    .lineLimit(1)
+                            } icon: {
+                                Image(uiImage: avatar)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        Button(action: onNotifications) {
+                            Image(systemName: "bell")
+                                .overlay(alignment: .topTrailing) {
+                                    if unreadNotificationsCount > 0 {
+                                        Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
+                                            .font(.system(size: 13, weight: .bold))
+                                            .luneTabular()
+                                            .foregroundStyle(badgeInk)
+                                            .padding(.horizontal, 5)
+                                            .frame(minWidth: 20, minHeight: 20)
+                                            .background(LuneColor.telemetry, in: Capsule())
+                                            .offset(x: 10, y: -8)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
+                                .frame(width: 28, height: 28)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(
+                            unreadNotificationsCount > 0
+                                ? "Notifications, \(unreadNotificationsCount) unread"
+                                : "Notifications"
+                        )
+                    }
+                } else {
+                    Button(action: onProfile) {
+                        Label {
+                            Text(name)
+                        } icon: {
+                            Image(uiImage: avatar)
+                        }
                     }
                 }
             }
