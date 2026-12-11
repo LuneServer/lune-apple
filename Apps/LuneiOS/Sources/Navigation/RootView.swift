@@ -470,7 +470,7 @@ private struct SidebarFooterView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Divider()
                 .padding(.bottom, 4)
 
@@ -486,7 +486,8 @@ private struct SidebarFooterView: View {
                 }
                 .foregroundStyle(LuneColor.ink)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -507,7 +508,8 @@ private struct SidebarFooterView: View {
                     }
                     .foregroundStyle(LuneColor.ink)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
                     .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -532,7 +534,7 @@ private struct SidebarFooterView: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .frame(width: 40, height: 40)
+                            .frame(width: 44, height: 44)
                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)

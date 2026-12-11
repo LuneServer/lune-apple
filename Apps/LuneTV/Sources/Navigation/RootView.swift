@@ -1025,54 +1025,56 @@ private struct SidebarFooter: ViewModifier {
     func body(content: Content) -> some View {
         if #available(tvOS 27.0, *) {
             content.tabViewSidebarFooter {
-                Button(action: onSettings) {
-                    Label("Settings", systemImage: "gearshape")
-                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Button(action: onSettings) {
+                        Label("Settings", systemImage: "gearshape")
+                    }
 
-                if showNotifications {
-                    HStack(spacing: 12) {
+                    if showNotifications {
+                        HStack(spacing: 12) {
+                            Button(action: onProfile) {
+                                Label {
+                                    Text(name)
+                                        .lineLimit(1)
+                                } icon: {
+                                    Image(uiImage: avatar)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+
+                            Button(action: onNotifications) {
+                                Image(systemName: "bell")
+                                    .font(.system(size: 26, weight: .medium))
+                                    .overlay(alignment: .topTrailing) {
+                                        if unreadNotificationsCount > 0 {
+                                            Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
+                                                .font(.system(size: 13, weight: .bold))
+                                                .luneTabular()
+                                                .foregroundStyle(badgeInk)
+                                                .padding(.horizontal, 5)
+                                                .frame(minWidth: 20, minHeight: 20)
+                                                .background(LuneColor.telemetry, in: Capsule())
+                                                .offset(x: 8, y: -7)
+                                                .allowsHitTesting(false)
+                                        }
+                                    }
+                                    .frame(width: 48, height: ProfileTabAvatar.pointSize)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .accessibilityLabel(
+                                unreadNotificationsCount > 0
+                                    ? "Notifications, \(unreadNotificationsCount) unread"
+                                    : "Notifications"
+                            )
+                        }
+                        .padding(.trailing, 14)
+                    } else {
                         Button(action: onProfile) {
                             Label {
                                 Text(name)
-                                    .lineLimit(1)
                             } icon: {
                                 Image(uiImage: avatar)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        Button(action: onNotifications) {
-                            Image(systemName: "bell")
-                                .font(.system(size: 26, weight: .medium))
-                                .overlay(alignment: .topTrailing) {
-                                    if unreadNotificationsCount > 0 {
-                                        Text(NotificationsFormat.badgeLabel(for: unreadNotificationsCount))
-                                            .font(.system(size: 13, weight: .bold))
-                                            .luneTabular()
-                                            .foregroundStyle(badgeInk)
-                                            .padding(.horizontal, 5)
-                                            .frame(minWidth: 20, minHeight: 20)
-                                            .background(LuneColor.telemetry, in: Capsule())
-                                            .offset(x: 8, y: -7)
-                                            .allowsHitTesting(false)
-                                    }
-                                }
-                                .frame(width: 48, height: ProfileTabAvatar.pointSize)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .accessibilityLabel(
-                            unreadNotificationsCount > 0
-                                ? "Notifications, \(unreadNotificationsCount) unread"
-                                : "Notifications"
-                        )
-                    }
-                    .padding(.trailing, 14)
-                } else {
-                    Button(action: onProfile) {
-                        Label {
-                            Text(name)
-                        } icon: {
-                            Image(uiImage: avatar)
                         }
                     }
                 }
