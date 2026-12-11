@@ -1052,7 +1052,7 @@ private struct SidebarFooter: ViewModifier {
                                             .padding(.horizontal, 5)
                                             .frame(minWidth: 20, minHeight: 20)
                                             .background(LuneColor.telemetry, in: Capsule())
-                                            .offset(x: 10, y: -8)
+                                            .offset(x: 6, y: -6)
                                             .allowsHitTesting(false)
                                     }
                                 }
@@ -1065,6 +1065,7 @@ private struct SidebarFooter: ViewModifier {
                                 : "Notifications"
                         )
                     }
+                    .padding(.trailing, 18)
                 } else {
                     Button(action: onProfile) {
                         Label {

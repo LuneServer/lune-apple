@@ -526,7 +526,7 @@ private struct SidebarFooterView: View {
                                         .padding(.horizontal, 4)
                                         .frame(minWidth: 16, minHeight: 16)
                                         .background(LuneColor.telemetry, in: Capsule())
-                                        .offset(x: 7, y: -6)
+                                        .offset(x: 5, y: -5)
                                         .allowsHitTesting(false)
                                 }
                             }
@@ -534,6 +534,7 @@ private struct SidebarFooterView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.trailing, 8)
                     .accessibilityLabel(
                         unreadNotificationsCount > 0
                             ? "Notifications, \(unreadNotificationsCount) unread"
