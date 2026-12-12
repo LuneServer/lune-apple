@@ -600,13 +600,13 @@ private struct SignedInShellView: View {
             if libraries.contains(where: { $0.id == id }) {
                 selectedTab = .library(id)
             }
-        case let .item(id):
+        case .item, .series:
             selectedTab = .home
-            homeDeepLinkDestination = .item(id: id)
-        case let .collection(id):
+            homeDeepLinkDestination = route.homeDestination
+        case .collection:
             if session.collectionsEnabled {
                 selectedTab = .home
-                homeDeepLinkDestination = .collection(id: id)
+                homeDeepLinkDestination = route.homeDestination
             }
         }
     }

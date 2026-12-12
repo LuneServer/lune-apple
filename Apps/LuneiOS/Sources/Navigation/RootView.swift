@@ -334,13 +334,13 @@ struct SignedInShellView: View {
                 selectedTab = .libraries
                 librariesDeepLinkDestination = .library(library)
             }
-        case let .item(id):
+        case .item, .series:
             selectedTab = .home
-            homeDeepLinkDestination = .item(id: id)
-        case let .collection(id):
+            homeDeepLinkDestination = route.homeDestination
+        case .collection:
             guard session.collectionsEnabled else { return }
             selectedTab = .home
-            homeDeepLinkDestination = .collection(id: id)
+            homeDeepLinkDestination = route.homeDestination
         }
     }
 
