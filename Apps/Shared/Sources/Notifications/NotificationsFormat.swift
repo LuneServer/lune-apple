@@ -10,11 +10,24 @@ enum NotificationRoute: Hashable, Sendable {
     case collections
     case library(id: String)
     case item(id: String)
+    case series(libraryID: String, title: String)
     case collection(id: String)
 
-    /// Maps a same-origin web `action_path` to a native client destination when one exists.
-    /// Admin-only console routes without a native screen (e.g. `/console/libraries`, `/console/network`)
-    /// return `nil` so tapping them simply marks the notification read.
+    /// The pushed page this route opens on Home, or `nil` for a route that selects a tab.
+    var homeDestination: AppDestination? {
+        switch self {
+        case let .item(id): return .item(id: id)
+        case let .series(libraryID, title): return .series(libraryID: libraryID, title: title)
+        case let .collection(id): return .collection(id: id)
+        case .requests, .myList, .collections, .library: return nil
+        }
+    }
+
+    /// Maps a same-origin web `action_path` (a lune-web SPA route) to a native client destination
+    /// when one exists: `/items/{id}` and `/series/{library}/{title}` (a request that became
+    /// available), `/requests` and `/console/requests` (request updates), My List, collections and
+    /// libraries. Admin-only console routes without a native screen (e.g. `/console/libraries`,
+    /// `/console/network`) return `nil` so tapping them simply marks the notification read.
     static func resolve(
         actionPath: String?,
         canAccessRequests: Bool,
@@ -33,9 +46,10 @@ enum NotificationRoute: Hashable, Sendable {
             .flatMap { $0.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first }
             .map(String.init) ?? raw
 
+        // Split before decoding so an escaped `/` (`%2F`) inside a title stays in its segment.
         let segments = pathOnly
             .split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
+            .map { String($0).removingPercentEncoding ?? String($0) }
 
         guard let first = segments.first?.lowercased() else { return nil }
 
@@ -64,6 +78,11 @@ enum NotificationRoute: Hashable, Sendable {
                 return .library(id: segments[1])
             }
             return nil
+
+        case "series":
+            guard segments.count >= 3, libraryIDs.contains(segments[1]) else { return nil }
+            let title = segments.dropFirst(2).joined(separator: "/")
+            return title.isEmpty ? nil : .series(libraryID: segments[1], title: title)
 
         case "item", "items":
             if segments.count >= 2, !segments[1].isEmpty {
