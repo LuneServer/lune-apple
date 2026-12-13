@@ -222,7 +222,7 @@ public struct ItemDetailView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
+            .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
         }
         .clipped()
         // Artwork stays dark in Light mode too (lune-web's dark header band).

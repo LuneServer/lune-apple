@@ -155,7 +155,7 @@ struct HomeHeroView: View {
                 }
                 .clipped()
 
-            LuneHeroScrim(includeLeftScrim: isRegular, includeTopVignette: false)
+            LuneHeroScrim(leftScrim: isRegular ? .standard : .none, includeTopVignette: false)
 
             VStack(alignment: .leading, spacing: 12) {
                 EyebrowText(text: content.eyebrow)

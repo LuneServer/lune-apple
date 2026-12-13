@@ -40,7 +40,7 @@ struct HeroBannerView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 680)
             .clipped()
-            .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
+            .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true))
 
             lockup
                 .padding(.horizontal, 80)

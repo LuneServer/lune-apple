@@ -6,14 +6,26 @@ import SwiftUI
 /// Guarantees AAA legibility for Lunar Silver and Pure White typography without
 /// muddy gray boxes.
 public struct LuneHeroScrim: View {
-    public let includeLeftScrim: Bool
+    /// The left-to-right fade behind the title lockup.
+    public enum LeftScrim: Sendable {
+        /// No left fade (e.g. compact iPhone, where the text sits below the artwork).
+        case none
+        /// Heavy fade for the Home hero, whose title, overview and buttons sit over the artwork.
+        case standard
+        /// Lighter fade for item, series and collection pages, matching lune-web's
+        /// `.lune-scrim-left-soft`: no solid band at the edge and clear by 60%, since their text
+        /// overlaps only the lower part of the backdrop, which the bottom scrim already covers.
+        case soft
+    }
+
+    public let leftScrim: LeftScrim
     public let includeTopVignette: Bool
 
     public init(
-        includeLeftScrim: Bool = true,
+        leftScrim: LeftScrim = .standard,
         includeTopVignette: Bool = true
     ) {
-        self.includeLeftScrim = includeLeftScrim
+        self.leftScrim = leftScrim
         self.includeTopVignette = includeTopVignette
     }
 
@@ -38,7 +50,10 @@ public struct LuneHeroScrim: View {
             )
 
             // Left-to-right editorial lockup scrim for AAA title & metadata legibility
-            if includeLeftScrim {
+            switch leftScrim {
+            case .none:
+                EmptyView()
+            case .standard:
                 LinearGradient(
                     stops: [
                         .init(color: LuneColor.canvas.opacity(0.92), location: 0.0),
@@ -47,6 +62,15 @@ public struct LuneHeroScrim: View {
                         .init(color: LuneColor.canvas.opacity(0.14), location: 0.62),
                         .init(color: .clear, location: 0.82),
                     ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            case .soft:
+                // Same eased stops as lune-web's `.lune-scrim-left-soft`.
+                LinearGradient(
+                    stops: Self.softLeftStops.map { opacity, location in
+                        .init(color: LuneColor.canvas.opacity(opacity), location: location)
+                    },
                     startPoint: .leading,
                     endPoint: .trailing
                 )
@@ -67,6 +91,14 @@ public struct LuneHeroScrim: View {
         }
         .allowsHitTesting(false)
     }
+
+    /// (opacity, location) pairs for the soft left fade.
+    private static let softLeftStops: [(Double, CGFloat)] = [
+        (0.850, 0.000), (0.839, 0.048), (0.808, 0.093), (0.762, 0.135),
+        (0.701, 0.174), (0.630, 0.212), (0.551, 0.247), (0.468, 0.283),
+        (0.382, 0.317), (0.299, 0.353), (0.220, 0.388), (0.149, 0.426),
+        (0.088, 0.465), (0.042, 0.507), (0.011, 0.552), (0.000, 0.600),
+    ]
 }
 
 public extension View {
