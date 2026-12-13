@@ -19,13 +19,23 @@ struct HeroBannerContent: Sendable, Hashable {
     let detailDestination: AppDestination
 }
 
-/// Full-bleed `~680pt` atmospheric Home Hero with `LuneHeroScrim`, telemetry eyebrow,
-/// tabular metadata strip, and Liquid Glass CTAs.
+/// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, telemetry eyebrow,
+/// tabular metadata strip, and Liquid Glass CTAs — sized so the first Continue Watching
+/// shelf sits cleanly below it at scroll offset 0.
 struct HeroBannerView: View {
+    static let height: CGFloat = 552
+
     let content: HeroBannerContent
     var primaryFocus: FocusState<Bool>.Binding
+    var onFocusChange: ((Bool) -> Void)? = nil
     let onPrimaryAction: () -> Void
     let onDetailsAction: () -> Void
+
+    @FocusState private var isDetailsFocused: Bool
+
+    private var hasFocus: Bool {
+        primaryFocus.wrappedValue || isDetailsFocused
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -38,24 +48,27 @@ struct HeroBannerView: View {
                 fallbackMarkSize: 96
             )
             .frame(maxWidth: .infinity)
-            .frame(height: 680)
+            .frame(height: Self.height)
             .clipped()
             .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true))
 
             lockup
                 .padding(.horizontal, 80)
-                .padding(.top, 140)
-                .padding(.bottom, 52)
+                .padding(.top, 88)
+                .padding(.bottom, 32)
         }
-        .frame(height: 680)
+        .frame(height: Self.height)
         // Artwork stays dark in Light mode too (lune-web's dark hero band).
         .luneCinemaBand()
         .focusSection()
+        .onChange(of: hasFocus, initial: true) { _, focused in
+            onFocusChange?(focused)
+        }
     }
 
     // Left-aligned editorial lockup
     private var lockup: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(content.eyebrow.uppercased())
                 .font(.system(size: 18, weight: .semibold))
                 .tracking(1.6)
@@ -93,7 +106,7 @@ struct HeroBannerView: View {
                 Text(overview)
                     .font(LuneFont.body)
                     .foregroundStyle(LuneColor.inkSecondary)
-                    .lineSpacing(5)
+                    .lineSpacing(4)
                     .lineLimit(2)
                     .frame(maxWidth: 860, alignment: .leading)
             }
@@ -108,9 +121,10 @@ struct HeroBannerView: View {
                     LuneSecondaryGlassButton("Details", systemImage: "info.circle", minHeight: 60) {
                         onDetailsAction()
                     }
+                    .focused($isDetailsFocused)
                 }
             }
-            .padding(.top, 10)
+            .padding(.top, 6)
         }
     }
 }
