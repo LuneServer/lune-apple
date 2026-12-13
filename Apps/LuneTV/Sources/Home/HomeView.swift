@@ -41,6 +41,26 @@ struct HomeView: View {
     /// Up-next card the hero is featuring. Follows `focusedUpNextKey` after a short
     /// debounce and stays put when focus leaves the row, so Resume plays what was last hovered.
     @State private var featuredUpNextKey: String?
+    /// Whether any button in the hero banner currently holds focus.
+    @State private var isHeroFocused = false
+    /// Key of the currently focused card in the pinned first Up Next shelf, if any.
+    @State private var focusedPinnedUpNextKey: String?
+    /// Whether the vertical scroll view is currently scrolled past offset 0.
+    @State private var isScrolledPastTop = false
+
+    private static let topAnchorID = "home-top-anchor"
+    /// Pinned Hero + first Up Next shelf height (`1040pt` + `44pt` stack spacing = `1084pt`)
+    /// so the next shelf starts cleanly below the `1080pt` tvOS viewport at scroll offset 0.
+    private static let pinnedTopSectionMinHeight: CGFloat = 1040
+    private static let shelfStackSpacing: CGFloat = 44
+    private static let heroToUpNextSpacing: CGFloat = 24
+    private static let upNextCardWidth: CGFloat = 420
+    private static let upNextCardHeight: CGFloat = 236
+
+    private struct TopScrollPinKey: Equatable {
+        let isTopSectionFocused: Bool
+        let isScrolledPastTop: Bool
+    }
 
     private struct UpNextRow: Identifiable {
         let title: String
@@ -115,6 +135,27 @@ struct HomeView: View {
         "\(entry.isNextUp ? "next" : "resume"):\(entry.item.id)"
     }
 
+    private var showWatchTogetherInvites: Bool {
+        session.systemInfo?.watchTogetherEnabled == true && !together.invites.isEmpty
+    }
+
+    /// Whether the first Up Next shelf sits directly below the hero (no Watch Together invites
+    /// pushing it down) and should keep the hero pinned at scroll offset 0 while focused.
+    private var canPinFirstUpNextShelf: Bool {
+        heroContent != nil && !showWatchTogetherInvites && !upNextRows.isEmpty
+    }
+
+    /// Up-next shelves below the pinned top section (empty when only one shelf exists and it's
+    /// pinned, or all rows when Watch Together invites push Continue Watching down).
+    private var remainingUpNextRows: [UpNextRow] {
+        canPinFirstUpNextShelf ? Array(upNextRows.dropFirst()) : upNextRows
+    }
+
+    /// True while focus sits in either the hero banner or the pinned first Up Next shelf.
+    private var isTopSectionFocused: Bool {
+        isHeroFocused || (canPinFirstUpNextShelf && focusedPinnedUpNextKey != nil)
+    }
+
     private var heroContent: HeroBannerContent? {
         let candidates = heroUpNextCandidates
         if let featuredUpNextKey,
@@ -157,94 +198,130 @@ struct HomeView: View {
                     showRetry: true
                 )
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 54) {
-                        if let hero = heroContent {
-                            heroBanner(hero)
-                        }
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: Self.shelfStackSpacing) {
+                            if let hero = heroContent {
+                                if canPinFirstUpNextShelf, let firstRow = upNextRows.first {
+                                    VStack(alignment: .leading, spacing: Self.heroToUpNextSpacing) {
+                                        heroBanner(hero)
+                                        upNextShelf(firstRow, isPinnedToHero: true)
+                                    }
+                                    .frame(minHeight: Self.pinnedTopSectionMinHeight, alignment: .top)
+                                    .id(Self.topAnchorID)
+                                } else {
+                                    heroBanner(hero)
+                                        .id(Self.topAnchorID)
+                                }
+                            }
 
-                        if session.systemInfo?.watchTogetherEnabled == true && !together.invites.isEmpty {
-                            watchTogetherInvitesShelf
-                        }
+                            if showWatchTogetherInvites {
+                                watchTogetherInvitesShelf
+                            }
 
-                        ForEach(upNextRows) { row in
-                            upNextShelf(row)
-                        }
+                            ForEach(remainingUpNextRows) { row in
+                                upNextShelf(row, isPinnedToHero: false)
+                            }
 
-                        if !watchlistItems.isEmpty {
-                            MediaShelfView(title: "My Watchlist", itemSpacing: 36) {
-                                ForEach(watchlistItems) { item in
-                                    LunePosterCard(
-                                        title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
-                                        subtitle: LuneShellFormat.cardSubtitle(for: item),
-                                        artworkPath: item.posterURL,
-                                        badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
+                            if !watchlistItems.isEmpty {
+                                MediaShelfView(title: "My Watchlist", itemSpacing: 36) {
+                                    ForEach(watchlistItems) { item in
+                                        LunePosterCard(
+                                            title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
+                                            subtitle: LuneShellFormat.cardSubtitle(for: item),
+                                            artworkPath: item.posterURL,
+                                            badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources)
+                                        ) {
+                                            navigate(.item(id: item.id))
+                                        }
+                                        .contextMenu {
+                                            Button(role: .destructive) {
+                                                Task { await removeFromWatchlist(itemID: item.id) }
+                                            } label: {
+                                                Label("Remove from Watchlist", systemImage: "bookmark.slash")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ForEach(libraryShelves) { shelf in
+                                if !shelf.entries.isEmpty {
+                                    MediaShelfView(
+                                        title: "Recently Added in \(shelf.library.name)",
+                                        itemSpacing: 36,
+                                        seeAllAction: {
+                                            navigate(.recent(libraryID: shelf.library.id, name: shelf.library.name))
+                                        }
                                     ) {
-                                        navigate(.item(id: item.id))
-                                    }
-                                    .contextMenu {
-                                        Button(role: .destructive) {
-                                            Task { await removeFromWatchlist(itemID: item.id) }
-                                        } label: {
-                                            Label("Remove from Watchlist", systemImage: "bookmark.slash")
+                                        ForEach(shelf.entries) { entry in
+                                            switch entry {
+                                            case let .series(series, newEpisodeCount, _, _, watched):
+                                                LunePosterCard(
+                                                    title: series.title,
+                                                    subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
+                                                    artworkPath: series.posterURL,
+                                                    badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources),
+                                                    isWatched: watched
+                                                ) {
+                                                    navigate(.series(libraryID: series.libraryID, title: series.title))
+                                                }
+                                            case let .item(item, _, watched):
+                                                LunePosterCard(
+                                                    title: LuneShellFormat.cardTitle(for: item),
+                                                    subtitle: LuneShellFormat.recentCardSubtitle(for: item),
+                                                    artworkPath: item.posterURL,
+                                                    badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources),
+                                                    isWatched: watched
+                                                ) {
+                                                    navigate(.item(id: item.id))
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-
-                        ForEach(libraryShelves) { shelf in
-                            if !shelf.entries.isEmpty {
-                                MediaShelfView(
-                                    title: "Recently Added in \(shelf.library.name)",
-                                    itemSpacing: 36,
-                                    seeAllAction: {
-                                        navigate(.recent(libraryID: shelf.library.id, name: shelf.library.name))
-                                    }
-                                ) {
-                                    ForEach(shelf.entries) { entry in
-                                        switch entry {
-                                        case let .series(series, newEpisodeCount, _, _, watched):
-                                            LunePosterCard(
-                                                title: series.title,
-                                                subtitle: LuneShellFormat.newEpisodesSubtitle(count: newEpisodeCount),
-                                                artworkPath: series.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: series, enabled: enabledBadges, sources: session.activeRatingSources),
-                                                isWatched: watched
-                                            ) {
-                                                navigate(.series(libraryID: series.libraryID, title: series.title))
-                                            }
-                                        case let .item(item, _, watched):
-                                            LunePosterCard(
-                                                title: LuneShellFormat.cardTitle(for: item),
-                                                subtitle: LuneShellFormat.recentCardSubtitle(for: item),
-                                                artworkPath: item.posterURL,
-                                                badges: LuneShellFormat.posterBadges(for: item, enabled: enabledBadges, sources: session.activeRatingSources),
-                                                isWatched: watched
-                                            ) {
-                                                navigate(.item(id: item.id))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        .padding(.bottom, 80)
+                    }
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .contentMargins(.all, 0, for: .scrollContent)
+                    .ignoresSafeArea(edges: [.top, .horizontal])
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.contentInsets.top > 1
+                    } action: { _, scrolled in
+                        isScrolledPastTop = scrolled
+                    }
+                    .onChange(of: canPinFirstUpNextShelf) { _, canPin in
+                        if !canPin {
+                            focusedPinnedUpNextKey = nil
                         }
                     }
-                    .padding(.bottom, 80)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                .contentMargins(.all, 0, for: .scrollContent)
-                .ignoresSafeArea(edges: [.top, .horizontal])
-                .task(id: focusedUpNextKey) {
-                    // Debounce so sweeping across the row doesn't thrash the hero backdrop.
-                    guard let key = focusedUpNextKey, key != featuredUpNextKey else { return }
-                    try? await Task.sleep(for: .milliseconds(220))
-                    guard !Task.isCancelled else { return }
-                    // No withAnimation: the hero text switches instantly, and only the
-                    // backdrop cross-fades (LuneArtworkImage animates its own swap). Animating
-                    // the whole hero double-exposed both titles, and if focus moved up mid-fade
-                    // the user landed on a ghosted, still-changing hero.
-                    featuredUpNextKey = key
+                    .task(id: TopScrollPinKey(
+                        isTopSectionFocused: isTopSectionFocused,
+                        isScrolledPastTop: isScrolledPastTop
+                    )) {
+                        guard isTopSectionFocused, isScrolledPastTop else { return }
+                        // Brief settle window so focus moving downward off Continue Watching
+                        // cancels this task before firing, while returning upward from lower
+                        // shelves (or any focus-engine nudge) glides cleanly back to offset 0.
+                        try? await Task.sleep(for: .milliseconds(50))
+                        guard !Task.isCancelled, isTopSectionFocused, isScrolledPastTop else { return }
+                        withAnimation(.easeOut(duration: 0.32)) {
+                            scrollProxy.scrollTo(Self.topAnchorID, anchor: .top)
+                        }
+                    }
+                    .task(id: focusedUpNextKey) {
+                        // Debounce so sweeping across the row doesn't thrash the hero backdrop.
+                        guard let key = focusedUpNextKey, key != featuredUpNextKey else { return }
+                        try? await Task.sleep(for: .milliseconds(220))
+                        guard !Task.isCancelled else { return }
+                        // No withAnimation: the hero text switches instantly, and only the
+                        // backdrop cross-fades (LuneArtworkImage animates its own swap). Animating
+                        // the whole hero double-exposed both titles, and if focus moved up mid-fade
+                        // the user landed on a ghosted, still-changing hero.
+                        featuredUpNextKey = key
+                    }
                 }
             }
         }
@@ -256,6 +333,7 @@ struct HomeView: View {
             await loadHome()
         }
         .onChange(of: combineNextUp) { _, _ in
+            prunePinnedFocusIfNeeded()
             syncTopShelf()
         }
     }
@@ -266,6 +344,7 @@ struct HomeView: View {
         HeroBannerView(
             content: hero,
             primaryFocus: heroFocus,
+            onFocusChange: { isHeroFocused = $0 },
             onPrimaryAction: { playOrOpen(hero) },
             onDetailsAction: { navigate(hero.detailDestination) }
         )
@@ -279,16 +358,21 @@ struct HomeView: View {
         }
     }
 
-    private func upNextShelf(_ row: UpNextRow) -> some View {
-        MediaShelfView(title: row.title, itemSpacing: 36) {
+    private func upNextShelf(_ row: UpNextRow, isPinnedToHero: Bool) -> some View {
+        MediaShelfView(
+            title: row.title,
+            itemSpacing: 34,
+            headerSpacing: 12,
+            rowVerticalPadding: 16
+        ) {
             ForEach(row.entries) { entry in
-                upNextCard(entry)
+                upNextCard(entry, isPinnedToHero: isPinnedToHero)
             }
         }
     }
 
     @ViewBuilder
-    private func upNextCard(_ entry: HomeUpNextItem) -> some View {
+    private func upNextCard(_ entry: HomeUpNextItem, isPinnedToHero: Bool) -> some View {
         let item = entry.item
         let key = Self.upNextKey(entry)
         let cardTitle = item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title
@@ -309,6 +393,8 @@ struct HomeView: View {
             artworkPath: item.backdropURL ?? item.posterURL,
             progress: entry.progress?.fractionCompleted,
             trailingBadge: entry.isNextUp ? "NEXT UP" : timeLabel,
+            width: Self.upNextCardWidth,
+            height: Self.upNextCardHeight,
             onFocusChange: { focused in
                 if focused {
                     focusedUpNextKey = key
@@ -317,6 +403,13 @@ struct HomeView: View {
                     // clearing the key cancels the pending swap, so the hero never
                     // cross-fades under the user as focus lands on its buttons.
                     focusedUpNextKey = nil
+                }
+                if isPinnedToHero {
+                    if focused {
+                        focusedPinnedUpNextKey = key
+                    } else if focusedPinnedUpNextKey == key {
+                        focusedPinnedUpNextKey = nil
+                    }
                 }
             }
         ) {
@@ -591,8 +684,18 @@ struct HomeView: View {
         nextUpItems = await fetchedNextUp
         watchlistItems = await fetchedWatchlist
         libraryShelves = shelves
+        prunePinnedFocusIfNeeded()
         isLoading = false
         syncTopShelf()
+    }
+
+    private func prunePinnedFocusIfNeeded() {
+        guard let focusedKey = focusedPinnedUpNextKey else { return }
+        let stillInFirstRow = canPinFirstUpNextShelf
+            && (upNextRows.first?.entries.contains { Self.upNextKey($0) == focusedKey } ?? false)
+        if !stillInFirstRow {
+            focusedPinnedUpNextKey = nil
+        }
     }
 
     private func syncTopShelf() {
@@ -643,6 +746,7 @@ struct HomeView: View {
                         && other.item.libraryID == item.libraryID
                         && other.item.seriesTitle?.lowercased() == seriesKey)
             }
+            prunePinnedFocusIfNeeded()
             syncTopShelf()
             router.notifyLibraryMutation()
         } catch {

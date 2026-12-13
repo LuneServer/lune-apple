@@ -8,24 +8,30 @@ struct MediaShelfView<Content: View>: View {
     let subtitle: String?
     let seeAllAction: (() -> Void)?
     let itemSpacing: CGFloat
+    let headerSpacing: CGFloat
+    let rowVerticalPadding: CGFloat
     @ViewBuilder let content: () -> Content
 
     init(
         title: String,
         subtitle: String? = nil,
         itemSpacing: CGFloat = 38,
+        headerSpacing: CGFloat = 24,
+        rowVerticalPadding: CGFloat = 18,
         seeAllAction: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
         self.itemSpacing = itemSpacing
+        self.headerSpacing = headerSpacing
+        self.rowVerticalPadding = rowVerticalPadding
         self.seeAllAction = seeAllAction
         self.content = content
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: headerSpacing) {
             HStack(alignment: .firstTextBaseline, spacing: 18) {
                 Text(title)
                     .font(LuneFont.sectionTitle)
@@ -54,7 +60,7 @@ struct MediaShelfView<Content: View>: View {
                     content()
                 }
                 .padding(.horizontal, 80)
-                .padding(.vertical, 18)
+                .padding(.vertical, rowVerticalPadding)
             }
             .scrollClipDisabled()
         }
