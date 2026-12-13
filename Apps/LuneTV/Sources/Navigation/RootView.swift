@@ -634,7 +634,7 @@ private struct SignedInShellView: View {
             let preloaded = await HomeView.preload(client: session.client)
             libraries = preloaded.libraries
             initialHomeData = preloaded
-            let combine = (session.currentUser ?? user).preferences.combineNextUp ?? true
+            let combine = (session.currentUser ?? user).preferences.combineNextUp
             await TopShelfSync.shared.sync(
                 continueItems: preloaded.continueItems,
                 nextUpItems: preloaded.nextUpItems,
@@ -669,7 +669,7 @@ private struct SignedInShellView: View {
         if selectedTab != .home {
             async let fetchedContinue = (try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)) ?? []
             async let fetchedNextUp = (try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)) ?? []
-            let combine = (session.currentUser ?? user).preferences.combineNextUp ?? true
+            let combine = (session.currentUser ?? user).preferences.combineNextUp
             await TopShelfSync.shared.sync(
                 continueItems: await fetchedContinue,
                 nextUpItems: await fetchedNextUp,
