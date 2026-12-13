@@ -467,7 +467,7 @@ private struct RequestDiscoverSheet: View {
                 LuneArtworkImage(path: backdrop, contentMode: .fill, fallbackMarkSize: 72)
                     .ignoresSafeArea()
                     .opacity(0.35)
-                    .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true).ignoresSafeArea())
+                    .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true).ignoresSafeArea())
             }
 
             // Layout: the poster and the header (type, title, original title, meta row) size to

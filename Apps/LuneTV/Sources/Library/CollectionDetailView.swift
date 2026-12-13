@@ -106,7 +106,7 @@ struct CollectionDetailView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: max(headerHeight + safeAreaTop + 16, 1))
                 .clipped()
-                .overlay(LuneHeroScrim(includeLeftScrim: true, includeTopVignette: true))
+                .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
                 .luneCinemaBand()
                 .offset(y: -scrollOffset)
                 .ignoresSafeArea()
