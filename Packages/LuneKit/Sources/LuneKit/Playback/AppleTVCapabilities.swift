@@ -127,7 +127,12 @@ public enum AppleTVCapabilities {
         let maxWidth: Int
         let maxHeight: Int
         #if os(tvOS)
-        let bounds = UIScreen.main.nativeBounds
+        // `UIScreen.main` is deprecated in tvOS 26; Apple TV has one screen, reached through the
+        // app's window scene. The native bounds follow the current output mode (1080p on a 1080p TV).
+        let screen = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.screen
+        let bounds = screen?.nativeBounds ?? .zero
         if max(bounds.width, bounds.height) >= 3840 {
             maxWidth = 3840
             maxHeight = 2160
