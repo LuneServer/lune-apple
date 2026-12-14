@@ -111,7 +111,7 @@ struct AirlockPairingView: View {
                                 }
                             }
 
-                        Text("Letters and numbers only — case, spaces and dashes don't matter. Each code works once and expires after a few minutes.")
+                        Text("Letters and numbers only — case, spaces and dashes don't matter. Each code works once and lasts 10 minutes.")
                             .font(.system(size: 18, weight: .regular))
                             .foregroundStyle(LuneColor.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -182,7 +182,11 @@ struct AirlockPairingView: View {
                 try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
             } catch {
                 errorMessage = error.localizedDescription
-                code = ""
+                // A device-limit refusal leaves the code unused: keep it so it can be retried
+                // after a slot is freed. Any other failure means the code is spent or wrong.
+                if error as? AirlockPairError != .deviceLimitReached {
+                    code = ""
+                }
                 focusedField = .code
             }
             isPairing = false
