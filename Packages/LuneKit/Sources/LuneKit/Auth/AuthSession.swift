@@ -472,7 +472,9 @@ public final class AuthSession {
                 applyAuthenticatedUser(token.user)
                 return
             } catch {
-                lastError = "This device is paired with the server. Sign in once more to finish."
+                // Paired but not signed in: the normal sign-in screen takes over. No error text,
+                // so the tvOS screen starts its own sign-in code straight away.
+                lastError = nil
             }
         }
         if await client.currentCredentials() != nil, (try? await hydrateCurrentUser()) != nil {

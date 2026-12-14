@@ -607,7 +607,6 @@ extension AirlockNetworkingTests {
                 Issue.record("expected signedOut, got \(session.state)")
                 return
             }
-            #expect(session.lastError != nil)
             #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == gateToken)
         }
 

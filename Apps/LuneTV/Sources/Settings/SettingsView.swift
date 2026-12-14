@@ -86,7 +86,9 @@ struct SettingsView: View {
     @State private var showWatchTogetherPolicyDialog = false
     @State private var watchTogetherPolicy: TogetherInvitePolicy?
     @State private var showAbout = false
+    @State private var showForgetServerDialog = false
     @FocusState private var isSignOutFocused: Bool
+    @FocusState private var isForgetServerFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     init(user: UserDTO) {
@@ -713,10 +715,45 @@ struct SettingsView: View {
                     }
                 }
 
+                if let device = session.airlockDevice, let host = session.serverURL?.host() {
+                    HStack {
+                        Text("Airlock")
+                        Spacer()
+                        Label("This Apple TV is paired with \(host)", systemImage: "lock.shield")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Paired as \(device.label)")
+                }
+
                 Button("Switch Server") {
                     Task {
                         await session.signOut(disconnectServer: true)
                     }
+                }
+
+                Button {
+                    showForgetServerDialog = true
+                } label: {
+                    Text("Forget This Server")
+                        .fontWeight(isForgetServerFocused ? .semibold : .regular)
+                        .foregroundStyle(isForgetServerFocused ? LuneColor.dangerOnLight : LuneColor.danger)
+                }
+                .focused($isForgetServerFocused)
+                .confirmationDialog(
+                    "Forget \(session.serverURL?.host() ?? "this server")?",
+                    isPresented: $showForgetServerDialog,
+                    titleVisibility: .visible
+                ) {
+                    Button("Forget Server", role: .destructive) {
+                        Task { await session.forgetServer() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(session.airlockDevice != nil
+                        ? "Signs out and removes this Apple TV from the server. To connect again you'll need a new pairing code from your phone."
+                        : "Signs out and removes the server's address from this Apple TV.")
                 }
 
                 Button {
