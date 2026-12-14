@@ -10,6 +10,8 @@ public struct ProblemDetailsEnvelope: Codable, Sendable, Hashable {
     public let title: String?
     public let detail: String?
     public let errors: [ProblemDetailError]?
+    /// Airlock gate replies use `{"error": "...", "detail": "..."}` instead of Problem Details.
+    public let error: String?
 }
 
 /// `X-Lune-Profile-Auth-Error` values: why a profile switch or PIN change was refused. These
@@ -51,6 +53,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     case devicePending
     case deviceExpired
     case deviceDenied
+    /// Airlock: this device is paired but the server admin has not approved it yet
+    /// (`403 {"error":"pending_approval"}`).
+    case airlockPendingApproval
     case httpError(status: Int, title: String?, detail: String, retryAfter: TimeInterval?, totpRequired: Bool)
     case invalidResponse
     case decodingError(String)
@@ -60,7 +65,7 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         switch self {
         case .unauthorized, .totpRequired, .pinRequired, .profileAuth:
             return 401
-        case .totpEnrollmentRequired, .forbidden, .deviceDenied:
+        case .totpEnrollmentRequired, .forbidden, .deviceDenied, .airlockPendingApproval:
             return 403
         case .notFound:
             return 404
@@ -155,6 +160,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return "Pairing code expired. Generate a new code to try again."
         case .deviceDenied:
             return "Pairing request was denied."
+        case .airlockPendingApproval:
+            return "Waiting for the server owner to approve this device."
         case let .httpError(status, title, detail, _, _):
             if !detail.isEmpty { return detail }
             if let title, !title.isEmpty { return title }
@@ -238,6 +245,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             }
             return .unauthorized(detail: rawDetail)
         case 403:
+            if envelope?.error == "pending_approval" {
+                return .airlockPendingApproval
+            }
             if rawDetail.localizedCaseInsensitiveContains("two-factor authentication setup is required") {
                 return .totpEnrollmentRequired(detail: rawDetail)
             }
@@ -261,6 +271,16 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
                 totpRequired: totpHeader
             )
         }
+    }
+
+    /// The body Go's `http.Error` writes for a bare 404, which is all Airlock ever says to a device
+    /// it doesn't admit. Lune's own API 404s are JSON Problem Details, so this text on an API path
+    /// means the gate (or a non-Lune server) answered.
+    public static func isPlainNotFound(status: Int, data: Data) -> Bool {
+        guard status == 404 else { return false }
+        let text = String(data: data.prefix(64), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text == "404 page not found"
     }
 
     private static func parseRetryAfter(_ header: String?) -> TimeInterval? {
