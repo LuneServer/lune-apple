@@ -87,13 +87,13 @@ public extension LuneClient {
                         }
 
                         if await Self.isAirlockDeviceRevoked(http, bytes: bytes) {
-                            await self.noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.gateToken))
+                            await self.noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.token))
                             break
                         }
                         if http.statusCode == 404 {
                             // Older server without /api/v1/events — stop cleanly. The same plain
                             // 404 is what Airlock answers once this device is revoked, so let the
-                            // client confirm admission (a no-op on servers without a gate).
+                            // client confirm admission (a no-op on servers without Airlock).
                             await self.noteSuspectedAirlockRejection()
                             break
                         }
@@ -135,11 +135,11 @@ public extension LuneClient {
         }
     }
 
-    /// Streamed-response twin of `LuneAPIError.isAirlockDeviceRevoked`: a `410` with the gate's
-    /// `X-Lune-Gate-Error: device_revoked`, falling back to at most 1 KB of the body's `error`.
+    /// Streamed-response twin of `LuneAPIError.isAirlockDeviceRevoked`: a `410` with Airlock's
+    /// `X-Lune-Airlock-Error: device_revoked`, falling back to at most 1 KB of the body's `error`.
     nonisolated static func isAirlockDeviceRevoked(_ response: HTTPURLResponse, bytes: URLSession.AsyncBytes) async -> Bool {
         guard response.statusCode == 410 else { return false }
-        if response.value(forHTTPHeaderField: AirlockHeader.gateError) != nil {
+        if response.value(forHTTPHeaderField: AirlockHeader.error) != nil {
             return LuneAPIError.isAirlockDeviceRevoked(response, data: nil)
         }
         var body = Data()

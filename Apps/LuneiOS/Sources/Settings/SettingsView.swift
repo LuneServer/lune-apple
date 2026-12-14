@@ -512,7 +512,7 @@ private struct SubtitleStylePreview: View {
 
 // MARK: - Pair a Device (Airlock)
 
-/// Opens a short-lived Airlock pairing code (`POST /api/v1/gate/pair`) for a TV or phone that
+/// Opens a short-lived Airlock pairing code (`POST /api/v1/airlock/pair`) for a TV or phone that
 /// can't reach the server yet. The same code also signs that device in to this account, so the
 /// family types one code on the TV and nothing else.
 struct AirlockPairDeviceView: View {

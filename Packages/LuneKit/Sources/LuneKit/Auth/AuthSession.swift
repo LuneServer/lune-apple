@@ -45,7 +45,7 @@ public final class AuthSession {
     public private(set) var currentUser: UserDTO?
     public private(set) var currentSession: SessionDTO?
     public private(set) var lastError: String?
-    /// This device's Airlock admission to the current server (nil on LAN / ungated servers).
+    /// This device's Airlock admission to the current server (nil on LAN / servers without Airlock).
     public private(set) var airlockDevice: AirlockCredential?
 
     public let client: LuneClient
@@ -192,7 +192,7 @@ public final class AuthSession {
     }
 
     /// Validates a user-entered server URL (`/healthz` + `/api/v1/system/info`) and transitions state.
-    /// The gate's plain-text 404 from `system/info` means the address is behind Airlock and this
+    /// Airlock's plain-text 404 from `system/info` means the address is behind Airlock and this
     /// device isn't admitted: the state moves to `.airlockPairing` and `nil` is returned.
     @discardableResult
     public func connect(to rawURL: String) async throws -> SystemInfo? {
@@ -213,7 +213,7 @@ public final class AuthSession {
             }
             return info
         } catch let error as LuneAPIError where error.isPlainNotFound || error == .airlockDeviceRevoked {
-            // The gate's stealth 404 (another site's HTML 404 stays an ordinary error below), or
+            // Airlock's stealth 404 (another site's HTML 404 stays an ordinary error below), or
             // this device's token was removed.
             try? await tokenStore.saveServerURL(parsed)
             serverURL = parsed
@@ -291,9 +291,9 @@ public final class AuthSession {
     }
 
     /// "Forget this server": signs out of Lune while the device is still admitted, removes the
-    /// device itself from the server's Airlock (`DELETE /_gate/device`, so it stops counting
+    /// device itself from the server's Airlock (`DELETE /_airlock/device`, so it stops counting
     /// toward the account's device limit; `503` and network failures are retried twice), then
-    /// deletes the gate token and saved address. The local tokens go either way; if the server
+    /// deletes the Airlock token and saved address. The local tokens go either way; if the server
     /// couldn't be told, `lastError` says so on the server-address screen.
     public func forgetServer(retryDelay: Double = 1) async {
         cancelDevicePolling()
@@ -460,7 +460,7 @@ public final class AuthSession {
         airlockDevice = await client.airlockCredential()
     }
 
-    /// The gate turned this device away. `removed`: it said `410 device_revoked` (the client has
+    /// Airlock turned this device away. `removed`: it said `410 device_revoked` (the client has
     /// already deleted the token). Otherwise it was the stealth 404: a stored token the server
     /// doesn't know (e.g. its data was reset — delete it, say so), or never paired here.
     private func requireAirlockPairing(at url: URL, removed: Bool = false) async {
@@ -473,9 +473,9 @@ public final class AuthSession {
         state = .airlockPairing(AirlockPairingPrompt(serverURL: url, reason: removed || hadCredential ? .deviceRemoved : .required))
     }
 
-    /// After the gate admits this device: load server info, then sign in with the pairing code.
+    /// After Airlock admits this device: load server info, then sign in with the pairing code.
     /// If the code can't sign in (e.g. an admin code meant only for admission), fall back to
-    /// existing session tokens, then to the normal sign-in screen. The gate token is kept.
+    /// existing session tokens, then to the normal sign-in screen. The Airlock token is kept.
     private func completeAirlockSignIn(code: String?, clientName: String?) async {
         if let info = try? await client.systemInfo() {
             systemInfo = info

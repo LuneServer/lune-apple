@@ -1,15 +1,16 @@
 import Foundation
 
-// Lune Airlock ("lune-gate"): the admission gate in front of a Lune server's public address.
-// A device without a gate token sees a plain `404 page not found` on every path, so a 404 from a
-// remote address this app holds no token for means "needs pairing", not "server down".
+// Lune Airlock ("lune-airlock"): the admission layer in front of a Lune server's public address.
+// A device without an Airlock token sees a plain `404 page not found` on every path, so a 404 from
+// a remote address this app holds no token for means "needs pairing", not "server down".
 
 public enum AirlockHeader {
-    /// Sent on every request to an Airlock origin (API, SSE, artwork, subtitles, refresh).
-    /// Never sent cross-origin; signed `/_gate/s/...` stream URLs need no header at all.
-    public static let gateToken = "X-Lune-Gate-Token"
-    /// Stable code on the gate's own replies: `pending_approval` (403), `device_revoked` (410).
-    public static let gateError = "X-Lune-Gate-Error"
+    /// Sent on every request to an Airlock origin (API, SSE, artwork, subtitles, refresh,
+    /// `/_airlock/device`), never on `/_airlock/pair` or `/_airlock/s/...` stream passes, and
+    /// never cross-origin.
+    public static let token = "X-Lune-Airlock-Token"
+    /// Stable code on Airlock's own replies: `pending_approval` (403), `device_revoked` (410).
+    public static let error = "X-Lune-Airlock-Error"
     /// Stable code on refused one-code sign-ins (`/api/v1/auth/pair/redeem`).
     public static let pairError = "X-Lune-Pair-Error"
 }
@@ -54,7 +55,7 @@ public enum AirlockSignInRefusal: Sendable, Hashable {
     }
 }
 
-/// Pairing-code rules shared with the server (`internal/gate/crypto.go`).
+/// Pairing-code rules shared with the server (`internal/airlock/crypto.go`).
 public enum AirlockPairingCode {
     /// Characters the server generates codes from (no `I`, `L`, `O`, `0`, `1`).
     public static let alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -90,7 +91,7 @@ public enum AirlockPairingCode {
     }
 }
 
-/// `POST {base}/_gate/pair` body (JSON, so the gate admits the device as an app, not a browser).
+/// `POST {base}/_airlock/pair` body (JSON, so Airlock admits the device as an app, not a browser).
 public struct AirlockPairRequest: Codable, Sendable, Hashable {
     public let code: String
     public let deviceName: String
@@ -106,7 +107,7 @@ public struct AirlockPairRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// `201` reply from `POST /_gate/pair`.
+/// `201` reply from `POST /_airlock/pair`.
 public struct AirlockPairResponse: Codable, Sendable, Hashable {
     public let deviceID: String
     public let deviceToken: String
@@ -159,7 +160,7 @@ public struct AirlockRedeemRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// `POST /api/v1/gate/pair` reply: a short-lived code a signed-in user hands to a new device.
+/// `POST /api/v1/airlock/pair` reply: a short-lived code a signed-in user hands to a new device.
 public struct AirlockPairWindow: Codable, Sendable, Hashable {
     public let code: String
     public let pairPath: String
@@ -178,7 +179,7 @@ public struct AirlockPairWindow: Codable, Sendable, Hashable {
     }
 }
 
-/// `POST /api/v1/gate/pair` body.
+/// `POST /api/v1/airlock/pair` body.
 public struct AirlockOpenPairRequest: Codable, Sendable, Hashable {
     public let label: String?
 
@@ -187,7 +188,7 @@ public struct AirlockOpenPairRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// `GET /api/v1/gate/status`.
+/// `GET /api/v1/airlock/status`.
 public struct AirlockStatus: Codable, Sendable, Hashable {
     public let enabled: Bool
     public let active: Bool
@@ -264,25 +265,25 @@ public struct AirlockCredential: Codable, Sendable, Hashable {
 
 /// Where this device stands with a server's Airlock, as seen from a probe of `/api/v1/system/info`.
 public enum AirlockAdmission: Sendable, Equatable {
-    /// Requests reach Lune (no gate, LAN, or an admitted token).
+    /// Requests reach Lune (no Airlock, LAN, or an admitted token).
     case admitted
     /// Paired but waiting for the server admin.
     case pendingApproval
     /// `410 device_revoked`: this device was removed (or, while pending, turned down). The
     /// credential has already been deleted.
     case deviceRevoked
-    /// A plain 404: no gate token, or one the server doesn't know (e.g. its data was reset).
+    /// A plain 404: no Airlock token, or one the server doesn't know (e.g. its data was reset).
     case notAdmitted
 }
 
-/// Failures of `POST /_gate/pair`, worded for a TV screen.
+/// Failures of `POST /_airlock/pair`, worded for a TV screen.
 public enum AirlockPairError: Error, LocalizedError, Sendable, Equatable {
     /// 404: wrong, expired or already-used code, or this network is locked out for a while after
-    /// 10 wrong codes (the gate deliberately never says which).
+    /// 10 wrong codes (Airlock deliberately never says which).
     case codeRejected
     /// 403 `maximum admitted devices reached`.
     case deviceLimitReached
-    /// 503: the gate could not save the new device.
+    /// 503: Airlock could not save the new device.
     case serverUnavailable
 
     public var errorDescription: String? {

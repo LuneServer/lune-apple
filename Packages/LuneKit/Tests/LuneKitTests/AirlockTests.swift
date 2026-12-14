@@ -59,14 +59,14 @@ private func reply(_ request: URLRequest, _ status: Int, _ body: String, content
     return (response, Data(body.utf8))
 }
 
-/// The gate's answer to an app token whose device was removed.
+/// Airlock's answer to an app token whose device was removed.
 private func revoked410(_ request: URLRequest) -> (HTTPURLResponse, Data) {
-    reply(request, 410, revokedBody, headers: [AirlockHeader.gateError: "device_revoked"])
+    reply(request, 410, revokedBody, headers: [AirlockHeader.error: "device_revoked"])
 }
 
-/// The gate's answer to a paired device still waiting for approval.
+/// Airlock's answer to a paired device still waiting for approval.
 private func pending403(_ request: URLRequest) -> (HTTPURLResponse, Data) {
-    reply(request, 403, #"{"error":"pending_approval","detail":"waiting for server admin approval"}"#, headers: [AirlockHeader.gateError: "pending_approval"])
+    reply(request, 403, #"{"error":"pending_approval","detail":"waiting for server admin approval"}"#, headers: [AirlockHeader.error: "pending_approval"])
 }
 
 /// A refused one-code sign-in: the stable code is in `X-Lune-Pair-Error`, `detail` is prose.
@@ -74,7 +74,7 @@ private func redeemRefusal(_ request: URLRequest, _ status: Int, _ code: String,
     reply(request, status, #"{"status":\#(status),"title":"Refused","detail":"\#(detail)"}"#, headers: [AirlockHeader.pairError: code])
 }
 
-/// What the gate sends every device it doesn't admit.
+/// What Airlock sends every device it doesn't admit.
 private func stealth404(_ request: URLRequest) -> (HTTPURLResponse, Data) {
     reply(request, 404, "404 page not found\n", contentType: "text/plain; charset=utf-8")
 }
@@ -107,7 +107,7 @@ private final class Recorder: @unchecked Sendable {
 }
 
 private let remote = URL(string: "https://lune.example.com")!
-private let gateToken = "gate-token-abc123"
+private let airlockToken = "airlock-token-abc123"
 
 private let systemInfoJSON = """
 {"brand":"Lune","tagline":"","version":"1.2.0","edge_mode":"acme","public_url":"https://lune.example.com","setup_required":false,"requests_enabled":false,"auth_methods":["password","device_code"]}
@@ -126,7 +126,7 @@ private let meJSON = """
 """
 
 private func pairedCredential(pending: Bool = false, code: String? = nil) -> AirlockCredential {
-    AirlockCredential(serverURL: remote, deviceID: "dev-1", deviceToken: gateToken, label: "Living Room Apple TV", pending: pending, pendingSignInCode: code)
+    AirlockCredential(serverURL: remote, deviceID: "dev-1", deviceToken: airlockToken, label: "Living Room Apple TV", pending: pending, pendingSignInCode: code)
 }
 
 private func signedInCredentials() -> StoredCredentials {
@@ -167,7 +167,7 @@ struct AirlockModelTests {
         #expect(KeychainTokenStore.airlockAccount(for: URL(string: "https://lune.example.com/")!) == "airlock_device:https://lune.example.com")
     }
 
-    @Test("Decodes the gate's pair reply, pending and admitted")
+    @Test("Decodes Airlock's pair reply, pending and admitted")
     func decodePairResponse() throws {
         let decoder = LuneDateCoding.makeDecoder()
         let pending = try decoder.decode(AirlockPairResponse.self, from: Data("""
@@ -195,14 +195,14 @@ struct AirlockModelTests {
         #expect(redeem == ["code": "ABCDEFGH", "client_kind": "app", "client_name": "Apple TV"])
     }
 
-    @Test("Decodes the pair window and gate status")
+    @Test("Decodes the pair window and Airlock status")
     func decodeWindowAndStatus() throws {
         let decoder = LuneDateCoding.makeDecoder()
         let window = try decoder.decode(AirlockPairWindow.self, from: Data("""
-        {"code":"K7M2-P9Q3","pair_path":"/_gate/pair/K7M2-P9Q3","expires_at":"2026-12-14T10:02:00Z"}
+        {"code":"K7M2-P9Q3","pair_path":"/_airlock/pair/K7M2-P9Q3","expires_at":"2026-12-14T10:02:00Z"}
         """.utf8))
         #expect(window.code == "K7M2-P9Q3")
-        #expect(window.pairPath == "/_gate/pair/K7M2-P9Q3")
+        #expect(window.pairPath == "/_airlock/pair/K7M2-P9Q3")
 
         let status = try decoder.decode(AirlockStatus.self, from: Data("""
         {"enabled":true,"active":true,"block_admin_routes":true,"require_admin_approval":true,"max_devices_per_user":8,"active_device_count":2,"pending_device_count":0,"active_pairing_windows":0}
@@ -210,18 +210,18 @@ struct AirlockModelTests {
         #expect(status.enabled && status.requireAdminApproval && status.maxDevicesPerUser == 8)
     }
 
-    @Test("Maps the gate's pending 403 and recognises its plain 404")
+    @Test("Maps Airlock's pending 403 and recognises its plain 404")
     func errorMapping() {
         let url = remote.appendingPathComponent("api/v1/libraries")
         let forbidden = HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!
-        let pendingHeader = HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: [AirlockHeader.gateError: "pending_approval"])!
+        let pendingHeader = HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: [AirlockHeader.error: "pending_approval"])!
         #expect(LuneAPIError.from(response: pendingHeader, data: Data()) == .airlockPendingApproval, "the header alone is enough")
         let pending = LuneAPIError.from(response: forbidden, data: Data(#"{"error":"pending_approval","detail":"waiting for server admin approval"}"#.utf8))
         #expect(pending == .airlockPendingApproval, "falls back to the body's error field")
         #expect(pending.httpStatus == 403)
 
-        let adminBlocked = LuneAPIError.from(response: forbidden, data: Data(#"{"status":403,"detail":"admin routes are disabled on the public gate"}"#.utf8))
-        #expect(adminBlocked == .forbidden(detail: "admin routes are disabled on the public gate"))
+        let adminBlocked = LuneAPIError.from(response: forbidden, data: Data(#"{"status":403,"detail":"admin routes are disabled over Airlock"}"#.utf8))
+        #expect(adminBlocked == .forbidden(detail: "admin routes are disabled over Airlock"))
 
         #expect(LuneAPIError.isPlainNotFound(status: 404, data: Data("404 page not found\n".utf8)))
         #expect(!LuneAPIError.isPlainNotFound(status: 404, data: Data(#"{"status":404,"title":"Not Found","detail":"item not found"}"#.utf8)))
@@ -237,9 +237,9 @@ struct AirlockRevokedMappingTests {
         HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
     }
 
-    @Test("410 + X-Lune-Gate-Error: device_revoked is removal; a bare 410 and any 401 are not")
+    @Test("410 + X-Lune-Airlock-Error: device_revoked is removal; a bare 410 and any 401 are not")
     func mapping() {
-        let revoked = response(410, [AirlockHeader.gateError: "device_revoked"])
+        let revoked = response(410, [AirlockHeader.error: "device_revoked"])
         #expect(LuneAPIError.isAirlockDeviceRevoked(revoked, data: nil))
         #expect(LuneAPIError.from(response: revoked, data: Data(revokedBody.utf8)) == .airlockDeviceRevoked)
         #expect(LuneAPIError.airlockDeviceRevoked.httpStatus == 410)
@@ -251,12 +251,12 @@ struct AirlockRevokedMappingTests {
         #expect(!LuneAPIError.isAirlockDeviceRevoked(response(410), data: streamGone))
         #expect(LuneAPIError.from(response: response(410), data: streamGone) != .airlockDeviceRevoked)
 
-        // The gate never answers a token holder with 401: a 401 is always Lune's session.
+        // Airlock never answers a token holder with 401: a 401 is always Lune's session.
         let unauthorized = LuneAPIError.from(response: response(401), data: Data(revokedBody.utf8))
         #expect(unauthorized == .unauthorized(detail: "this device was removed from the server; pair it again"))
         #expect(unauthorized.httpStatus == 401)
 
-        // The RFC 8628 poll maps a bare 410 to an expired code, but never the gate's 410.
+        // The RFC 8628 poll maps a bare 410 to an expired code, but never Airlock's 410.
         #expect(LuneAPIError.from(response: revoked, data: Data(), isDeviceTokenPoll: true) == .airlockDeviceRevoked)
         #expect(LuneAPIError.from(response: response(410), data: Data(), isDeviceTokenPoll: true) == .deviceExpired)
     }
@@ -301,7 +301,7 @@ enum AirlockNetworkingTests {}
 extension AirlockNetworkingTests {
     @Suite("Airlock client networking")
     struct ClientTests {
-        @Test("Sends X-Lune-Gate-Token on API calls, refresh, subtitles, SSE and artwork — never cross-origin")
+        @Test("Sends X-Lune-Airlock-Token on API calls, refresh, subtitles, SSE, artwork & /_airlock/device — never on /_airlock/pair, stream passes, or cross-origin")
         func headerInjection() async throws {
             let store = InMemoryTokenStore(credentials: signedInCredentials())
             await store.saveAirlockCredential(pairedCredential())
@@ -313,15 +313,19 @@ extension AirlockNetworkingTests {
                 recorder.record(request)
                 switch request.url!.path {
                 case "/api/v1/libraries":
-                    // First call: expired session, so the refresh must also pass the gate.
+                    // First call: expired session, so the refresh must also pass Airlock.
                     if recorder.bump("libraries") == 1 {
                         return reply(request, 401, #"{"status":401,"detail":"token expired"}"#)
                     }
                     return reply(request, 200, #"{"libraries":[]}"#)
                 case "/api/v1/auth/refresh":
                     return reply(request, 200, tokenJSON)
-                case "/_gate/s/dev-1.9999999999.mac/stream/sub/tok/1.vtt":
+                case "/api/v1/subtitles/1.vtt", "/_airlock/s/dev-1.9999999999.mac/stream/sub/tok/1.vtt":
                     return reply(request, 200, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n", contentType: "text/vtt")
+                case "/api/v1/airlock/status":
+                    return reply(request, 200, #"{"enabled":true,"active":true,"require_admin_approval":false,"max_devices_per_user":8}"#)
+                case "/api/v1/airlock/pair":
+                    return reply(request, 201, #"{"code":"K7M2-P9Q3","pair_path":"/_airlock/pair/K7M2-P9Q3","expires_at":"2099-01-01T00:00:00Z"}"#)
                 default:
                     return reply(request, 200, Data([0x89, 0x50]).base64EncodedString(), contentType: "image/png")
                 }
@@ -329,17 +333,26 @@ extension AirlockNetworkingTests {
             defer { AirlockMockURLProtocol.handler = nil }
 
             _ = try await client.libraries()
-            _ = try await client.fetchSubtitleVTT(path: "/_gate/s/dev-1.9999999999.mac/stream/sub/tok/1.vtt")
+            _ = try await client.fetchSubtitleVTT(path: "/api/v1/subtitles/1.vtt")
+            _ = try await client.fetchSubtitleVTT(path: "/_airlock/s/dev-1.9999999999.mac/stream/sub/tok/1.vtt")
+            _ = try await client.airlockStatus()
+            _ = try await client.openAirlockPairingWindow(label: "TV")
 
             for request in recorder.requests {
-                #expect(request.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken, "missing on \(request.url!.path)")
+                if request.url!.path.hasPrefix("/_airlock/s/") {
+                    #expect(request.value(forHTTPHeaderField: AirlockHeader.token) == nil, "stream pass must not carry token")
+                } else {
+                    #expect(request.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken, "missing on \(request.url!.path)")
+                }
             }
             #expect(recorder.requests(path: "/api/v1/auth/refresh").count == 1)
+            #expect(recorder.requests(path: "/api/v1/airlock/status").count == 1)
+            #expect(recorder.requests(path: "/api/v1/airlock/pair").count == 1)
 
             let events = try await client.makeEventsRequest(forceRefresh: false)
-            #expect(events.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(events.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
             let together = try await client.makeTogetherEventsRequest(roomID: "room-1", forceRefresh: false)
-            #expect(together.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(together.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
 
             // Artwork: the image pipeline has its own URLSession.
             let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("airlock-art-\(UUID().uuidString)")
@@ -349,16 +362,21 @@ extension AirlockNetworkingTests {
             _ = try await artwork.loadData(for: "https://image.tmdb.org/t/p/w500/poster.jpg")
 
             let poster = try #require(recorder.requests(path: "/api/v1/items/1/artwork/poster").first)
-            #expect(poster.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(poster.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
             let tmdb = try #require(recorder.requests.first { $0.url?.host == "image.tmdb.org" })
-            #expect(tmdb.value(forHTTPHeaderField: AirlockHeader.gateToken) == nil)
+            #expect(tmdb.value(forHTTPHeaderField: AirlockHeader.token) == nil)
             #expect(tmdb.value(forHTTPHeaderField: "Authorization") == nil)
 
+            // Path & origin scoping: send on /_airlock/device, never on /_airlock/pair or stream passes.
+            #expect(await client.airlockToken(for: remote.appendingPathComponent("_airlock/device")) == airlockToken)
+            #expect(await client.airlockToken(for: remote.appendingPathComponent("_airlock/pair")) == nil)
+            #expect(await client.airlockToken(for: remote.appendingPathComponent("_airlock/pair/K7M2-P9Q3")) == nil)
+            #expect(await client.airlockToken(for: remote.appendingPathComponent("_airlock/s/dev.123.mac/stream/direct/1")) == nil)
             #expect(await client.airlockToken(for: URL(string: "https://image.tmdb.org/x")!) == nil)
             #expect(await client.airlockToken(for: URL(string: "http://lune.example.com/api")!) == nil, "scheme is part of the origin")
         }
 
-        @Test("A LAN address with no credential sends no gate header")
+        @Test("A LAN address with no credential sends no Airlock header")
         func lanSendsNoHeader() async throws {
             let lan = URL(string: "http://192.168.1.50:5863")!
             let store = InMemoryTokenStore()
@@ -374,39 +392,40 @@ extension AirlockNetworkingTests {
             defer { AirlockMockURLProtocol.handler = nil }
 
             _ = try await client.systemInfo()
-            #expect(recorder.requests.first?.value(forHTTPHeaderField: AirlockHeader.gateToken) == nil)
+            #expect(recorder.requests.first?.value(forHTTPHeaderField: AirlockHeader.token) == nil)
             #expect(await client.airlockCredential() == nil)
 
             // Switching back to the remote address picks its credential up again.
             await client.setBaseURL(remote)
-            #expect(await client.airlockCredential()?.deviceToken == gateToken)
+            #expect(await client.airlockCredential()?.deviceToken == airlockToken)
         }
 
-        @Test("Pairs with POST /_gate/pair (JSON) and stores the token per server, with the code for sign-in")
+        @Test("Pairs with POST /_airlock/pair (JSON) and stores the token per server, with the code for sign-in")
         func pairSuccess() async throws {
             let store = InMemoryTokenStore()
             let client = LuneClient(baseURL: remote, tokenStore: store, sessionConfiguration: mockConfiguration())
             let recorder = Recorder()
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
-                return reply(request, 201, #"{"device_id":"dev-1","device_token":"gate-token-abc123","label":"Living Room Apple TV","pending":false}"#)
+                return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"Living Room Apple TV","pending":false}"#)
             }
             defer { AirlockMockURLProtocol.handler = nil }
 
             let response = try await client.pairAirlockDevice(code: "k7m2-p9q3", deviceName: "Living Room Apple TV")
-            #expect(response.deviceToken == gateToken)
+            #expect(response.deviceToken == airlockToken)
 
             let request = try #require(recorder.requests.first)
             #expect(request.httpMethod == "POST")
-            #expect(request.url?.absoluteString == "https://lune.example.com/_gate/pair")
+            #expect(request.url?.absoluteString == "https://lune.example.com/_airlock/pair")
             #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(request.value(forHTTPHeaderField: AirlockHeader.token) == nil)
             let body = bodyJSON(request)
             #expect(body["code"] as? String == "K7M2P9Q3")
             #expect(body["device_name"] as? String == "Living Room Apple TV")
 
             let saved = try #require(await store.loadAirlockCredential(for: remote))
-            #expect(saved.deviceToken == gateToken)
+            #expect(saved.deviceToken == airlockToken)
             #expect(saved.deviceID == "dev-1")
             #expect(saved.pendingSignInCode == "K7M2P9Q3")
             #expect(!saved.pending)
@@ -434,7 +453,7 @@ extension AirlockNetworkingTests {
             #expect(await client.airlockCredential() == nil)
         }
 
-        @Test("Redeems the pairing code for a session through the gate, then forgets the code")
+        @Test("Redeems the pairing code for a session through Airlock, then forgets the code")
         func redeem() async throws {
             let store = InMemoryTokenStore()
             await store.saveAirlockCredential(pairedCredential(code: "K7M2P9Q3"))
@@ -452,7 +471,7 @@ extension AirlockNetworkingTests {
 
             let request = try #require(recorder.requests.first)
             #expect(request.url?.path == "/api/v1/auth/pair/redeem")
-            #expect(request.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(request.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
             let body = bodyJSON(request)
             #expect(body["code"] as? String == "K7M2P9Q3")
@@ -461,7 +480,7 @@ extension AirlockNetworkingTests {
 
             #expect(await store.load()?.accessToken == "access-1")
             #expect(await store.loadAirlockCredential(for: remote)?.pendingSignInCode == nil)
-            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == gateToken)
+            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == airlockToken)
         }
 
         @Test("Admission probe: 200 admitted, pending 403, plain 404 not admitted, offline throws")
@@ -601,7 +620,7 @@ extension AirlockNetworkingTests {
             #expect(await client.airlockCredential() != nil)
             #expect(recorder.get("lost-with-credential") == 0)
 
-            // Revoked: everything is the gate's plain 404.
+            // Revoked: everything is Airlock's plain 404.
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
                 return stealth404(request)
@@ -660,10 +679,10 @@ extension AirlockNetworkingTests {
             let recorder = Recorder()
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
-                let admitted = request.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken
+                let admitted = request.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken
                 switch request.url!.path {
-                case "/_gate/pair":
-                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"gate-token-abc123","label":"Living Room Apple TV","pending":false}"#)
+                case "/_airlock/pair":
+                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"Living Room Apple TV","pending":false}"#)
                 case "/api/v1/system/info" where admitted:
                     return reply(request, 200, systemInfoJSON)
                 case "/api/v1/auth/pair/redeem" where admitted:
@@ -688,7 +707,7 @@ extension AirlockNetworkingTests {
             // Signing out keeps the device credential; only "Forget this server" removes it.
             AirlockMockURLProtocol.handler = { reply($0, 200, #"{"ok":true}"#) }
             await session.signOut()
-            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == gateToken)
+            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == airlockToken)
             #expect(await store.load() == nil)
         }
 
@@ -700,10 +719,10 @@ extension AirlockNetworkingTests {
             recorder.set("approved", 0)
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
-                let hasToken = request.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken
+                let hasToken = request.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken
                 switch request.url!.path {
-                case "/_gate/pair":
-                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"gate-token-abc123","label":"TV","pending":true,"message":"Device paired — waiting for server admin approval."}"#)
+                case "/_airlock/pair":
+                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"TV","pending":true,"message":"Device paired — waiting for server admin approval."}"#)
                 case _ where !hasToken:
                     return stealth404(request)
                 case "/api/v1/system/info":
@@ -757,7 +776,7 @@ extension AirlockNetworkingTests {
         }
 
         @Test(
-            "Redeem refused (400 pair_ticket_invalid, 403 pair_ticket_wrong_device, 403 account_disabled): gate token kept, no refresh",
+            "Redeem refused (400 pair_ticket_invalid, 403 pair_ticket_wrong_device, 403 account_disabled): Airlock token kept, no refresh",
             arguments: [
                 (400, "pair_ticket_invalid"),
                 (403, "pair_ticket_wrong_device"),
@@ -773,8 +792,8 @@ extension AirlockNetworkingTests {
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
                 switch request.url!.path {
-                case "/_gate/pair":
-                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"gate-token-abc123","label":"TV","pending":false}"#)
+                case "/_airlock/pair":
+                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"TV","pending":false}"#)
                 case "/api/v1/system/info":
                     return reply(request, 200, systemInfoJSON)
                 case "/api/v1/auth/pair/redeem":
@@ -795,7 +814,7 @@ extension AirlockNetworkingTests {
                 Issue.record("expected signedOut, got \(session.state)")
                 return
             }
-            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == gateToken)
+            #expect(await store.loadAirlockCredential(for: remote)?.deviceToken == airlockToken)
             #expect(await store.loadAirlockCredential(for: remote)?.pendingSignInCode == nil)
             #expect(recorder.requests(path: "/api/v1/auth/refresh").isEmpty)
             if code == "account_disabled" {
@@ -814,8 +833,8 @@ extension AirlockNetworkingTests {
             AirlockMockURLProtocol.handler = { request in
                 recorder.record(request)
                 switch request.url!.path {
-                case "/_gate/pair":
-                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"gate-token-abc123","label":"Living Room","pending":false}"#)
+                case "/_airlock/pair":
+                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"Living Room","pending":false}"#)
                 case "/api/v1/system/info":
                     return reply(request, 200, systemInfoJSON)
                 case "/api/v1/auth/pair/redeem":
@@ -894,7 +913,7 @@ extension AirlockNetworkingTests {
         }
 
         @Test(
-            "Forget this server: sign out while admitted, then DELETE /_gate/device (503 retried), then delete the token",
+            "Forget this server: sign out while admitted, then DELETE /_airlock/device (503 retried), then delete the token",
             arguments: [[204], [404], [503, 204], [503, 503, 503]]
         )
         func forgetServer(deleteStatuses: [Int]) async throws {
@@ -908,7 +927,7 @@ extension AirlockNetworkingTests {
                 case (_, "/api/v1/system/info"): return reply(request, 200, systemInfoJSON)
                 case (_, "/api/v1/auth/me"): return reply(request, 200, meJSON)
                 case ("POST", "/api/v1/auth/logout"): return reply(request, 200, #"{"ok":true}"#)
-                case ("DELETE", "/_gate/device"):
+                case ("DELETE", "/_airlock/device"):
                     let attempt = min(recorder.bump("delete"), deleteStatuses.count) - 1
                     switch deleteStatuses[attempt] {
                     case 204: return reply(request, 204, "")
@@ -925,16 +944,16 @@ extension AirlockNetworkingTests {
 
             let paths = recorder.requests.map { "\($0.httpMethod ?? "") \($0.url!.path)" }
             let logoutIndex = try #require(paths.firstIndex(of: "POST /api/v1/auth/logout"))
-            let forgetIndex = try #require(paths.firstIndex(of: "DELETE /_gate/device"))
+            let forgetIndex = try #require(paths.firstIndex(of: "DELETE /_airlock/device"))
             #expect(logoutIndex < forgetIndex, "sign out first, while the device is still admitted")
 
             let logout = recorder.requests[logoutIndex]
-            #expect(logout.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(logout.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
             #expect(logout.value(forHTTPHeaderField: "Authorization") == "Bearer access-1")
             let forget = recorder.requests[forgetIndex]
-            #expect(forget.value(forHTTPHeaderField: AirlockHeader.gateToken) == gateToken)
+            #expect(forget.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken)
             #expect(forget.value(forHTTPHeaderField: "Authorization") == nil, "no Lune session needed")
-            #expect(recorder.requests(path: "/api/v1/gate/devices/dev-1").isEmpty)
+            #expect(recorder.requests(path: "/api/v1/airlock/devices/dev-1").isEmpty)
 
             #expect(recorder.get("delete") == deleteStatuses.count, "503 is retried, up to three tries")
             #expect(session.state == .disconnected)
