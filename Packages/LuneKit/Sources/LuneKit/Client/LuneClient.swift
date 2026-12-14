@@ -313,9 +313,10 @@ public actor LuneClient {
 
     /// One-code sign-in: exchanges the pairing code this device just paired with for a Lune
     /// session (`POST /api/v1/auth/pair/redeem`), stored exactly like a password login. Refusals
-    /// (`400 pair_ticket_invalid`, `403 pair_ticket_wrong_device`, `403 account is disabled`) are
-    /// never 401s and the call is unauthenticated, so they can't trigger a token refresh. The code
-    /// is forgotten after a refusal; after a network failure or `429` it is kept for a retry.
+    /// throw `.airlockSignInRefused`, keyed on `X-Lune-Pair-Error` (`pair_ticket_invalid`,
+    /// `pair_ticket_wrong_device`, `account_disabled`); they are never 401s and the call is
+    /// unauthenticated, so they can't trigger a token refresh. The code is forgotten after a
+    /// refusal; after a network failure or `429` it is kept for a retry.
     @discardableResult
     public func redeemAirlockSignIn(code rawCode: String, clientName: String?) async throws -> TokenResponse {
         let token: TokenResponse
@@ -421,7 +422,7 @@ public actor LuneClient {
         }
     }
 
-    /// The gate said `401 device_revoked` for a request sent with `token`. Deletes the credential
+    /// The gate said `410 device_revoked` for a request sent with `token`. Deletes the credential
     /// (unless it has since been replaced by a new pairing) and reports the device as removed.
     /// Safe to call from several failing requests at once: only the first one acts.
     func noteAirlockDeviceRevoked(token: String?) {
@@ -1869,9 +1870,9 @@ public actor LuneClient {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LuneAPIError.invalidResponse
         }
-        // Checked before any caller sees the 401, so it can never reach the token-refresh path
-        // (which would sign the user out instead of asking for a new pairing code).
-        if LuneAPIError.isAirlockDeviceRevoked(status: httpResponse.statusCode, data: data) {
+        // The gate's `410` + `X-Lune-Gate-Error: device_revoked` is definitive: delete the token
+        // here, once, whichever request saw it first, and report the device as removed.
+        if LuneAPIError.isAirlockDeviceRevoked(httpResponse, data: data) {
             noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.gateToken))
             throw LuneAPIError.airlockDeviceRevoked
         }

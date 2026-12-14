@@ -54,14 +54,14 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     case deviceExpired
     case deviceDenied
     /// Airlock: this device is paired but the server admin has not approved it yet
-    /// (`403 {"error":"pending_approval"}`).
+    /// (`403` + `X-Lune-Gate-Error: pending_approval`).
     case airlockPendingApproval
     /// Airlock: this device was removed from the server (admin revoke, user disabled or deleted,
-    /// self-forget, or 400 idle days) — the gate's `401 {"error":"device_revoked"}`. Definitive:
-    /// the gate token is deleted and the device must pair again. It is a device credential
-    /// failure, never an expired session, so `httpStatus` is deliberately `nil`: nothing that
-    /// refreshes tokens or signs out on a 401 may react to it.
+    /// self-forget, or 400 idle days): `410` + `X-Lune-Gate-Error: device_revoked`. Definitive:
+    /// the gate token is deleted and the device must pair again. Never an expired session.
     case airlockDeviceRevoked
+    /// One-code sign-in (`POST /api/v1/auth/pair/redeem`) refused, keyed on `X-Lune-Pair-Error`.
+    case airlockSignInRefused(AirlockSignInRefusal, detail: String)
     case httpError(status: Int, title: String?, detail: String, retryAfter: TimeInterval?, totpRequired: Bool)
     case invalidResponse
     case decodingError(String)
@@ -73,6 +73,10 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return 401
         case .totpEnrollmentRequired, .forbidden, .deviceDenied, .airlockPendingApproval:
             return 403
+        case .airlockDeviceRevoked:
+            return 410
+        case let .airlockSignInRefused(refusal, _):
+            return refusal.httpStatus
         case .notFound:
             return 404
         case .conflict:
@@ -170,6 +174,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return "Waiting for the server owner to approve this device."
         case .airlockDeviceRevoked:
             return "This device was removed from the server. Pair it again with a new code."
+        case let .airlockSignInRefused(refusal, detail):
+            return refusal.message ?? detail
         case let .httpError(status, title, detail, _, _):
             if !detail.isEmpty { return detail }
             if let title, !title.isEmpty { return title }
@@ -225,6 +231,21 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             rawDetail = HTTPURLResponse.localizedString(forStatusCode: status)
         }
 
+        // Airlock codes come first: the gate's 410 must not read as an expired device-flow code,
+        // and Lune's own stream 410 ("stream access is no longer allowed") has no gate header.
+        switch airlockGateError(in: response, data: data) {
+        case "device_revoked" where status == 410:
+            return .airlockDeviceRevoked
+        case "pending_approval" where status == 403:
+            return .airlockPendingApproval
+        default:
+            break
+        }
+        if let code = response.value(forHTTPHeaderField: AirlockHeader.pairError)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+            return .airlockSignInRefused(AirlockSignInRefusal(code: code, status: status), detail: rawDetail)
+        }
+
         if isDeviceTokenPoll {
             switch status {
             case 428:
@@ -242,9 +263,6 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
 
         switch status {
         case 401:
-            if envelope?.error == "device_revoked" {
-                return .airlockDeviceRevoked
-            }
             if totpHeader {
                 return .totpRequired(detail: rawDetail)
             }
@@ -256,9 +274,6 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             }
             return .unauthorized(detail: rawDetail)
         case 403:
-            if envelope?.error == "pending_approval" {
-                return .airlockPendingApproval
-            }
             if rawDetail.localizedCaseInsensitiveContains("two-factor authentication setup is required") {
                 return .totpEnrollmentRequired(detail: rawDetail)
             }
@@ -293,11 +308,21 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         return false
     }
 
-    /// The gate's `401 {"error":"device_revoked"}`. Only a holder of a once-valid app token ever
-    /// sees it; unknown tokens still get the stealth 404.
-    public static func isAirlockDeviceRevoked(status: Int, data: Data) -> Bool {
-        guard status == 401 else { return false }
-        return (try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data))?.error == "device_revoked"
+    /// The gate's stable code: `X-Lune-Gate-Error`, else the body's `error` field.
+    public static func airlockGateError(in response: HTTPURLResponse, data: Data?) -> String? {
+        if let header = response.value(forHTTPHeaderField: AirlockHeader.gateError)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !header.isEmpty {
+            return header
+        }
+        guard let data, !data.isEmpty else { return nil }
+        return (try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data))?.error
+    }
+
+    /// The gate's `410` + `X-Lune-Gate-Error: device_revoked`. Only a holder of a once-valid app
+    /// token ever sees it; unknown tokens still get the stealth 404. A bare 410 (Lune's stream
+    /// authoriser uses one) doesn't count.
+    public static func isAirlockDeviceRevoked(_ response: HTTPURLResponse, data: Data?) -> Bool {
+        response.statusCode == 410 && airlockGateError(in: response, data: data) == "device_revoked"
     }
 
     /// The body Go's `http.Error` writes for a bare 404, which is all Airlock ever says to a device

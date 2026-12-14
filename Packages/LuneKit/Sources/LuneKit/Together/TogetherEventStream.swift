@@ -111,7 +111,7 @@ public extension LuneClient {
                         guard let http = response as? HTTPURLResponse else {
                             throw URLError(.badServerResponse)
                         }
-                        if await Self.isAirlockDeviceRevoked(status: http.statusCode, bytes: bytes) {
+                        if await Self.isAirlockDeviceRevoked(http, bytes: bytes) {
                             await self.noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.gateToken))
                             continuation.yield(.refused(status: http.statusCode))
                             break

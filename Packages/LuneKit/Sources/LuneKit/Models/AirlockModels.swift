@@ -8,6 +8,50 @@ public enum AirlockHeader {
     /// Sent on every request to an Airlock origin (API, SSE, artwork, subtitles, refresh).
     /// Never sent cross-origin; signed `/_gate/s/...` stream URLs need no header at all.
     public static let gateToken = "X-Lune-Gate-Token"
+    /// Stable code on the gate's own replies: `pending_approval` (403), `device_revoked` (410).
+    public static let gateError = "X-Lune-Gate-Error"
+    /// Stable code on refused one-code sign-ins (`/api/v1/auth/pair/redeem`).
+    public static let pairError = "X-Lune-Pair-Error"
+}
+
+/// Why `POST /api/v1/auth/pair/redeem` refused, from `X-Lune-Pair-Error` (never the `detail` text,
+/// which is for people and may change). Never a 401, so it can't be mistaken for an expired session.
+public enum AirlockSignInRefusal: Sendable, Hashable {
+    /// `400 pair_ticket_invalid`: unknown, expired or already used.
+    case ticketInvalid
+    /// `403 pair_ticket_wrong_device`: another device paired with this code.
+    case wrongDevice
+    /// `403 account_disabled`.
+    case accountDisabled
+    /// A code this client doesn't know yet.
+    case other(code: String, status: Int)
+
+    public init(code: String, status: Int) {
+        switch code {
+        case "pair_ticket_invalid": self = .ticketInvalid
+        case "pair_ticket_wrong_device": self = .wrongDevice
+        case "account_disabled": self = .accountDisabled
+        default: self = .other(code: code, status: status)
+        }
+    }
+
+    public var httpStatus: Int {
+        switch self {
+        case .ticketInvalid: return 400
+        case .wrongDevice, .accountDisabled: return 403
+        case let .other(_, status): return status
+        }
+    }
+
+    /// Text for the sign-in screen, when it needs any.
+    public var message: String? {
+        switch self {
+        case .accountDisabled:
+            return "This Lune account has been disabled. Ask the server owner."
+        case .ticketInvalid, .wrongDevice, .other:
+            return nil
+        }
+    }
 }
 
 /// Pairing-code rules shared with the server (`internal/gate/crypto.go`).
@@ -224,7 +268,7 @@ public enum AirlockAdmission: Sendable, Equatable {
     case admitted
     /// Paired but waiting for the server admin.
     case pendingApproval
-    /// `401 device_revoked`: this device was removed (or, while pending, turned down). The
+    /// `410 device_revoked`: this device was removed (or, while pending, turned down). The
     /// credential has already been deleted.
     case deviceRevoked
     /// A plain 404: no gate token, or one the server doesn't know (e.g. its data was reset).
@@ -244,7 +288,7 @@ public enum AirlockPairError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .codeRejected:
-            return "That code didn't work. Check it, or get a new one on your phone — codes work once and last 10 minutes. After several wrong codes in a row, wait 10 minutes before trying again."
+            return "That code didn't work. Check the code. If you've tried several times, wait 10 minutes."
         case .deviceLimitReached:
             return "This account already has the most devices the server allows. Remove an old device in Lune on your phone or computer, then try this code again — it still works until it expires."
         case .serverUnavailable:
