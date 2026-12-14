@@ -116,6 +116,9 @@ public extension LuneClient {
                             continue
                         }
                         forceRefresh = false
+                        if http.statusCode == 404 {
+                            await self.noteSuspectedAirlockRejection()
+                        }
                         if http.statusCode == 403 || http.statusCode == 404 || http.statusCode == 401 {
                             continuation.yield(.refused(status: http.statusCode))
                             break
@@ -178,6 +181,6 @@ public extension LuneClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        return request
+        return withAirlockHeader(request)
     }
 }

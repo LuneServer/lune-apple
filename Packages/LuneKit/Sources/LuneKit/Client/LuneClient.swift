@@ -1,6 +1,6 @@
 import Foundation
 
-/// Prevents leaking `Authorization` headers across host/port redirects.
+/// Prevents leaking `Authorization` and Airlock gate-token headers across host/port redirects.
 final class OriginScopedRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
         _ session: URLSession,
@@ -19,6 +19,7 @@ final class OriginScopedRedirectDelegate: NSObject, URLSessionTaskDelegate, Send
         } else {
             var sanitized = request
             sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
+            sanitized.setValue(nil, forHTTPHeaderField: AirlockHeader.gateToken)
             completionHandler(sanitized)
         }
     }
@@ -34,6 +35,12 @@ public actor LuneClient {
     private var credentials: StoredCredentials?
     private var refreshTask: Task<TokenResponse, Error>?
     private var onSessionInvalidated: (@Sendable () -> Void)?
+
+    /// Airlock device credential for `baseURL`'s origin (nil on LAN or ungated servers).
+    private var airlock: AirlockCredential?
+    private var onAirlockAdmissionLost: (@Sendable (_ hadCredential: Bool) -> Void)?
+    private var admissionProbeTask: Task<Void, Never>?
+    private var lastAdmittedProbeAt: Date?
 
     public init(
         baseURL: URL,
@@ -100,8 +107,9 @@ public actor LuneClient {
         return isIPv4 || isIPv6 ? "http" : "https"
     }
 
-    public func setBaseURL(_ url: URL) {
+    public func setBaseURL(_ url: URL) async {
         self.baseURL = Self.normalizeBaseURL(url)
+        await reloadAirlockCredential()
     }
 
     public func setSessionInvalidatedHandler(_ handler: (@Sendable () -> Void)?) {
@@ -111,8 +119,12 @@ public actor LuneClient {
     public func setCredentials(_ creds: StoredCredentials?) async {
         self.credentials = creds
         if let creds {
+            let previousOrigin = AirlockCredential.origin(of: baseURL)
             self.baseURL = Self.normalizeBaseURL(creds.serverURL)
             try? await tokenStore.save(creds)
+            if AirlockCredential.origin(of: baseURL) != previousOrigin {
+                await reloadAirlockCredential()
+            }
         } else {
             try? await tokenStore.clear()
         }
@@ -126,10 +138,12 @@ public actor LuneClient {
         if let stored = await tokenStore.load() {
             self.credentials = stored
             self.baseURL = Self.normalizeBaseURL(stored.serverURL)
+            await reloadAirlockCredential()
             return stored
         }
         if let storedURL = await tokenStore.loadServerURL() {
             self.baseURL = Self.normalizeBaseURL(storedURL)
+            await reloadAirlockCredential()
         }
         return nil
     }
@@ -221,6 +235,193 @@ public actor LuneClient {
             return refreshed.accessToken
         }
         return creds.accessToken
+    }
+
+    // MARK: - Airlock (lune-gate)
+
+    /// The Airlock device credential for the current server, if this device is paired with it.
+    public func airlockCredential() -> AirlockCredential? {
+        airlock
+    }
+
+    /// Called (off the main actor) when requests that used to work start getting the gate's plain
+    /// 404 and a probe of `/api/v1/system/info` confirms it: the device was revoked or expired
+    /// (`hadCredential == true`, the credential has already been deleted), or the server turned
+    /// Airlock on (`false`).
+    public func setAirlockAdmissionLostHandler(_ handler: (@Sendable (_ hadCredential: Bool) -> Void)?) {
+        self.onAirlockAdmissionLost = handler
+    }
+
+    /// The gate token to send with a request to `url`: only to the origin it was issued for, so it
+    /// never reaches TMDB or any other host. `nil` on LAN / ungated servers.
+    public func airlockToken(for url: URL) -> String? {
+        guard let airlock, Self.isSameOrigin(url, as: airlock.serverURL) else { return nil }
+        return airlock.deviceToken
+    }
+
+    /// `request` with `X-Lune-Gate-Token` set when its URL is the paired Airlock origin.
+    public func withAirlockHeader(_ request: URLRequest) -> URLRequest {
+        guard let url = request.url, let token = airlockToken(for: url) else { return request }
+        var request = request
+        request.setValue(token, forHTTPHeaderField: AirlockHeader.gateToken)
+        return request
+    }
+
+    /// Admits this device to the current server with a pairing code (`POST {base}/_gate/pair`) and
+    /// stores the device token in the Keychain for this origin. The code is single-use: the gate
+    /// consumes it on the first valid attempt, so it is kept in the credential for the one-code
+    /// sign-in (`redeemAirlockSignIn`) that follows.
+    @discardableResult
+    public func pairAirlockDevice(code rawCode: String, deviceName: String) async throws -> AirlockPairResponse {
+        let code = AirlockPairingCode.normalize(rawCode)
+        guard !code.isEmpty else { throw AirlockPairError.codeRejected }
+        let body = try encoder.encode(AirlockPairRequest(code: code, deviceName: deviceName))
+        // A stale token for this origin is dropped first; the gate ignores it on /_gate/* anyway.
+        await forgetAirlockCredential()
+        let request = try buildRequest(method: "POST", path: "/_gate/pair", queryItems: [], bodyData: body, bearerToken: nil)
+        let (data, response) = try await executeDataRequest(request)
+        switch response.statusCode {
+        case 200..<300:
+            break
+        case 404:
+            throw AirlockPairError.codeRejected
+        case 403:
+            let envelope = try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data)
+            if envelope?.error?.localizedCaseInsensitiveContains("maximum") == true {
+                throw AirlockPairError.deviceLimitReached
+            }
+            throw LuneAPIError.from(response: response, data: data)
+        case 503:
+            throw AirlockPairError.serverUnavailable
+        default:
+            throw LuneAPIError.from(response: response, data: data)
+        }
+        let paired = try await Self.decodeOffActor(AirlockPairResponse.self, from: data, using: decoder)
+        let credential = AirlockCredential(
+            serverURL: baseURL,
+            deviceID: paired.deviceID,
+            deviceToken: paired.deviceToken,
+            label: paired.label,
+            pending: paired.pending,
+            pendingSignInCode: code
+        )
+        airlock = credential
+        lastAdmittedProbeAt = nil
+        try? await tokenStore.saveAirlockCredential(credential)
+        return paired
+    }
+
+    /// One-code sign-in: exchanges the pairing code this device just paired with for a Lune
+    /// session (`POST /api/v1/auth/pair/redeem`), stored exactly like a password login. Once the
+    /// server has answered, the code is forgotten whether or not it was accepted (it is
+    /// single-use); after a network failure it is kept so the sign-in can be retried.
+    @discardableResult
+    public func redeemAirlockSignIn(code rawCode: String, clientName: String?) async throws -> TokenResponse {
+        let token: TokenResponse
+        do {
+            token = try await send(
+                method: "POST",
+                path: "/api/v1/auth/pair/redeem",
+                body: AirlockRedeemRequest(code: AirlockPairingCode.normalize(rawCode), clientKind: "app", clientName: clientName),
+                authenticated: false
+            )
+        } catch let error as LuneAPIError {
+            if case .networkError = error {} else { await clearAirlockSignInCode() }
+            throw error
+        }
+        await clearAirlockSignInCode()
+        await applyTokenResponse(token)
+        return token
+    }
+
+    /// Drops the remembered pairing code once the one-code sign-in has been tried.
+    public func clearAirlockSignInCode() async {
+        guard var credential = airlock, credential.pendingSignInCode != nil else { return }
+        credential.pendingSignInCode = nil
+        airlock = credential
+        try? await tokenStore.saveAirlockCredential(credential)
+    }
+
+    /// Probes `GET /api/v1/system/info` (with the gate token, if any) to see whether this device
+    /// gets through the server's Airlock. Throws only for transport failures (no response,
+    /// timeout), never for the gate's 404, so "offline" and "not admitted" stay distinct.
+    public func checkAirlockAdmission() async throws -> AirlockAdmission {
+        let request = try buildRequest(method: "GET", path: "/api/v1/system/info", queryItems: [], bodyData: nil, bearerToken: nil)
+        let (data, response) = try await executeDataRequest(request, probingAdmission: true)
+        switch response.statusCode {
+        case 200..<300:
+            lastAdmittedProbeAt = Date()
+            if var credential = airlock, credential.pending {
+                credential.pending = false
+                airlock = credential
+                try? await tokenStore.saveAirlockCredential(credential)
+            }
+            return .admitted
+        case 403 where LuneAPIError.from(response: response, data: data) == .airlockPendingApproval:
+            return .pendingApproval
+        case 404:
+            return .notAdmitted
+        default:
+            throw LuneAPIError.from(response: response, data: data)
+        }
+    }
+
+    /// Deletes this server's Airlock credential from memory and the Keychain ("Forget this
+    /// server", or a revoked device). Session tokens are untouched.
+    public func forgetAirlockCredential() async {
+        let origin = AirlockCredential.origin(of: baseURL)
+        airlock = nil
+        lastAdmittedProbeAt = nil
+        try? await tokenStore.clearAirlockCredential(for: origin)
+    }
+
+    /// Opens a short-lived pairing code a new TV or phone can use to join (`POST /api/v1/gate/pair`).
+    public func openAirlockPairingWindow(label: String? = nil) async throws -> AirlockPairWindow {
+        try await send(
+            method: "POST",
+            path: "/api/v1/gate/pair",
+            body: AirlockOpenPairRequest(label: label),
+            authenticated: true
+        )
+    }
+
+    /// `GET /api/v1/gate/status`: whether the server runs Airlock (any signed-in user).
+    public func airlockStatus() async throws -> AirlockStatus {
+        try await send(method: "GET", path: "/api/v1/gate/status", authenticated: true)
+    }
+
+    /// Revokes one of the signed-in user's Airlock devices (`DELETE /api/v1/gate/devices/{id}`).
+    public func revokeAirlockDevice(id: String) async throws {
+        try await sendNoContent(method: "DELETE", path: "/api/v1/gate/devices/\(encodePathSegment(id))", authenticated: true)
+    }
+
+    /// Called when a request got a plain-text 404 (what the gate answers to a device it no longer
+    /// admits, and what chi answers for a route an older server lacks). Probes `system/info` once
+    /// (coalesced, and skipped for 30 s after a successful probe); only a clean 404 there counts.
+    /// Network failures never count, so a flaky connection can't unpair a TV.
+    func noteSuspectedAirlockRejection() {
+        guard admissionProbeTask == nil else { return }
+        if let last = lastAdmittedProbeAt, Date().timeIntervalSince(last) < 30 { return }
+        admissionProbeTask = Task {
+            defer { self.admissionProbeTask = nil }
+            guard let admission = try? await self.checkAirlockAdmission(), admission == .notAdmitted else { return }
+            let hadCredential = self.airlock != nil
+            if hadCredential {
+                await self.forgetAirlockCredential()
+            }
+            self.onAirlockAdmissionLost?(hadCredential)
+        }
+    }
+
+    private func reloadAirlockCredential() async {
+        let origin = AirlockCredential.origin(of: baseURL)
+        guard airlock?.serverURL != origin else { return }
+        let loaded = await tokenStore.loadAirlockCredential(for: origin)
+        // `baseURL` may have moved on while the Keychain read was suspended.
+        if AirlockCredential.origin(of: baseURL) == origin {
+            airlock = loaded
+            lastAdmittedProbeAt = nil
+        }
     }
 
     // MARK: - 1. System & Health
@@ -890,7 +1091,7 @@ public actor LuneClient {
         request.httpMethod = "GET"
         request.timeoutInterval = 300
         request.setValue("text/vtt, text/plain;q=0.9, */*;q=0.8", forHTTPHeaderField: "Accept")
-        return request
+        return withAirlockHeader(request)
     }
 
     // MARK: - 9. Media Requests
@@ -1607,7 +1808,13 @@ public actor LuneClient {
         return request
     }
 
-    private func executeDataRequest(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    /// Every request the client sends goes through here, which is where the Airlock gate token is
+    /// attached (same origin only) and where the gate's plain 404 triggers an admission probe.
+    private func executeDataRequest(
+        _ request: URLRequest,
+        probingAdmission: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
+        let request = withAirlockHeader(request)
         let data: Data
         let response: URLResponse
         do {
@@ -1619,6 +1826,14 @@ public actor LuneClient {
         }
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LuneAPIError.invalidResponse
+        }
+        if !probingAdmission,
+           let url = request.url, isSameOrigin(url),
+           url.path.hasPrefix("/api/"),
+           // `systemInfo()` callers (launch, connect) handle a 404 there themselves.
+           url.path != "/api/v1/system/info",
+           LuneAPIError.isPlainNotFound(status: httpResponse.statusCode, data: data) {
+            noteSuspectedAirlockRejection()
         }
         return (data, httpResponse)
     }

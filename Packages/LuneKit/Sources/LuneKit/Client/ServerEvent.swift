@@ -87,7 +87,10 @@ public extension LuneClient {
                         }
 
                         if http.statusCode == 404 {
-                            // Older server without /api/v1/events — stop cleanly.
+                            // Older server without /api/v1/events — stop cleanly. The same plain
+                            // 404 is what Airlock answers once this device is revoked, so let the
+                            // client confirm admission (a no-op on servers without a gate).
+                            await self.noteSuspectedAirlockRejection()
                             break
                         }
                         if http.statusCode == 401 {
@@ -138,6 +141,6 @@ public extension LuneClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        return request
+        return withAirlockHeader(request)
     }
 }

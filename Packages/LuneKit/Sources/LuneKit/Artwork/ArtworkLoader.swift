@@ -10,7 +10,8 @@ import UIKit
 
 /// Two-tier (RAM `NSCache` of decoded bitmaps + disk `Caches/LuneArtwork` of encoded bytes)
 /// authenticated artwork loader.
-/// - Attaches `Authorization: Bearer <token>` ONLY for same-origin Lune server URLs.
+/// - Attaches `Authorization: Bearer <token>` (and the Airlock `X-Lune-Gate-Token`, when this
+///   device is paired with the server's gate) ONLY for same-origin Lune server URLs.
 /// - Never sends auth headers to external CDN URLs (e.g., TMDB artwork in Media Requests).
 /// - Retries transient `503`/`504` responses (person headshot cache fills) with exponential backoff.
 /// - Decodes off the main thread via ImageIO, downsampled to the pixel size the view draws at,
@@ -172,6 +173,7 @@ public actor ArtworkLoader {
         let isPersonPhoto = sameOrigin && url.path.contains("/api/v1/artwork/people/")
         let maxRetries = isPersonPhoto ? 2 : 0
         var didRetryUnauthorized = false
+        let gateToken = sameOrigin ? await client.airlockToken(for: url) : nil
 
         var attempt = 0
         while true {
@@ -180,6 +182,9 @@ public actor ArtworkLoader {
             request.setValue("image/webp, image/jpeg, image/png, */*;q=0.8", forHTTPHeaderField: "Accept")
             if sameOrigin, let token = try? await client.validAccessToken(forceRefresh: didRetryUnauthorized) {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            if let gateToken {
+                request.setValue(gateToken, forHTTPHeaderField: AirlockHeader.gateToken)
             }
 
             let (data, response): (Data, URLResponse)
