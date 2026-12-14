@@ -312,9 +312,10 @@ public actor LuneClient {
     }
 
     /// One-code sign-in: exchanges the pairing code this device just paired with for a Lune
-    /// session (`POST /api/v1/auth/pair/redeem`), stored exactly like a password login. Once the
-    /// server has answered, the code is forgotten whether or not it was accepted (it is
-    /// single-use); after a network failure it is kept so the sign-in can be retried.
+    /// session (`POST /api/v1/auth/pair/redeem`), stored exactly like a password login. Refusals
+    /// (`400 pair_ticket_invalid`, `403 pair_ticket_wrong_device`, `403 account is disabled`) are
+    /// never 401s and the call is unauthenticated, so they can't trigger a token refresh. The code
+    /// is forgotten after a refusal; after a network failure or `429` it is kept for a retry.
     @discardableResult
     public func redeemAirlockSignIn(code rawCode: String, clientName: String?) async throws -> TokenResponse {
         let token: TokenResponse
@@ -326,7 +327,12 @@ public actor LuneClient {
                 authenticated: false
             )
         } catch let error as LuneAPIError {
-            if case .networkError = error {} else { await clearAirlockSignInCode() }
+            switch error {
+            case .networkError, .rateLimited:
+                break // worth retrying with the same code
+            default:
+                await clearAirlockSignInCode()
+            }
             throw error
         }
         await clearAirlockSignInCode()
@@ -347,7 +353,13 @@ public actor LuneClient {
     /// timeout), never for the gate's 404, so "offline" and "not admitted" stay distinct.
     public func checkAirlockAdmission() async throws -> AirlockAdmission {
         let request = try buildRequest(method: "GET", path: "/api/v1/system/info", queryItems: [], bodyData: nil, bearerToken: nil)
-        let (data, response) = try await executeDataRequest(request, probingAdmission: true)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await executeDataRequest(request, probingAdmission: true)
+        } catch LuneAPIError.airlockDeviceRevoked {
+            return .deviceRevoked
+        }
         switch response.statusCode {
         case 200..<300:
             lastAdmittedProbeAt = Date()
@@ -390,9 +402,39 @@ public actor LuneClient {
         try await send(method: "GET", path: "/api/v1/gate/status", authenticated: true)
     }
 
-    /// Revokes one of the signed-in user's Airlock devices (`DELETE /api/v1/gate/devices/{id}`).
-    public func revokeAirlockDevice(id: String) async throws {
-        try await sendNoContent(method: "DELETE", path: "/api/v1/gate/devices/\(encodePathSegment(id))", authenticated: true)
+    /// Removes this device from the server's Airlock with only its gate token
+    /// (`DELETE /_gate/device`), freeing its slot in the account's device limit; no Lune session
+    /// is needed, so call it after signing out. `204` and `404` (already gone) both count as done.
+    /// Does not delete the local credential: follow with `forgetAirlockCredential()`.
+    public func removeAirlockDeviceFromServer() async throws {
+        guard airlock != nil else { return }
+        let request = try buildRequest(method: "DELETE", path: "/_gate/device", queryItems: [], bodyData: nil, bearerToken: nil)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await executeDataRequest(request)
+        } catch LuneAPIError.airlockDeviceRevoked {
+            return
+        }
+        guard (200..<300).contains(response.statusCode) || response.statusCode == 404 else {
+            throw LuneAPIError.from(response: response, data: data)
+        }
+    }
+
+    /// The gate said `401 device_revoked` for a request sent with `token`. Deletes the credential
+    /// (unless it has since been replaced by a new pairing) and reports the device as removed.
+    /// Safe to call from several failing requests at once: only the first one acts.
+    func noteAirlockDeviceRevoked(token: String?) {
+        guard let airlock, token == nil || airlock.deviceToken == token else { return }
+        self.airlock = nil
+        lastAdmittedProbeAt = nil
+        let origin = airlock.serverURL
+        let store = tokenStore
+        let handler = onAirlockAdmissionLost
+        Task {
+            try? await store.clearAirlockCredential(for: origin)
+            handler?(true)
+        }
     }
 
     /// Called when a request got a plain-text 404 (what the gate answers to a device it no longer
@@ -1826,6 +1868,12 @@ public actor LuneClient {
         }
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LuneAPIError.invalidResponse
+        }
+        // Checked before any caller sees the 401, so it can never reach the token-refresh path
+        // (which would sign the user out instead of asking for a new pairing code).
+        if LuneAPIError.isAirlockDeviceRevoked(status: httpResponse.statusCode, data: data) {
+            noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.gateToken))
+            throw LuneAPIError.airlockDeviceRevoked
         }
         if !probingAdmission,
            let url = request.url, isSameOrigin(url),

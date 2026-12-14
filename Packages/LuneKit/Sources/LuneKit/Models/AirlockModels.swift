@@ -224,13 +224,17 @@ public enum AirlockAdmission: Sendable, Equatable {
     case admitted
     /// Paired but waiting for the server admin.
     case pendingApproval
-    /// A plain 404: no gate token, or the token was revoked / expired.
+    /// `401 device_revoked`: this device was removed (or, while pending, turned down). The
+    /// credential has already been deleted.
+    case deviceRevoked
+    /// A plain 404: no gate token, or one the server doesn't know (e.g. its data was reset).
     case notAdmitted
 }
 
 /// Failures of `POST /_gate/pair`, worded for a TV screen.
 public enum AirlockPairError: Error, LocalizedError, Sendable, Equatable {
-    /// 404: wrong, expired or already-used code (the gate never says which).
+    /// 404: wrong, expired or already-used code, or this network is locked out for a while after
+    /// 10 wrong codes (the gate deliberately never says which).
     case codeRejected
     /// 403 `maximum admitted devices reached`.
     case deviceLimitReached
@@ -240,9 +244,9 @@ public enum AirlockPairError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .codeRejected:
-            return "That code didn't work. Codes expire after a few minutes and work once — get a new one on your phone and try again."
+            return "That code didn't work. Check it, or get a new one on your phone — codes work once and last 10 minutes. After several wrong codes in a row, wait 10 minutes before trying again."
         case .deviceLimitReached:
-            return "This account already has the most devices the server allows. Remove an old device in Lune on your phone or computer, then get a new code."
+            return "This account already has the most devices the server allows. Remove an old device in Lune on your phone or computer, then try this code again — it still works until it expires."
         case .serverUnavailable:
             return "The server couldn't finish pairing right now. Try again in a moment."
         }

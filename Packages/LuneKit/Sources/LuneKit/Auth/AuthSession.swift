@@ -171,6 +171,8 @@ public final class AuthSession {
             } else {
                 state = .signedOut(info)
             }
+        } catch LuneAPIError.airlockDeviceRevoked {
+            await requireAirlockPairing(at: url, removed: true)
         } catch let error as LuneAPIError where error.isPlainNotFound {
             await requireAirlockPairing(at: url)
         } catch LuneAPIError.airlockPendingApproval {
@@ -210,12 +212,13 @@ public final class AuthSession {
                 self.state = .signedOut(info)
             }
             return info
-        } catch let error as LuneAPIError where error.isPlainNotFound {
-            // The gate's stealth 404. Another site's HTML 404 stays an ordinary error below.
+        } catch let error as LuneAPIError where error.isPlainNotFound || error == .airlockDeviceRevoked {
+            // The gate's stealth 404 (another site's HTML 404 stays an ordinary error below), or
+            // this device's token was removed.
             try? await tokenStore.saveServerURL(parsed)
             serverURL = parsed
             systemInfo = nil
-            await requireAirlockPairing(at: parsed)
+            await requireAirlockPairing(at: parsed, removed: error == .airlockDeviceRevoked)
             return nil
         } catch LuneAPIError.airlockPendingApproval {
             try? await tokenStore.saveServerURL(parsed)
@@ -269,7 +272,8 @@ public final class AuthSession {
                 let device = airlockDevice
                 await completeAirlockSignIn(code: device?.pendingSignInCode, clientName: device?.label)
                 return
-            case .notAdmitted:
+            case .deviceRevoked, .notAdmitted:
+                // Turned down (revoked while pending), or the server forgot the device.
                 await client.forgetAirlockCredential()
                 airlockDevice = nil
                 state = .airlockPairing(AirlockPairingPrompt(serverURL: serverURL, reason: .approvalDenied))
@@ -285,20 +289,16 @@ public final class AuthSession {
         state = .disconnected
     }
 
-    /// "Forget this server": revokes this device's Airlock admission on the server (best effort,
-    /// so it stops counting toward the account's device limit), signs out, and deletes the gate
-    /// token and saved address.
+    /// "Forget this server": signs out of Lune while the device is still admitted, removes the
+    /// device itself from the server's Airlock (`DELETE /_gate/device`, so it stops counting
+    /// toward the account's device limit), then deletes the gate token and saved address. Both
+    /// server calls are best effort: the local tokens go either way.
     public func forgetServer() async {
         cancelDevicePolling()
         await willEndServerSession?()
-        if let device = airlockDevice, currentUser != nil {
-            // Needs both the session and the gate token, so it runs before logout. The logout
-            // that follows is then refused by the gate, which is fine: the local tokens go anyway.
-            try? await client.revokeAirlockDevice(id: device.deviceID)
-        } else {
-            _ = try? await client.logout()
-        }
+        _ = try? await client.logout()
         await client.setCredentials(nil)
+        try? await client.removeAirlockDeviceFromServer()
         await client.forgetAirlockCredential()
         airlockDevice = nil
         currentUser = nil
@@ -443,16 +443,17 @@ public final class AuthSession {
         airlockDevice = await client.airlockCredential()
     }
 
-    /// The gate answered 404: a stored token was revoked or expired (delete it, say so), or this
-    /// device was never paired with this address.
-    private func requireAirlockPairing(at url: URL) async {
+    /// The gate turned this device away. `removed`: it said `401 device_revoked` (the client has
+    /// already deleted the token). Otherwise it was the stealth 404: a stored token the server
+    /// doesn't know (e.g. its data was reset — delete it, say so), or never paired here.
+    private func requireAirlockPairing(at url: URL, removed: Bool = false) async {
         let hadCredential = await client.airlockCredential() != nil
         if hadCredential {
             await client.forgetAirlockCredential()
         }
         airlockDevice = nil
         lastError = nil
-        state = .airlockPairing(AirlockPairingPrompt(serverURL: url, reason: hadCredential ? .deviceRemoved : .required))
+        state = .airlockPairing(AirlockPairingPrompt(serverURL: url, reason: removed || hadCredential ? .deviceRemoved : .required))
     }
 
     /// After the gate admits this device: load server info, then sign in with the pairing code.
@@ -468,9 +469,21 @@ public final class AuthSession {
         }
         if let code, !code.isEmpty {
             do {
-                let token = try await client.redeemAirlockSignIn(code: code, clientName: clientName)
+                let token: TokenResponse
+                do {
+                    token = try await client.redeemAirlockSignIn(code: code, clientName: clientName)
+                } catch let LuneAPIError.rateLimited(retryAfter, _) {
+                    // Honour Retry-After once (capped), then give up to the normal sign-in.
+                    try await Task.sleep(for: .seconds(min(max(retryAfter ?? 2, 1), 30)))
+                    token = try await client.redeemAirlockSignIn(code: code, clientName: clientName)
+                }
                 currentSession = nil
                 applyAuthenticatedUser(token.user)
+                return
+            } catch LuneAPIError.airlockDeviceRevoked {
+                let url: URL
+                if let serverURL { url = serverURL } else { url = await client.baseURL }
+                await requireAirlockPairing(at: url, removed: true)
                 return
             } catch {
                 // Paired but not signed in: the normal sign-in screen takes over. No error text,

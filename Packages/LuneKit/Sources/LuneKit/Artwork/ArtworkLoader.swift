@@ -204,6 +204,12 @@ public actor ArtworkLoader {
                 return data
             }
 
+            if LuneAPIError.isAirlockDeviceRevoked(status: httpResponse.statusCode, data: data) {
+                // The device was removed, not the session expired: no token refresh.
+                await client.noteAirlockDeviceRevoked(token: gateToken)
+                throw LuneAPIError.airlockDeviceRevoked
+            }
+
             if sameOrigin, httpResponse.statusCode == 401, !didRetryUnauthorized {
                 didRetryUnauthorized = true
                 continue

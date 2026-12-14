@@ -56,6 +56,12 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
     /// Airlock: this device is paired but the server admin has not approved it yet
     /// (`403 {"error":"pending_approval"}`).
     case airlockPendingApproval
+    /// Airlock: this device was removed from the server (admin revoke, user disabled or deleted,
+    /// self-forget, or 400 idle days) — the gate's `401 {"error":"device_revoked"}`. Definitive:
+    /// the gate token is deleted and the device must pair again. It is a device credential
+    /// failure, never an expired session, so `httpStatus` is deliberately `nil`: nothing that
+    /// refreshes tokens or signs out on a 401 may react to it.
+    case airlockDeviceRevoked
     case httpError(status: Int, title: String?, detail: String, retryAfter: TimeInterval?, totpRequired: Bool)
     case invalidResponse
     case decodingError(String)
@@ -162,6 +168,8 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return "Pairing request was denied."
         case .airlockPendingApproval:
             return "Waiting for the server owner to approve this device."
+        case .airlockDeviceRevoked:
+            return "This device was removed from the server. Pair it again with a new code."
         case let .httpError(status, title, detail, _, _):
             if !detail.isEmpty { return detail }
             if let title, !title.isEmpty { return title }
@@ -234,6 +242,9 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
 
         switch status {
         case 401:
+            if envelope?.error == "device_revoked" {
+                return .airlockDeviceRevoked
+            }
             if totpHeader {
                 return .totpRequired(detail: rawDetail)
             }
@@ -280,6 +291,13 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return detail == "404 page not found"
         }
         return false
+    }
+
+    /// The gate's `401 {"error":"device_revoked"}`. Only a holder of a once-valid app token ever
+    /// sees it; unknown tokens still get the stealth 404.
+    public static func isAirlockDeviceRevoked(status: Int, data: Data) -> Bool {
+        guard status == 401 else { return false }
+        return (try? JSONDecoder().decode(ProblemDetailsEnvelope.self, from: data))?.error == "device_revoked"
     }
 
     /// The body Go's `http.Error` writes for a bare 404, which is all Airlock ever says to a device
