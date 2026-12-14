@@ -479,6 +479,18 @@ extension AirlockNetworkingTests {
             #expect(session.serverURL == remote)
         }
 
+        @Test("Another site's HTML 404 is an ordinary connection error, not a pairing prompt")
+        func connectWrongSite() async throws {
+            let session = makeSession(store: InMemoryTokenStore())
+            AirlockMockURLProtocol.handler = { reply($0, 404, "<html><body><h1>Not Found</h1></body></html>", contentType: "text/html") }
+            defer { AirlockMockURLProtocol.handler = nil }
+
+            await #expect(throws: LuneAPIError.self) {
+                try await session.connect(to: "https://example.org")
+            }
+            #expect(session.state != .airlockPairing(AirlockPairingPrompt(serverURL: URL(string: "https://example.org")!, reason: .required)))
+        }
+
         @Test("One code: pair, then sign in with the same code, straight to signed in")
         func oneCodeSignIn() async throws {
             let store = InMemoryTokenStore()

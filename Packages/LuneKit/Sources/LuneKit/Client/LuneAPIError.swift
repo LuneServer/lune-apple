@@ -273,6 +273,15 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         }
     }
 
+    /// A 404 whose body was exactly the gate's `404 page not found` (see `isPlainNotFound`), as
+    /// opposed to Lune's JSON 404s or another site's HTML error page.
+    public var isPlainNotFound: Bool {
+        if case let .notFound(detail) = self {
+            return detail == "404 page not found"
+        }
+        return false
+    }
+
     /// The body Go's `http.Error` writes for a bare 404, which is all Airlock ever says to a device
     /// it doesn't admit. Lune's own API 404s are JSON Problem Details, so this text on an API path
     /// means the gate (or a non-Lune server) answered.

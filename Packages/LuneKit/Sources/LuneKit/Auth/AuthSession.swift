@@ -171,7 +171,7 @@ public final class AuthSession {
             } else {
                 state = .signedOut(info)
             }
-        } catch LuneAPIError.notFound {
+        } catch let error as LuneAPIError where error.isPlainNotFound {
             await requireAirlockPairing(at: url)
         } catch LuneAPIError.airlockPendingApproval {
             state = .airlockPendingApproval(url)
@@ -190,8 +190,8 @@ public final class AuthSession {
     }
 
     /// Validates a user-entered server URL (`/healthz` + `/api/v1/system/info`) and transitions state.
-    /// A 404 from `system/info` means the address is behind Airlock and this device isn't admitted:
-    /// the state moves to `.airlockPairing` and `nil` is returned.
+    /// The gate's plain-text 404 from `system/info` means the address is behind Airlock and this
+    /// device isn't admitted: the state moves to `.airlockPairing` and `nil` is returned.
     @discardableResult
     public func connect(to rawURL: String) async throws -> SystemInfo? {
         lastError = nil
@@ -210,7 +210,8 @@ public final class AuthSession {
                 self.state = .signedOut(info)
             }
             return info
-        } catch LuneAPIError.notFound {
+        } catch let error as LuneAPIError where error.isPlainNotFound {
+            // The gate's stealth 404. Another site's HTML 404 stays an ordinary error below.
             try? await tokenStore.saveServerURL(parsed)
             serverURL = parsed
             systemInfo = nil
