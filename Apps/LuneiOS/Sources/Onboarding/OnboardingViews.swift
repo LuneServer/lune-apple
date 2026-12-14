@@ -511,3 +511,178 @@ struct ServerNoticeView: View {
         }
     }
 }
+
+// MARK: - Airlock Pairing
+
+/// The server's public address only answers paired devices (Lune Airlock). One code from a
+/// device that's already signed in pairs this iPhone or iPad and signs it in. Wording matches the
+/// Apple TV app's `AirlockPairingView`.
+struct AirlockPairingView: View {
+    let prompt: AirlockPairingPrompt
+
+    @Environment(AuthSession.self) private var session
+
+    @State private var code = ""
+    @State private var isPairing = false
+    @State private var errorMessage: String?
+    @FocusState private var isCodeFocused: Bool
+
+    private var title: String {
+        switch prompt.reason {
+        case .required: "Enter Pairing Code"
+        case .deviceRemoved: "Pair This Device Again"
+        case .approvalDenied: "Pairing Wasn't Approved"
+        }
+    }
+
+    private var notice: String? {
+        switch prompt.reason {
+        case .required: nil
+        case .deviceRemoved: "The server no longer recognises this device. It may have been removed, or not used for a long time."
+        case .approvalDenied: "The server owner turned down this device. Ask them, then get a new code."
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            OnboardingBackground()
+            OnboardingColumn {
+                LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    LuneTelemetryPill(prompt.serverURL.host() ?? "AIRLOCK", systemImage: "lock.shield")
+                    Text(title)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(LuneColor.ink)
+                    Text("On a phone or computer that's already signed in, open Lune → Pair a device to get a code.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                    if let notice {
+                        Label(notice, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(LuneColor.warning)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    OnboardingFieldHeader(title: "PAIRING CODE", isFocused: isCodeFocused)
+
+                    TextField("ABCD-EFGH", text: $code)
+                        .font(.title3.monospaced().weight(.semibold))
+                        .textContentType(.oneTimeCode)
+                        .keyboardType(.asciiCapable)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .focused($isCodeFocused)
+                        .onSubmit(pair)
+                        .onboardingField(isFocused: isCodeFocused)
+
+                    Text("Case, spaces and dashes don't matter. Each code works once and expires after a few minutes.")
+                        .font(.footnote)
+                        .foregroundStyle(LuneColor.inkMuted)
+
+                    if let errorMessage {
+                        OnboardingErrorLabel(message: errorMessage)
+                            .padding(.top, 2)
+                    }
+                }
+
+                VStack(spacing: 12) {
+                    Button(action: pair) {
+                        HStack(spacing: 8) {
+                            if isPairing {
+                                ProgressView().tint(LuneColor.onAccent)
+                            }
+                            Text(isPairing ? "Pairing…" : "Pair This Device")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                    }
+                    .buttonStyle(LunePrimaryCTAStyle())
+                    .disabled(isPairing || !AirlockPairingCode.isComplete(code))
+
+                    Button("Change Server") {
+                        session.cancelAirlockPairing()
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .tint(LuneColor.inkSecondary)
+                    .disabled(isPairing)
+                }
+            }
+        }
+        .onAppear { isCodeFocused = true }
+        .onChange(of: code) { _, newValue in
+            // Upper-case, A–Z / 0–9 only, at most 8, with the dash put in after the first four.
+            let normalized = AirlockPairingCode.normalize(newValue).prefix(AirlockPairingCode.length)
+            let half = AirlockPairingCode.length / 2
+            let cleaned = normalized.count > half
+                ? "\(normalized.prefix(half))-\(normalized.dropFirst(half))"
+                : String(normalized)
+            if cleaned != newValue {
+                code = cleaned
+            }
+            if !cleaned.isEmpty { errorMessage = nil }
+        }
+    }
+
+    private func pair() {
+        guard !isPairing, AirlockPairingCode.isComplete(code) else { return }
+        isPairing = true
+        errorMessage = nil
+        Task {
+            do {
+                try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
+            } catch {
+                errorMessage = error.localizedDescription
+                code = ""
+                isCodeFocused = true
+            }
+            isPairing = false
+        }
+    }
+}
+
+/// Shown after pairing when the server needs its admin to approve new devices. Polls gently while
+/// on screen and carries on to sign-in by itself.
+struct AirlockPendingApprovalView: View {
+    let serverURL: URL
+
+    @Environment(AuthSession.self) private var session
+
+    var body: some View {
+        ZStack {
+            OnboardingBackground()
+            OnboardingColumn {
+                LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    LuneTelemetryPill("ALMOST THERE", systemImage: "hourglass")
+                    Text("Waiting for the server owner to approve this device")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(LuneColor.ink)
+                    Text("They've been told about it. Once they approve, Lune carries on by itself — there's nothing else to type.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                    HStack(spacing: 10) {
+                        ProgressView().tint(LuneColor.telemetry)
+                        Text("Waiting for approval…")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(LuneColor.telemetry)
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button("Use a Different Server") {
+                    session.cancelAirlockPairing()
+                }
+                .font(.subheadline.weight(.medium))
+                .tint(LuneColor.inkSecondary)
+            }
+        }
+        .task {
+            await session.waitForAirlockApproval()
+        }
+    }
+}

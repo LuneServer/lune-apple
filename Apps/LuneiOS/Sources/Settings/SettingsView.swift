@@ -31,7 +31,10 @@ struct SettingsView: View {
     @State private var errorMessage: String?
     @State private var showAvatarPicker = false
     @State private var showApproveDevice = false
+    @State private var showAirlockPair = false
+    @State private var airlockEnabled = false
     @State private var confirmSignOut = false
+    @State private var confirmForgetServer = false
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
     @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
 
@@ -72,6 +75,13 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showApproveDevice) {
                 ApproveDeviceView()
+            }
+            .sheet(isPresented: $showAirlockPair) {
+                AirlockPairDeviceView()
+            }
+            .task {
+                // "Pair a Device" only makes sense on servers running Airlock.
+                airlockEnabled = (try? await session.client.airlockStatus())?.enabled ?? false
             }
             .alert("Couldn't Save", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -346,13 +356,22 @@ struct SettingsView: View {
 
     private var devicesSection: some View {
         Section {
+            if airlockEnabled {
+                Button {
+                    showAirlockPair = true
+                } label: {
+                    Label("Pair a Device", systemImage: "lock.shield")
+                }
+            }
             Button {
                 showApproveDevice = true
             } label: {
                 Label("Sign In an Apple TV", systemImage: "appletv")
             }
         } footer: {
-            Text("Enter the code your Apple TV shows to sign it in to this account.")
+            Text(airlockEnabled
+                ? "Pair a Device gives a TV or phone outside your home one code that lets it in and signs it in. Sign In an Apple TV approves the code an Apple TV shows."
+                : "Enter the code your Apple TV shows to sign it in to this account.")
         }
     }
 
@@ -364,8 +383,30 @@ struct SettingsView: View {
             if let version = session.systemInfo?.version, !version.isEmpty {
                 LabeledContent("Version", value: version)
             }
+            if session.airlockDevice != nil, let host = session.serverURL?.host() {
+                LabeledContent("Airlock") {
+                    Label("This device is paired with \(host)", systemImage: "lock.shield")
+                        .labelStyle(.titleOnly)
+                }
+            }
             Button("Switch Server") {
                 Task { await session.signOut(disconnectServer: true) }
+            }
+            Button("Forget This Server", role: .destructive) {
+                confirmForgetServer = true
+            }
+            .confirmationDialog(
+                "Forget \(session.serverURL?.host() ?? "this server")?",
+                isPresented: $confirmForgetServer,
+                titleVisibility: .visible
+            ) {
+                Button("Forget Server", role: .destructive) {
+                    Task { await session.forgetServer() }
+                }
+            } message: {
+                Text(session.airlockDevice != nil
+                    ? "Signs out and removes this device from the server. To connect again you'll need a new pairing code."
+                    : "Signs out and removes the server's address from this device.")
             }
             Button("Sign Out", role: .destructive) {
                 confirmSignOut = true
@@ -466,6 +507,129 @@ private struct SubtitleStylePreview: View {
         .frame(height: 88)
         .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Pair a Device (Airlock)
+
+/// Opens a short-lived Airlock pairing code (`POST /api/v1/gate/pair`) for a TV or phone that
+/// can't reach the server yet. The same code also signs that device in to this account, so the
+/// family types one code on the TV and nothing else.
+struct AirlockPairDeviceView: View {
+    @Environment(AuthSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var window: AirlockPairWindow?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var now = Date()
+
+    private var serverAddress: String? {
+        guard let origin = session.pairingOriginURL else { return nil }
+        return origin.host() ?? origin.absoluteString
+    }
+
+    private var secondsLeft: Int {
+        guard let window else { return 0 }
+        return max(0, Int(window.expiresAt.timeIntervalSince(now).rounded(.up)))
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 52, weight: .regular))
+                    .foregroundStyle(LuneColor.ink)
+
+                VStack(spacing: 8) {
+                    Text("Pair a Device")
+                        .font(.title2.weight(.semibold))
+                    Text(serverAddress.map { "On the TV or phone, open Lune, connect to \($0), then enter this code." }
+                        ?? "On the TV or phone, open Lune, connect to this server, then enter this code.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                Group {
+                    if let window, secondsLeft > 0 {
+                        VStack(spacing: 10) {
+                            Text(AirlockPairingCode.formatted(window.code))
+                                .font(LuneFont.pairingCode)
+                                .tracking(LuneFont.Tracking.pairingCode)
+                                .foregroundStyle(LuneColor.inkStrong)
+                                .luneTabular()
+                                .textSelection(.enabled)
+                                .accessibilityLabel("Code \(window.code.map { String($0) }.joined(separator: " "))")
+                            Text("Expires in \(LuneShellFormat.formatCountdown(seconds: secondsLeft)) · works once")
+                                .font(.footnote)
+                                .foregroundStyle(LuneColor.inkSecondary)
+                                .luneTabular()
+                        }
+                    } else if isLoading {
+                        ProgressView()
+                            .frame(height: 60)
+                    } else if window != nil {
+                        Text("That code has expired.")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(LuneColor.warning)
+                    }
+                }
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(LuneColor.danger)
+                        .multilineTextAlignment(.center)
+                }
+
+                if window == nil || secondsLeft == 0 {
+                    Button {
+                        Task { await openWindow() }
+                    } label: {
+                        Text(window == nil ? "Get Code" : "Get a New Code")
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                    }
+                    .buttonStyle(LunePrimaryCTAStyle())
+                    .disabled(isLoading)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            await openWindow()
+        }
+        .task(id: window?.code) {
+            while !Task.isCancelled, secondsLeft > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                now = Date()
+            }
+        }
+    }
+
+    private func openWindow() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        do {
+            window = try await session.client.openAirlockPairingWindow()
+            now = Date()
+        } catch let error as LuneAPIError where error.httpStatus == 403 {
+            errorMessage = "This account already has the most devices the server allows. Remove one on the web, then try again."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
     }
 }
 
