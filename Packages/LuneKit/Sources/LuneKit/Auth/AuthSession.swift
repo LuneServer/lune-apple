@@ -1,6 +1,27 @@
 import Foundation
 import Observation
 
+/// Why the app is asking for an Airlock pairing code.
+public enum AirlockPairingReason: Sendable, Equatable {
+    /// The server's public address answers 404 to unpaired devices: it runs Airlock.
+    case required
+    /// This device used to be paired, but the server no longer admits it (revoked by an admin,
+    /// its user was disabled, or it went unused for 400 days).
+    case deviceRemoved
+    /// The server admin turned the pending request down.
+    case approvalDenied
+}
+
+public struct AirlockPairingPrompt: Sendable, Equatable {
+    public let serverURL: URL
+    public let reason: AirlockPairingReason
+
+    public init(serverURL: URL, reason: AirlockPairingReason) {
+        self.serverURL = serverURL
+        self.reason = reason
+    }
+}
+
 @Observable
 @MainActor
 public final class AuthSession {
@@ -10,6 +31,10 @@ public final class AuthSession {
         case needsSetup(SystemInfo)
         case signedOut(SystemInfo?)
         case pairing(DeviceStartResponse, SystemInfo?)
+        /// The server is behind Airlock and this device needs a pairing code before it can see it.
+        case airlockPairing(AirlockPairingPrompt)
+        /// Paired with Airlock, waiting for the server admin to approve this device.
+        case airlockPendingApproval(URL)
         case totpEnrollmentRequired(UserDTO)
         case signedIn(UserDTO)
     }
@@ -20,6 +45,8 @@ public final class AuthSession {
     public private(set) var currentUser: UserDTO?
     public private(set) var currentSession: SessionDTO?
     public private(set) var lastError: String?
+    /// This device's Airlock admission to the current server (nil on LAN / servers without Airlock).
+    public private(set) var airlockDevice: AirlockCredential?
 
     public let client: LuneClient
     /// Runs before this session's server-side session is replaced or ended (profile switch, sign
@@ -103,6 +130,12 @@ public final class AuthSession {
             }
         }
 
+        await client.setAirlockAdmissionLostHandler { [weak self] hadCredential in
+            Task { @MainActor [weak self] in
+                self?.handleAirlockAdmissionLost(hadCredential: hadCredential)
+            }
+        }
+
         let storedCreds = await client.loadStoredCredentials()
         let savedURL: URL?
         if let credURL = storedCreds?.serverURL {
@@ -119,6 +152,7 @@ public final class AuthSession {
 
         serverURL = url
         await client.setBaseURL(url)
+        await refreshAirlockDevice()
 
         do {
             let info = try await client.systemInfo()
@@ -127,11 +161,22 @@ public final class AuthSession {
                 state = .needsSetup(info)
                 return
             }
+            if storedCreds == nil, let device = airlockDevice, let code = device.pendingSignInCode {
+                // Approved while the app was closed: finish the one-code sign-in.
+                await completeAirlockSignIn(code: code, clientName: device.label)
+                return
+            }
             if storedCreds != nil {
                 try await hydrateCurrentUser()
             } else {
                 state = .signedOut(info)
             }
+        } catch LuneAPIError.airlockDeviceRevoked {
+            await requireAirlockPairing(at: url, removed: true)
+        } catch let error as LuneAPIError where error.isPlainNotFound {
+            await requireAirlockPairing(at: url)
+        } catch LuneAPIError.airlockPendingApproval {
+            state = .airlockPendingApproval(url)
         } catch let error as LuneAPIError {
             lastError = error.localizedDescription
             if error.httpStatus == 401 {
@@ -147,10 +192,14 @@ public final class AuthSession {
     }
 
     /// Validates a user-entered server URL (`/healthz` + `/api/v1/system/info`) and transitions state.
-    public func connect(to rawURL: String) async throws -> SystemInfo {
+    /// Airlock's plain-text 404 from `system/info` means the address is behind Airlock and this
+    /// device isn't admitted: the state moves to `.airlockPairing` and `nil` is returned.
+    @discardableResult
+    public func connect(to rawURL: String) async throws -> SystemInfo? {
         lastError = nil
         let parsed = try LuneClient.parseServerURL(rawURL)
         await client.setBaseURL(parsed)
+        await refreshAirlockDevice()
         do {
             _ = try? await client.health()
             let info = try await client.systemInfo()
@@ -163,10 +212,118 @@ public final class AuthSession {
                 self.state = .signedOut(info)
             }
             return info
+        } catch let error as LuneAPIError where error.isPlainNotFound || error == .airlockDeviceRevoked {
+            // Airlock's stealth 404 (another site's HTML 404 stays an ordinary error below), or
+            // this device's token was removed.
+            try? await tokenStore.saveServerURL(parsed)
+            serverURL = parsed
+            systemInfo = nil
+            await requireAirlockPairing(at: parsed, removed: error == .airlockDeviceRevoked)
+            return nil
+        } catch LuneAPIError.airlockPendingApproval {
+            try? await tokenStore.saveServerURL(parsed)
+            serverURL = parsed
+            systemInfo = nil
+            state = .airlockPendingApproval(parsed)
+            return nil
         } catch {
             self.lastError = error.localizedDescription
             throw error
         }
+    }
+
+    // MARK: - Airlock
+
+    /// Pairs this device with the server's Airlock using a code from the user's phone, then signs
+    /// in with the same code, so the family only ever types one code. If the server needs an
+    /// admin's approval first, the state moves to `.airlockPendingApproval` and
+    /// `waitForAirlockApproval()` finishes the sign-in once approved. Throws `AirlockPairError`
+    /// for a rejected code (the state stays on the pairing screen).
+    public func pairWithAirlock(code: String, deviceName: String) async throws {
+        guard let serverURL else { throw LuneAPIError.invalidServerURL("") }
+        lastError = nil
+        let response = try await client.pairAirlockDevice(code: code, deviceName: deviceName)
+        await refreshAirlockDevice()
+        if response.pending {
+            state = .airlockPendingApproval(serverURL)
+            return
+        }
+        await completeAirlockSignIn(code: code, clientName: deviceName)
+    }
+
+    /// Polls `GET /api/v1/system/info` while the "waiting for approval" screen is up (5 s, backing
+    /// off to 10 s, as the contract asks) until it returns 200, and
+    /// carries on to sign-in once the admin approves. Run it from the screen's `.task`: it stops
+    /// when the task is cancelled or the state leaves `.airlockPendingApproval`. Network errors
+    /// just mean another wait.
+    public func waitForAirlockApproval(initialDelay: Double = 5, maxDelay: Double = 10) async {
+        var delaySeconds = initialDelay
+        while !Task.isCancelled {
+            guard case let .airlockPendingApproval(serverURL) = state else { return }
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            if Task.isCancelled { return }
+            guard case .airlockPendingApproval = state else { return }
+            delaySeconds = min(delaySeconds * 1.5, maxDelay)
+            guard let admission = try? await client.checkAirlockAdmission() else { continue }
+            switch admission {
+            case .pendingApproval:
+                continue
+            case .admitted:
+                await refreshAirlockDevice()
+                let device = airlockDevice
+                await completeAirlockSignIn(code: device?.pendingSignInCode, clientName: device?.label)
+                return
+            case .deviceRevoked, .notAdmitted:
+                // Turned down (revoked while pending), or the server forgot the device.
+                await client.forgetAirlockCredential()
+                airlockDevice = nil
+                state = .airlockPairing(AirlockPairingPrompt(serverURL: serverURL, reason: .approvalDenied))
+                return
+            }
+        }
+    }
+
+    /// Leaves the Airlock screens for the server-address screen (wrong address, different server).
+    /// A pending device stays paired, keyed to its server, in case the user comes back.
+    public func cancelAirlockPairing() {
+        lastError = nil
+        state = .disconnected
+    }
+
+    /// "Forget this server": signs out of Lune while the device is still admitted, removes the
+    /// device itself from the server's Airlock (`DELETE /_airlock/device`, so it stops counting
+    /// toward the account's device limit; `503` and network failures are retried twice), then
+    /// deletes the Airlock token and saved address. The local tokens go either way; if the server
+    /// couldn't be told, `lastError` says so on the server-address screen.
+    public func forgetServer(retryDelay: Double = 1) async {
+        cancelDevicePolling()
+        await willEndServerSession?()
+        _ = try? await client.logout()
+        await client.setCredentials(nil)
+        var removedOnServer = airlockDevice == nil
+        for attempt in 0..<3 where !removedOnServer {
+            do {
+                try await client.removeAirlockDeviceFromServer()
+                removedOnServer = true
+            } catch let error as LuneAPIError {
+                let retryable: Bool
+                if case .networkError = error { retryable = true } else { retryable = error.httpStatus == 503 }
+                guard retryable, attempt < 2 else { break }
+                try? await Task.sleep(for: .seconds(retryDelay * Double(attempt + 1)))
+            } catch {
+                break
+            }
+        }
+        await client.forgetAirlockCredential()
+        airlockDevice = nil
+        currentUser = nil
+        currentSession = nil
+        lastError = removedOnServer
+            ? nil
+            : "Forgotten on this device, but the server couldn't be reached to remove it. The server owner can remove it under Console ▸ Network."
+        serverURL = nil
+        systemInfo = nil
+        state = .disconnected
     }
 
     /// Starts RFC 8628 device pairing and begins polling in the background.
@@ -286,8 +443,11 @@ public final class AuthSession {
         currentSession = nil
         lastError = nil
         if disconnectServer {
+            // "Switch Server" keeps the Airlock credential: it is keyed to that server's origin,
+            // so coming back doesn't need a new code. `forgetServer()` deletes it.
             serverURL = nil
             systemInfo = nil
+            airlockDevice = nil
             state = .disconnected
         } else {
             state = .signedOut(systemInfo)
@@ -295,6 +455,89 @@ public final class AuthSession {
     }
 
     // MARK: - Private Helpers
+
+    private func refreshAirlockDevice() async {
+        airlockDevice = await client.airlockCredential()
+    }
+
+    /// Airlock turned this device away. `removed`: it said `410 device_revoked` (the client has
+    /// already deleted the token). Otherwise it was the stealth 404: a stored token the server
+    /// doesn't know (e.g. its data was reset — delete it, say so), or never paired here.
+    private func requireAirlockPairing(at url: URL, removed: Bool = false) async {
+        let hadCredential = await client.airlockCredential() != nil
+        if hadCredential {
+            await client.forgetAirlockCredential()
+        }
+        airlockDevice = nil
+        lastError = nil
+        state = .airlockPairing(AirlockPairingPrompt(serverURL: url, reason: removed || hadCredential ? .deviceRemoved : .required))
+    }
+
+    /// After Airlock admits this device: load server info, then sign in with the pairing code.
+    /// If the code can't sign in (e.g. an admin code meant only for admission), fall back to
+    /// existing session tokens, then to the normal sign-in screen. The Airlock token is kept.
+    private func completeAirlockSignIn(code: String?, clientName: String?) async {
+        if let info = try? await client.systemInfo() {
+            systemInfo = info
+            if info.setupRequired {
+                state = .needsSetup(info)
+                return
+            }
+        }
+        if let code, !code.isEmpty {
+            do {
+                let token: TokenResponse
+                do {
+                    token = try await client.redeemAirlockSignIn(code: code, clientName: clientName)
+                } catch let LuneAPIError.rateLimited(retryAfter, _) {
+                    // Honour Retry-After once (capped), then give up to the normal sign-in.
+                    try await Task.sleep(for: .seconds(min(max(retryAfter ?? 2, 1), 30)))
+                    token = try await client.redeemAirlockSignIn(code: code, clientName: clientName)
+                }
+                currentSession = nil
+                applyAuthenticatedUser(token.user)
+                return
+            } catch LuneAPIError.airlockDeviceRevoked {
+                let url: URL
+                if let serverURL { url = serverURL } else { url = await client.baseURL }
+                await requireAirlockPairing(at: url, removed: true)
+                return
+            } catch LuneAPIError.airlockSignInRefused(.accountDisabled, _) {
+                // Signing in another way won't help either: say why and stop there.
+                lastError = AirlockSignInRefusal.accountDisabled.message
+                state = .signedOut(systemInfo)
+                return
+            } catch {
+                // `pair_ticket_invalid` / `pair_ticket_wrong_device` (or anything else): paired but
+                // not signed in, so the normal sign-in screen takes over. No error text, so the
+                // tvOS screen starts its own sign-in code straight away.
+                lastError = nil
+            }
+        }
+        if await client.currentCredentials() != nil, (try? await hydrateCurrentUser()) != nil {
+            lastError = nil
+            return
+        }
+        state = .signedOut(systemInfo)
+    }
+
+    private func handleAirlockAdmissionLost(hadCredential: Bool) {
+        switch state {
+        case .loading, .disconnected, .airlockPairing, .airlockPendingApproval:
+            return
+        case .needsSetup, .signedOut, .pairing, .totpEnrollmentRequired, .signedIn:
+            break
+        }
+        guard let serverURL else { return }
+        cancelDevicePolling()
+        let endSession = willEndServerSession
+        Task { await endSession?() }
+        currentUser = nil
+        currentSession = nil
+        airlockDevice = nil
+        lastError = nil
+        state = .airlockPairing(AirlockPairingPrompt(serverURL: serverURL, reason: hadCredential ? .deviceRemoved : .required))
+    }
 
     private func hydrateCurrentUser() async throws {
         let me = try await client.me()

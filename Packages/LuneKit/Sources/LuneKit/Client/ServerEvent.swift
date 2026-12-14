@@ -86,8 +86,15 @@ public extension LuneClient {
                             throw URLError(.badServerResponse)
                         }
 
+                        if await Self.isAirlockDeviceRevoked(http, bytes: bytes) {
+                            await self.noteAirlockDeviceRevoked(token: request.value(forHTTPHeaderField: AirlockHeader.token))
+                            break
+                        }
                         if http.statusCode == 404 {
-                            // Older server without /api/v1/events — stop cleanly.
+                            // Older server without /api/v1/events — stop cleanly. The same plain
+                            // 404 is what Airlock answers once this device is revoked, so let the
+                            // client confirm admission (a no-op on servers without Airlock).
+                            await self.noteSuspectedAirlockRejection()
                             break
                         }
                         if http.statusCode == 401 {
@@ -128,6 +135,25 @@ public extension LuneClient {
         }
     }
 
+    /// Streamed-response twin of `LuneAPIError.isAirlockDeviceRevoked`: a `410` with Airlock's
+    /// `X-Lune-Airlock-Error: device_revoked`, falling back to at most 1 KB of the body's `error`.
+    nonisolated static func isAirlockDeviceRevoked(_ response: HTTPURLResponse, bytes: URLSession.AsyncBytes) async -> Bool {
+        guard response.statusCode == 410 else { return false }
+        if response.value(forHTTPHeaderField: AirlockHeader.error) != nil {
+            return LuneAPIError.isAirlockDeviceRevoked(response, data: nil)
+        }
+        var body = Data()
+        do {
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count >= 1024 { break }
+            }
+        } catch {
+            return false
+        }
+        return LuneAPIError.isAirlockDeviceRevoked(response, data: body)
+    }
+
     internal func makeEventsRequest(forceRefresh: Bool) async throws -> URLRequest {
         guard let url = URL(string: baseURL.absoluteString + "/api/v1/events") else {
             throw LuneAPIError.invalidServerURL(baseURL.absoluteString)
@@ -138,6 +164,6 @@ public extension LuneClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        return request
+        return withAirlockHeader(request)
     }
 }
