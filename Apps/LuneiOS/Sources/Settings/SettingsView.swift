@@ -63,6 +63,7 @@ struct SettingsView: View {
                 serverSection
                 aboutSection
             }
+            .toggleStyle(.luneSwitch)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

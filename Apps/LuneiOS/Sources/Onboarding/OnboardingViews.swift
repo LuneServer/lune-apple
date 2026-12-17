@@ -45,13 +45,12 @@ private struct OnboardingColumn<Content: View>: View {
 private struct OnboardingFieldHeader: View {
     let title: String
     let isFocused: Bool
-    var accentColor: Color? = nil
 
     var body: some View {
         Text(title)
             .font(.caption.weight(.semibold))
             .tracking(1.0)
-            .foregroundStyle(isFocused ? (accentColor ?? LuneColor.ink) : LuneColor.inkMuted)
+            .foregroundStyle(isFocused ? LuneColor.ink : LuneColor.inkMuted)
     }
 }
 
@@ -248,8 +247,7 @@ struct SignInView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             OnboardingFieldHeader(
                                 title: "AUTHENTICATOR OR RECOVERY CODE",
-                                isFocused: focusedField == .totp,
-                                accentColor: LuneColor.telemetry
+                                isFocused: focusedField == .totp
                             )
                             TextField("123456", text: $totpCode)
                                 .textContentType(.oneTimeCode)
@@ -416,17 +414,17 @@ struct ServerNoticeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch kind {
                     case .needsSetup:
-                        LuneTelemetryPill("INITIAL SETUP REQUIRED", systemImage: "sparkles")
                         Text("Finish Server Setup in a Browser")
-                            .font(.title2.weight(.semibold))
+                            .font(LuneFont.onboardingTitle)
+                            .tracking(LuneFont.Tracking.onboardingTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text("This Lune server hasn't created its administrator account yet. Open it in Safari to complete setup, then come back.")
                             .font(.subheadline)
                             .foregroundStyle(LuneColor.inkSecondary)
                     case let .totpEnrollment(user):
-                        LuneTelemetryPill("TWO-FACTOR AUTH REQUIRED", systemImage: "lock.shield")
                         Text("Enable 2FA for \(user.displayName)")
-                            .font(.title2.weight(.semibold))
+                            .font(LuneFont.onboardingTitle)
+                            .tracking(LuneFont.Tracking.onboardingTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text("Your server administrator requires two-factor authentication. Open Lune in Safari to enroll your authenticator app, then come back.")
                             .font(.subheadline)
@@ -436,7 +434,7 @@ struct ServerNoticeView: View {
                     if let webURL {
                         Text(webURL.absoluteString)
                             .font(.footnote.monospaced())
-                            .foregroundStyle(LuneColor.telemetry)
+                            .foregroundStyle(LuneColor.ink)
                             .textSelection(.enabled)
                     }
                     if let errorMessage {
@@ -550,9 +548,10 @@ struct AirlockPairingView: View {
                 LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    LuneTelemetryPill(prompt.serverURL.host() ?? "AIRLOCK", systemImage: "lock.shield")
+                    LuneGlassPill(prompt.serverURL.host() ?? "Airlock", systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
                     Text(title)
-                        .font(.title2.weight(.semibold))
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("On a phone or computer that's already signed in, open Lune → Pair a device to get a code.")
                         .font(.subheadline)
@@ -661,9 +660,9 @@ struct AirlockPendingApprovalView: View {
                 LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    LuneTelemetryPill("ALMOST THERE", systemImage: "hourglass")
                     Text("Waiting for the server owner to approve this device")
-                        .font(.title2.weight(.semibold))
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("They've been told about it. Once they approve, Lune carries on by itself — there's nothing else to type.")
                         .font(.subheadline)

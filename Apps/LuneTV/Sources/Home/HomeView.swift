@@ -506,7 +506,7 @@ struct HomeView: View {
 
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
         return HeroBannerContent(
-            eyebrow: entry.isNextUp ? "Next Up" : "Continue Watching",
+            reason: entry.isNextUp ? "Next up" : "Continue watching",
             title: displayTitle,
             subtitleParts: subtitleParts,
             ratingBadges: LuneShellFormat.ratingBadges(
@@ -550,7 +550,7 @@ struct HomeView: View {
             }
 
             return HeroBannerContent(
-                eyebrow: "New in \(libraryName)",
+                reason: "New in \(libraryName)",
                 title: series.title,
                 subtitleParts: subtitleParts,
                 ratingBadges: LuneShellFormat.ratingBadges(
@@ -589,7 +589,7 @@ struct HomeView: View {
             }
 
             return HeroBannerContent(
-                eyebrow: "New in \(libraryName)",
+                reason: "New in \(libraryName)",
                 title: item.title,
                 subtitleParts: subtitleParts,
                 ratingBadges: LuneShellFormat.ratingBadges(

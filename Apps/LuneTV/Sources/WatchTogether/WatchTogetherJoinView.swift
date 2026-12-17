@@ -50,7 +50,7 @@ struct WatchTogetherJoinView: View {
                                 Text("PENDING INVITES")
                                     .font(LuneFont.pill)
                                     .tracking(1.4)
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.inkSecondary)
 
                                 ForEach(together.invites) { invite in
                                     HStack(spacing: 18) {
@@ -182,7 +182,7 @@ struct WatchTogetherJoinView: View {
                 }
                 Text(index < characters.count ? String(characters[index]) : " ")
                     .font(.system(size: 56, weight: .bold))
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.ink)
                     .luneTabular()
                     .frame(width: 76, height: 96)
                     .background(

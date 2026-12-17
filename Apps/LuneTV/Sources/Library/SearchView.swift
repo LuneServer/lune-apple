@@ -126,16 +126,10 @@ struct SearchView: View {
     private var emptyQueryView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 36) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("BROWSE BY GENRE")
-                        .font(.system(size: 16, weight: .semibold))
-                        .tracking(1.4)
-                        .foregroundStyle(LuneColor.inkSecondary)
-
-                    Text("Explore Your Library")
-                        .font(LuneFont.sectionTitle)
-                        .foregroundStyle(LuneColor.ink)
-                }
+                Text("Browse by genre")
+                    .font(LuneFont.sectionTitle)
+                    .tracking(LuneFont.Tracking.sectionTitle)
+                    .foregroundStyle(LuneColor.ink)
 
                 if suggestedGenres.isEmpty {
                     Text("Type or dictate a title above to search across all your libraries.")

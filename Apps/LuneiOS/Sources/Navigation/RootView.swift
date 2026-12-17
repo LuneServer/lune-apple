@@ -231,7 +231,7 @@ struct SignedInShellView: View {
                         }
 
                         if session.collectionsEnabled {
-                            Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                            Tab("Collections", systemImage: LuneShellFormat.collectionsIcon, value: AppTab.collections) {
                                 LuneTabNavigationStack(resetToken: tabResetTokens[.collections, default: 0]) {
                                     CollectionsView()
                                 }

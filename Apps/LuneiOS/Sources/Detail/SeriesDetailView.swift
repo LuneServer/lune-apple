@@ -133,8 +133,6 @@ struct SeriesDetailView: View {
 
     private func hero(_ detail: SeriesDetailDTO) -> some View {
         DetailHeroBand(artworkPath: detail.backdropURL ?? detail.posterURL, fallbackTitle: detail.title) {
-            EyebrowText(text: (detail.libraryKind ?? "").lowercased() == "anime" ? "Anime" : "Series")
-
             DetailTitle(title: detail.title, originalTitle: detail.originalTitle)
 
             MetadataRow(

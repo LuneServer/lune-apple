@@ -58,7 +58,8 @@ struct ServerConnectView: View {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Connect to Lune")
-                                .font(.system(size: 36, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("Enter your server's domain or local network address.")
@@ -84,7 +85,7 @@ struct ServerConnectView: View {
                                         systemImage: "keyboard"
                                     )
                                     .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.inkSecondary)
                                     .transition(.opacity)
                                 }
                             }

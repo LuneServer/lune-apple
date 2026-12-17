@@ -5,28 +5,37 @@ import SwiftUI
 /// with a `·` and never shows two in a row. The Home hero and the item and series pages all use it
 /// for the plain-text part of their metadata row (ratings and the age-rating pill come before it,
 /// technical pills after), so every row reads the same.
+///
+/// An optional `reason` leads the line (`Continue watching`, `2 new episodes`, `New in Movies`):
+/// it says why the title is in front of the viewer, so it is set semibold in primary ink while the
+/// rest stays secondary. This replaces the uppercase eyebrow above the title (lune-brand v3: no
+/// kickers or eyebrows above headings).
 public struct LuneMetaLine: View {
+    private let reason: String?
     private let parts: [String]
 
-    public init(_ parts: [String?]) {
+    public init(reason: String? = nil, _ parts: [String?]) {
+        let trimmedReason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.reason = (trimmedReason?.isEmpty ?? true) ? nil : trimmedReason
         self.parts = parts
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
     }
 
-    #if os(tvOS)
-    private static let font = Font.system(size: 22, weight: .medium)
-    #else
-    private static let font = Font.subheadline.weight(.medium)
-    #endif
-
     public var body: some View {
-        if !parts.isEmpty {
-            Text(parts.joined(separator: " · "))
-                .font(Self.font)
-                .foregroundStyle(LuneColor.inkSecondary)
+        if reason != nil || !parts.isEmpty {
+            line
+                .font(LuneFont.meta)
                 .luneTabular()
                 .lineLimit(1)
         }
+    }
+
+    private var line: Text {
+        let rest = Text(parts.joined(separator: " · ")).foregroundStyle(LuneColor.inkSecondary)
+        guard let reason else { return rest }
+        let lead = Text(reason).fontWeight(.semibold).foregroundStyle(LuneColor.ink)
+        guard !parts.isEmpty else { return lead }
+        return Text("\(lead)\(Text(" · ").foregroundStyle(LuneColor.inkSecondary))\(rest)")
     }
 }

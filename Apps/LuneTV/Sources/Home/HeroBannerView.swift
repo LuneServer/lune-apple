@@ -4,7 +4,8 @@ import LuneUI
 
 /// View model for the full-bleed Home Hero Banner.
 struct HeroBannerContent: Sendable, Hashable {
-    let eyebrow: String
+    /// Why this title is here (`Continue watching`, `Next up`, `New in Movies`): leads the meta line.
+    let reason: String
     let title: String
     let subtitleParts: [String]
     let ratingBadges: [LuneRatingBadgeItem]
@@ -19,8 +20,8 @@ struct HeroBannerContent: Sendable, Hashable {
     let detailDestination: AppDestination
 }
 
-/// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, telemetry eyebrow,
-/// tabular metadata strip, and Liquid Glass CTAs — sized so the first Continue Watching
+/// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, a reason-first tabular
+/// metadata strip, and Liquid Glass CTAs — sized so the first Continue Watching
 /// shelf sits cleanly below it at scroll offset 0.
 struct HeroBannerView: View {
     static let height: CGFloat = 552
@@ -69,11 +70,6 @@ struct HeroBannerView: View {
     // Left-aligned editorial lockup
     private var lockup: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(content.eyebrow.uppercased())
-                .font(.system(size: 18, weight: .semibold))
-                .tracking(1.6)
-                .foregroundStyle(LuneColor.inkSecondary)
-
             Text(content.title)
                 .font(LuneFont.heroTitle)
                 .tracking(LuneFont.Tracking.heroTitle)
@@ -91,14 +87,14 @@ struct HeroBannerView: View {
                     LuneGlassPill(contentRating)
                 }
 
-                LuneMetaLine(content.subtitleParts)
+                LuneMetaLine(reason: content.reason, content.subtitleParts)
 
                 ForEach(content.technicalPills, id: \.self) { pill in
                     LuneGlassPill(pill)
                 }
 
                 if content.isDualAudio {
-                    LuneTelemetryPill("DUAL AUDIO")
+                    LuneGlassPill("DUAL AUDIO")
                 }
             }
 

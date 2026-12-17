@@ -51,7 +51,7 @@ struct WatchTogetherLobbyView: View {
                             Text(TogetherCode.format(room.code))
                                 .font(LuneFont.pill)
                                 .tracking(1.8)
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(LuneColor.ink)
                                 .luneTabular()
                         }
 

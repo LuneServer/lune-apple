@@ -272,7 +272,7 @@ public struct MediaInfoSheet: View {
                                 LuneGlassPill("Default")
                             }
                             if stream.forced == true {
-                                LuneTelemetryPill("Forced")
+                                LuneGlassPill("Forced")
                             }
                         }
                     }
@@ -314,7 +314,7 @@ public struct MediaInfoSheet: View {
                                     LuneGlassPill(source.capitalized, foregroundColor: LuneColor.inkSecondary)
                                 }
                                 if sub.forced == true {
-                                    LuneTelemetryPill("Forced")
+                                    LuneGlassPill("Forced")
                                 }
                                 if sub.requiresBurnIn == true {
                                     LuneGlassPill("Burn-in", foregroundColor: LuneColor.warning)

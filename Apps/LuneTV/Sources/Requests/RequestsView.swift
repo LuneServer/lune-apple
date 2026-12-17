@@ -517,14 +517,9 @@ private struct RequestDiscoverSheet: View {
         RequestsFormat.showsOriginalTitle(for: item)
     }
 
-    /// Type eyebrow, title, original title and the year / ratings / status row.
+    /// Title, original title and the year · type / ratings / status row.
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(RequestsFormat.typeEyebrow(for: item))
-                .font(LuneFont.pill)
-                .tracking(1.6)
-                .foregroundStyle(LuneColor.inkSecondary)
-
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.title)
                     .font(.system(size: 52, weight: .semibold))
@@ -540,12 +535,10 @@ private struct RequestDiscoverSheet: View {
             }
 
             HStack(alignment: .center, spacing: 14) {
-                if let year = item.year, year > 0 {
-                    Text(String(year))
-                        .font(LuneFont.cardSubtitle)
-                        .foregroundStyle(LuneColor.inkSecondary)
-                        .luneTabular()
-                }
+                LuneMetaLine([
+                    item.year.flatMap { $0 > 0 ? String($0) : nil },
+                    RequestsFormat.typeLabel(for: item),
+                ])
                 let ratingBadges = LuneShellFormat.ratingBadges(
                     rating: item.rating,
                     ratingVotes: item.ratingVotes,
@@ -559,7 +552,7 @@ private struct RequestDiscoverSheet: View {
                 if item.inLibrary {
                     LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
                 } else if let status = currentStatus, !status.isEmpty {
-                    LuneTelemetryPill(status.capitalized)
+                    RequestStatusLabel(status: status)
                 }
             }
             .fixedSize()
@@ -663,13 +656,15 @@ private struct ExistingRequestSheet: View {
                     .fixedSize()
 
                 VStack(alignment: .leading, spacing: 20) {
-                    LuneTelemetryPill(request.status.uppercased())
-                        .fixedSize(horizontal: false, vertical: true)
-
                     Text(request.title)
-                        .font(.system(size: 48, weight: .semibold))
+                        .font(LuneFont.heroTitle)
+                        .tracking(LuneFont.Tracking.heroTitle)
                         .foregroundStyle(LuneColor.ink)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    // Status sits under the title as a dot beside words, never as a kicker above it.
+                    RequestStatusLabel(status: request.status)
                         .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 14) {

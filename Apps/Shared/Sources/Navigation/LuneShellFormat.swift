@@ -4,14 +4,21 @@ import LuneUI
 
 /// Shared formatting and presentation helpers for the Lune tvOS and iOS app shells.
 enum LuneShellFormat {
+    /// Brand icon semantics (lune-brand v3): Movies is a clapperboard, TV a television, Anime a
+    /// flower (never sparkles), Collections stacked cards.
+    static let moviesIcon = "movieclapper"
+    static let showsIcon = "tv"
+    static let animeIcon = "camera.macro"
+    static let collectionsIcon = "rectangle.stack"
+
     static func libraryIcon(for kind: String) -> String {
         switch kind.lowercased() {
         case "movies":
-            return "film"
+            return moviesIcon
         case "shows":
-            return "tv"
+            return showsIcon
         case "anime":
-            return "sparkles"
+            return animeIcon
         case "music":
             return "music.note"
         default:

@@ -6,6 +6,8 @@ import LuneUI
 /// age rating pill (and the edition pill), then one dot-joined `LuneMetaLine`, then technical
 /// pills. Plain-text parts are never laid out as separate `Text`s with gaps.
 struct MetadataRow: View {
+    /// Leads the meta line in primary semibold (`Continue watching`); see `LuneMetaLine`.
+    var reason: String?
     var ratings: [LuneRatingBadgeItem] = []
     var contentRating: String?
     var edition: String?
@@ -24,28 +26,15 @@ struct MetadataRow: View {
             if let edition = edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
                 LuneGlassPill(edition)
             }
-            LuneMetaLine(metaParts)
+            LuneMetaLine(reason: reason, metaParts)
             ForEach(technicalPills, id: \.self) { pill in
                 LuneGlassPill(pill)
             }
             if isDualAudio {
-                // Lunar Blue is reserved for restrained telemetry such as DUAL audio.
-                LuneTelemetryPill("DUAL AUDIO")
+                // A static fact about the file: a neutral chip. Lunar Blue marks live activity only.
+                LuneGlassPill("DUAL AUDIO")
             }
         }
-    }
-}
-
-/// Eyebrow label ("MOVIE", "CONTINUE WATCHING"): neutral ink, never Lunar Blue.
-struct EyebrowText: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(LuneFont.pill)
-            .tracking(1.2)
-            .foregroundStyle(LuneColor.inkSecondary)
-            .luneTabular()
     }
 }
 

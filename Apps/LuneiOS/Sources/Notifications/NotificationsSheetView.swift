@@ -56,7 +56,7 @@ struct NotificationsSheetView: View {
                                     } label: {
                                         Label("Mark Read", systemImage: "checkmark.circle")
                                     }
-                                    .tint(LuneColor.telemetry)
+                                    .tint(LuneColor.inkSecondary)
                                 }
                             }
                             .contextMenu {

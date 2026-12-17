@@ -297,7 +297,7 @@ struct DetailPillLinks: View {
                 pill(studio, systemImage: "building.2") { navigate(.discover(kind: .studio, value: studio)) }
             }
             ForEach(collections) { collection in
-                pill(collection.name, systemImage: "square.grid.2x2") { navigate(.collection(id: collection.id)) }
+                pill(collection.name, systemImage: LuneShellFormat.collectionsIcon) { navigate(.collection(id: collection.id)) }
             }
         }
         .padding(.horizontal, LuneLayout(sizeClass).horizontalInset)
@@ -481,7 +481,7 @@ struct MediaInfoSections: View {
             }
             Spacer(minLength: 0)
             if stream.isDefault == true { tag("Default") }
-            if stream.forced == true { tag("Forced", color: LuneColor.telemetry) }
+            if stream.forced == true { tag("Forced", color: LuneColor.inkSecondary) }
         }
         .luneTabular()
     }
@@ -500,7 +500,7 @@ struct MediaInfoSections: View {
             Spacer(minLength: 0)
             if let format = subtitle.format, !format.isEmpty { tag(format.uppercased()) }
             if let source = subtitle.source, !source.isEmpty { tag(source.capitalized) }
-            if subtitle.forced == true { tag("Forced", color: LuneColor.telemetry) }
+            if subtitle.forced == true { tag("Forced", color: LuneColor.inkSecondary) }
             if subtitle.requiresBurnIn == true { tag("Burn-in", color: LuneColor.warning) }
         }
     }

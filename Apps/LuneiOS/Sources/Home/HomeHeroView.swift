@@ -3,7 +3,8 @@ import LuneKit
 import LuneUI
 
 struct HomeHeroContent: Hashable {
-    let eyebrow: String
+    /// Why this title is here (`Continue watching`, `Next up`, `New in Movies`): leads the meta line.
+    let reason: String
     let title: String
     let metaParts: [String]
     let ratings: [LuneRatingBadgeItem]
@@ -44,7 +45,7 @@ struct HomeHeroContent: Hashable {
             parts.append(time)
         }
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
-        self.eyebrow = entry.isNextUp ? "Next Up" : "Continue Watching"
+        self.reason = entry.isNextUp ? "Next up" : "Continue watching"
         self.title = displayTitle
         self.metaParts = parts
         self.ratings = LuneShellFormat.ratingBadges(
@@ -73,7 +74,7 @@ struct HomeHeroContent: Hashable {
     }
 
     init(entry: RecentlyAddedEntryDTO, libraryName: String, sources: [RatingSource]) {
-        self.eyebrow = "New in \(libraryName)"
+        self.reason = "New in \(libraryName)"
         switch entry {
         case let .series(series, _, _, _, _):
             var parts: [String] = []
@@ -158,8 +159,6 @@ struct HomeHeroView: View {
             LuneHeroScrim(leftScrim: isRegular ? .standard : .none, includeTopVignette: false)
 
             VStack(alignment: .leading, spacing: 12) {
-                EyebrowText(text: content.eyebrow)
-
                 Text(content.title)
                     .font(LuneFont.heroTitle)
                     .tracking(LuneFont.Tracking.heroTitle)
@@ -168,6 +167,7 @@ struct HomeHeroView: View {
                     .minimumScaleFactor(0.8)
 
                 MetadataRow(
+                    reason: content.reason,
                     ratings: content.ratings,
                     contentRating: content.contentRating,
                     metaParts: content.metaParts,

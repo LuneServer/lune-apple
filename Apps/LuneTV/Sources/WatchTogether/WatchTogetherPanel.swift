@@ -72,7 +72,7 @@ private struct WatchTogetherRoomDetails: View {
                 Text(TogetherCode.format(room.code))
                     .font(.system(size: 62, weight: .bold))
                     .tracking(8)
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.ink)
                     .luneTabular()
                     .padding(.top, 4)
                 Text(room.locked

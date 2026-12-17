@@ -147,7 +147,7 @@ struct ItemDetailView: View {
 
     private func hero(_ item: MediaItemDetailDTO) -> some View {
         DetailHeroBand(artworkPath: item.backdropURL ?? item.posterURL, fallbackTitle: item.title) {
-            eyebrow(item)
+            seriesBreadcrumb(item)
 
             DetailTitle(title: item.title, originalTitle: item.originalTitle)
 
@@ -187,8 +187,10 @@ struct ItemDetailView: View {
         }
     }
 
+    /// An episode links back to its series above the title (navigation, not a kicker). A film
+    /// gets nothing there: no uppercase eyebrow above headings.
     @ViewBuilder
-    private func eyebrow(_ item: MediaItemDetailDTO) -> some View {
+    private func seriesBreadcrumb(_ item: MediaItemDetailDTO) -> some View {
         if item.kind == "episode", let seriesTitle = item.seriesTitle, !seriesTitle.isEmpty {
             let code = DetailFormatting.episodeCode(
                 season: item.seasonNumber,
@@ -211,8 +213,6 @@ struct ItemDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the series")
-        } else {
-            EyebrowText(text: item.kind == "movie" ? "Movie" : item.kind)
         }
     }
 

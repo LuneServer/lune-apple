@@ -76,6 +76,7 @@ struct CreateProfileView: View {
                     }
                 }
             }
+            .toggleStyle(.luneSwitch)
             .navigationTitle("Add Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

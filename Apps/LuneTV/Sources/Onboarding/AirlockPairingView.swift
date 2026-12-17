@@ -60,13 +60,9 @@ struct AirlockPairingView: View {
                 LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 52) {
                     VStack(alignment: .leading, spacing: 24) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("PAIR THIS APPLE TV")
-                                .font(.system(size: 16, weight: .semibold))
-                                .tracking(1.4)
-                                .foregroundStyle(LuneColor.telemetry)
-
                             Text(title)
-                                .font(.system(size: 40, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("On your phone, open Lune → Pair a device to get a code.")
@@ -216,13 +212,9 @@ struct AirlockPendingApprovalView: View {
                 LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 52) {
                     VStack(alignment: .leading, spacing: 24) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("ALMOST THERE")
-                                .font(.system(size: 16, weight: .semibold))
-                                .tracking(1.4)
-                                .foregroundStyle(LuneColor.telemetry)
-
                             Text("Waiting for the server owner to approve this Apple TV")
-                                .font(.system(size: 40, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
                                 .fixedSize(horizontal: false, vertical: true)
 

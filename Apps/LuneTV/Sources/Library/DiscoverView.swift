@@ -106,15 +106,13 @@ struct DiscoverView: View {
                     VStack(alignment: .leading, spacing: 36) {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(kind.label.uppercased())
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .tracking(1.4)
-                                    .foregroundStyle(LuneColor.inkSecondary)
-
                                 Text(value)
                                     .font(LuneFont.heroTitle)
                                     .tracking(LuneFont.Tracking.heroTitle)
                                     .foregroundStyle(LuneColor.ink)
+
+                                // What kind of browse this is, under the title rather than as a kicker.
+                                LuneMetaLine([kind.label])
                             }
 
                             Spacer(minLength: 0)

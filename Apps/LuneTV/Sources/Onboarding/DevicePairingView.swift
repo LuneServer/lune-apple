@@ -85,10 +85,10 @@ struct DevicePairingView: View {
                         // Right column: Verification URL, huge tabular code, live status & actions
                         VStack(alignment: .leading, spacing: 22) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("PAIR THIS APPLE TV")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .tracking(1.4)
-                                    .foregroundStyle(LuneColor.telemetry)
+                                Text("Pair this Apple TV")
+                                    .font(LuneFont.onboardingTitle)
+                                    .tracking(LuneFont.Tracking.onboardingTitle)
+                                    .foregroundStyle(LuneColor.ink)
 
                                 Text("Visit this address and enter the code:")
                                     .font(.system(size: 25, weight: .regular))

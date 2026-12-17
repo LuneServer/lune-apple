@@ -1,7 +1,15 @@
 import CoreFoundation
 
-/// 10-foot corner radius scale derived from `lune-brand/tokens.json`.
+/// Corner radius scale derived from `lune-brand/tokens.json`, sized for the 10-foot Apple TV
+/// canvas (the brand ladder is in web px: chip 4 · control 12 · poster 16 · sheet 24 · card 28).
 public enum LuneRadius {
+    /// Rating and technical spec chips (`4K`, `HDR`, `DUAL`, `TV-14`, IMDb): the brand's `chip`.
+    #if os(tvOS)
+    public static let chip: CGFloat = 6
+    #else
+    public static let chip: CGFloat = 4
+    #endif
+
     /// `12pt` — Small chips, compact badges, and inline tags.
     public static let sm: CGFloat = 12
 

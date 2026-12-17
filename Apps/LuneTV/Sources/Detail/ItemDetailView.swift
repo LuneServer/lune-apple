@@ -161,8 +161,8 @@ public struct ItemDetailView: View {
                 .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
 
             VStack(alignment: .leading, spacing: 18) {
-                // Eyebrow / clickable series breadcrumb
-                eyebrowView(item)
+                // Episodes link back to their series; films need no label above the title.
+                seriesBreadcrumb(item)
 
                 // Title + optional originalTitle
                 VStack(alignment: .leading, spacing: 6) {
@@ -231,7 +231,7 @@ public struct ItemDetailView: View {
     }
 
     @ViewBuilder
-    private func eyebrowView(_ item: MediaItemDetailDTO) -> some View {
+    private func seriesBreadcrumb(_ item: MediaItemDetailDTO) -> some View {
         if item.kind == "episode", let seriesTitle = item.seriesTitle, !seriesTitle.isEmpty {
             let code = DetailFormatting.episodeCode(
                 season: item.seasonNumber,
@@ -244,11 +244,6 @@ public struct ItemDetailView: View {
                 destination: .series(libraryID: item.libraryID, title: seriesTitle),
                 label: label
             )
-        } else {
-            Text(item.kind == "movie" ? "MOVIE" : item.kind.uppercased())
-                .font(LuneFont.pill)
-                .tracking(1.6)
-                .foregroundStyle(LuneColor.inkSecondary)
         }
     }
 
@@ -291,7 +286,7 @@ public struct ItemDetailView: View {
             }
 
             if item.dualAudio == true {
-                LuneTelemetryPill("DUAL AUDIO")
+                LuneGlassPill("DUAL AUDIO")
             }
         }
     }
@@ -692,7 +687,7 @@ public struct ItemDetailView: View {
                         ForEach(item.collections) { collection in
                             LuneGlassNavPill(
                                 collection.name,
-                                systemImage: "square.grid.2x2",
+                                systemImage: LuneShellFormat.collectionsIcon,
                                 value: AppDestination.collection(id: collection.id)
                             )
                         }

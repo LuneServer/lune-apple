@@ -40,7 +40,7 @@ struct CollectionsView: View {
                 MessageStateView(
                     title: "No Collections Yet",
                     message: "Collections appear once your server groups related films together.",
-                    systemImage: "square.grid.2x2"
+                    systemImage: LuneShellFormat.collectionsIcon
                 )
             } else {
                 ScrollView {
@@ -182,7 +182,6 @@ struct CollectionDetailView: View {
                         endPoint: .bottom
                     )
                     VStack(alignment: .leading, spacing: 6) {
-                        EyebrowText(text: "Collection")
                         Text(detail.name)
                             .font(LuneFont.heroTitle)
                             .tracking(LuneFont.Tracking.heroTitle)

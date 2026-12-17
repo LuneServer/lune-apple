@@ -170,17 +170,16 @@ public struct SeriesDetailView: View {
 
     private func heroHeader(_ detail: SeriesDetailDTO) -> some View {
         let preview = featuredEpisode
-        let eyebrowText: String = {
-            if let preview {
-                let code = DetailFormatting.episodeCode(
-                    season: preview.item.seasonNumber,
-                    episode: preview.item.episodeNumber,
-                    absolute: preview.item.absoluteEpisodeNumber
-                )
-                return [code, detail.title].compactMap { $0 }.joined(separator: " · ")
-            }
-            return detail.libraryKind == "anime" ? "ANIME SERIES" : "SERIES"
-        }()
+        // While an episode is previewed its title takes the heading, so the line above says which
+        // series and episode it is. The series itself needs no label: no kicker above headings.
+        let episodeContext: String? = preview.map { preview in
+            let code = DetailFormatting.episodeCode(
+                season: preview.item.seasonNumber,
+                episode: preview.item.episodeNumber,
+                absolute: preview.item.absoluteEpisodeNumber
+            )
+            return [code, detail.title].compactMap { $0 }.joined(separator: " · ")
+        }
         let displayTitle = preview?.item.title ?? detail.title
         let displayOriginalTitle = preview == nil ? detail.originalTitle : preview?.item.originalTitle
         let displayOverview = (preview?.item.overview?.isEmpty == false)
@@ -199,13 +198,13 @@ public struct SeriesDetailView: View {
                 .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
 
             VStack(alignment: .leading, spacing: 18) {
-                // Eyebrow
-                Text(eyebrowText)
-                    .font(LuneFont.pill)
-                    .tracking(preview == nil ? 1.6 : 0.6)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-                    .lineLimit(1)
+                if let episodeContext {
+                    Text(episodeContext)
+                        .font(LuneFont.meta)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .luneTabular()
+                        .lineLimit(1)
+                }
 
                 // Title + optional originalTitle
                 VStack(alignment: .leading, spacing: 6) {
@@ -306,7 +305,7 @@ public struct SeriesDetailView: View {
             }
 
             if item.dualAudio == true {
-                LuneTelemetryPill("DUAL AUDIO")
+                LuneGlassPill("DUAL AUDIO")
             }
         }
     }
@@ -335,7 +334,7 @@ public struct SeriesDetailView: View {
             }
 
             if detail.dualAudio == true {
-                LuneTelemetryPill("DUAL AUDIO")
+                LuneGlassPill("DUAL AUDIO")
             }
         }
     }

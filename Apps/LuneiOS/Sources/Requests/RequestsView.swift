@@ -395,11 +395,6 @@ private struct RequestDiscoverSheet: View {
                     )
 
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(RequestsFormat.typeEyebrow(for: item))
-                            .font(.caption.weight(.semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(LuneColor.inkSecondary)
-
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)
                                 .font(LuneFont.heroTitle)
@@ -448,12 +443,10 @@ private struct RequestDiscoverSheet: View {
 
     private var metaRow: some View {
         FlowLayout(spacing: 10, lineSpacing: 8) {
-            if let year = item.year, year > 0 {
-                Text(String(year))
-                    .font(.subheadline)
-                    .foregroundStyle(LuneColor.inkSecondary)
-                    .luneTabular()
-            }
+            LuneMetaLine([
+                item.year.flatMap { $0 > 0 ? String($0) : nil },
+                RequestsFormat.typeLabel(for: item),
+            ])
             let ratingBadges = LuneShellFormat.ratingBadges(
                 rating: item.rating,
                 ratingVotes: item.ratingVotes,
@@ -467,7 +460,7 @@ private struct RequestDiscoverSheet: View {
             if item.inLibrary {
                 LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
             } else if let status = currentStatus, !status.isEmpty {
-                LuneTelemetryPill(status.capitalized)
+                RequestStatusLabel(status: status)
             }
         }
     }
@@ -557,12 +550,14 @@ private struct ExistingRequestSheet: View {
                     RequestSheetHeader(backdropPath: request.posterURL, posterPath: request.posterURL)
 
                     VStack(alignment: .leading, spacing: 14) {
-                        LuneTelemetryPill(request.status.uppercased())
-
                         Text(request.title)
                             .font(LuneFont.heroTitle)
+                            .tracking(LuneFont.Tracking.heroTitle)
                             .foregroundStyle(LuneColor.ink)
                             .lineLimit(3)
+
+                        // Status under the title as a dot beside words, never as a kicker above it.
+                        RequestStatusLabel(status: request.status)
 
                         HStack(spacing: 10) {
                             if let year = request.year, year > 0 {

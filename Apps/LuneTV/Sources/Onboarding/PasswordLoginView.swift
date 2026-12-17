@@ -41,7 +41,8 @@ struct PasswordLoginView: View {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(requiresTOTP ? "Two-Factor Verification" : "Sign In to Lune")
-                                .font(.system(size: 36, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text(
@@ -113,8 +114,7 @@ struct PasswordLoginView: View {
                                 fieldHeader(
                                     "AUTHENTICATOR OR RECOVERY CODE",
                                     isFocused: focusedField == .totpCode,
-                                    isEmpty: totpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                    accentColor: LuneColor.telemetry
+                                    isEmpty: totpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 )
 
                                 TextField("123456", text: $totpCode)
@@ -204,14 +204,13 @@ struct PasswordLoginView: View {
     private func fieldHeader(
         _ title: String,
         isFocused: Bool,
-        isEmpty: Bool,
-        accentColor: Color? = nil
+        isEmpty: Bool
     ) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
                 .font(.system(size: 16, weight: .semibold))
                 .tracking(1.2)
-                .foregroundStyle(isFocused ? (accentColor ?? LuneColor.ink) : (accentColor ?? LuneColor.inkMuted))
+                .foregroundStyle(isFocused ? LuneColor.ink : LuneColor.inkMuted)
 
             Spacer()
 
@@ -221,7 +220,7 @@ struct PasswordLoginView: View {
                     systemImage: "keyboard"
                 )
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(LuneColor.telemetry)
+                .foregroundStyle(LuneColor.inkSecondary)
                 .transition(.opacity)
             }
         }

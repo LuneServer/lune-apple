@@ -70,15 +70,16 @@ struct PlayerUpNextOverlay: View {
 
     private var shownSeconds: Int? { displayedSeconds ?? countdown }
 
-    private var eyebrow: String {
+    /// Sentence-case context line above the title (never an uppercase kicker).
+    private var contextLabel: String {
         if let code = DetailFormatting.episodeCode(
             season: next.seasonNumber,
             episode: next.episodeNumber,
             absolute: next.absoluteEpisodeNumber
         ) {
-            return "UP NEXT · \(code)"
+            return "Up next · \(code)"
         }
-        return "UP NEXT"
+        return "Up next"
     }
 
     private var metadata: String? {
@@ -99,10 +100,9 @@ struct PlayerUpNextOverlay: View {
         VStack(alignment: .leading, spacing: isRegular ? 10 : 6) {
             Spacer(minLength: 0)
 
-            Text(eyebrow)
-                .font(.caption.weight(.bold))
-                .tracking(1.0)
-                .foregroundStyle(.white.opacity(0.7))
+            Text(contextLabel)
+                .font(LuneFont.meta)
+                .foregroundStyle(.white.opacity(0.8))
                 .luneTabular()
 
             Text(next.title)

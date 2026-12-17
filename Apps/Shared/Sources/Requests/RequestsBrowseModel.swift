@@ -210,12 +210,12 @@ enum RequestsFormat {
     /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
     static func typeBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
         if item.isAnime {
-            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: "sparkles")]
+            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: LuneShellFormat.animeIcon)]
         }
         if item.mediaType == "tv" {
-            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: "tv")]
+            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: LuneShellFormat.showsIcon)]
         }
-        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: "film")]
+        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: LuneShellFormat.moviesIcon)]
     }
 
     /// Top-right rating badge using the effective rating rule, matching lune-web.
@@ -245,12 +245,15 @@ enum RequestsFormat {
         switch status.lowercased() {
         case "available":
             return LunePosterBadgeItem(text: "AVAILABLE", style: .standard)
-        case "approved", "processing":
-            return LunePosterBadgeItem(text: "APPROVED", style: .telemetry)
+        case "processing":
+            // The downloader is working on it right now: the one live request state.
+            return LunePosterBadgeItem(text: "APPROVED", style: .live)
+        case "approved":
+            return LunePosterBadgeItem(text: "APPROVED", style: .standard)
         case "declined":
             return LunePosterBadgeItem(text: "DECLINED", style: .standard)
         default:
-            return LunePosterBadgeItem(text: "REQUESTED", style: .telemetry)
+            return LunePosterBadgeItem(text: "REQUESTED", style: .standard)
         }
     }
 
@@ -269,8 +272,9 @@ enum RequestsFormat {
     }
 
     /// "ANIME" / "TV SERIES" / "MOVIE" eyebrow on the request sheet.
-    static func typeEyebrow(for item: AnnotatedDiscoverItem) -> String {
-        item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE")
+    /// `Anime`, `TV series` or `Movie`, for the meta line (never an uppercase kicker).
+    static func typeLabel(for item: AnnotatedDiscoverItem) -> String {
+        item.isAnime ? "Anime" : (item.mediaType == "tv" ? "TV series" : "Movie")
     }
 
     /// Where "Open in Library" goes for a title the server already has.

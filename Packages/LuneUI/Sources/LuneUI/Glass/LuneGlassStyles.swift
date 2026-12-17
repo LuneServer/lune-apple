@@ -446,8 +446,9 @@ public struct LuneGlassPill: View {
 
 // MARK: - Telemetry Pill
 
-/// Restrained Lunar Blue (`#64D2FF`) Liquid Glass pill for `DUAL AUDIO`, live indicators,
-/// request status and hardware telemetry. Eyebrows, watched counts and chapter kinds are neutral.
+/// Lunar Blue (`#64D2FF` / light `#0071E3`) pill for **live server activity only** (The Live Blue
+/// Rule): a request downloading right now, active stream / hardware telemetry. Static facts about a
+/// title (`DUAL AUDIO`, `Forced`, a settled request status) use `LuneGlassPill`.
 public struct LuneTelemetryPill: View {
     private let text: String
     private let systemImage: String?
@@ -472,7 +473,8 @@ public struct LuneTelemetryPill: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .glassEffect(
-            .regular.tint(LuneColor.telemetry.opacity(0.22)),
+            // The brand's `accent-telemetry-soft` (13%).
+            .regular.tint(LuneColor.telemetry.opacity(0.13)),
             in: Capsule()
         )
         .overlay(

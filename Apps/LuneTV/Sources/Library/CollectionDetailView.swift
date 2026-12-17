@@ -121,7 +121,7 @@ struct CollectionDetailView: View {
 
                     if detail.items.isEmpty {
                         VStack(spacing: 16) {
-                            Image(systemName: "film")
+                            Image(systemName: LuneShellFormat.collectionsIcon)
                                 .font(.system(size: 48, weight: .light))
                                 .foregroundStyle(LuneColor.inkMuted)
                             Text("This collection has no titles yet.")

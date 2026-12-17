@@ -1,8 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// Exact sRGB color tokens from `lune-brand/tokens.json` (Obsidian dark-first palette) with
-/// light-mode counterparts mirroring `lune-web/src/tokens.css` `[data-theme="light"]`.
+/// Exact sRGB color tokens from `lune-brand` design system v3.0 ("The Screen-Lit Room",
+/// `tokens.json` / `tokens.css`), dark-first with the calibrated light counterparts.
+///
+/// The palette deliberately has no brand hue: artwork supplies every colour on screen. The only
+/// saturated tokens are functional: `telemetry` (live server activity) and the status tones.
 ///
 /// Structural, ink, and status tokens are **adaptive**: they resolve against the SwiftUI
 /// environment's color scheme (driven by `LuneAppearance`), so every screen switches between
@@ -30,25 +33,39 @@ public enum LuneColor {
     public static let tone = adaptive(dark: 0xFFFFFF, light: 0x1D1D1F)
 
     // MARK: - Foreground & Ink
-    /// `#FFFFFF` (fixed) — Pure White focused glass platter, progress fills, subtitles, and anything
-    /// drawn on artwork or inside the always-dark player.
+    /// `#FFFFFF` (fixed) — Pure White: the primary pill, the focused white platter, progress fills,
+    /// subtitles, and anything drawn on artwork or inside the always-dark player.
     public static let accent = fixed(0xFFFFFF)
 
-    /// `#09090B` (fixed) — Obsidian ink for labels and icons on the bright focused white platter.
-    public static let onAccent = fixed(0x09090B)
+    /// `#0C0D12` (fixed) — Pill Ink: labels, icons and the resume-progress track inside the white
+    /// pill and on the bright focused white platter.
+    public static let onAccent = fixed(0x0C0D12)
+
+    /// `#E5E5EA` (fixed) — Pill Hover: the white pill's pressed / highlighted fill.
+    public static let accentHighlight = fixed(0xE5E5EA)
+
+    /// `#06070E` (fixed) — Scrim Ink: the near-black, faintly cool base of the eased scrims laid
+    /// over artwork and video under copy. Fixed because copy on artwork is cinema-dark in both themes.
+    public static let scrimInk = fixed(0x06070E)
 
     /// `#F5F5F7` (fixed) — Ink for badges and pills drawn on artwork over a dark translucent backing
     /// (poster badges, `Current`, runtime, `Watched`). Never adapts: the backing is dark in both themes.
     public static let onMedia = fixed(0xF5F5F7)
 
-    /// `#64D2FF` (fixed) — `telemetry` tone for badges on artwork (`DUAL`), legible on the dark backing in both themes.
-    public static let onMediaTelemetry = fixed(0x64D2FF)
+    /// `#64D2FF` (fixed) — Lunar Blue for badges on artwork that mark live server activity (a
+    /// request downloading), legible on the dark backing in both themes. Never static content.
+    public static let onMediaLive = fixed(0x64D2FF)
 
     /// `#F5C451` (fixed) — `warning` tone for badges on artwork (star rating), legible on the dark backing in both themes.
     public static let onMediaWarning = fixed(0xF5C451)
 
-    /// `#FFFFFF` / light `#1D1D1F` — Strongest canvas ink for focused card titles and emphasis.
+    /// `#FFFFFF` / light `#1D1D1F` — Strongest canvas ink for focused card titles and emphasis, and
+    /// the app accent on the canvas (the brand's `text-accent`): the app tint, the Switch's on track.
     public static let inkStrong = adaptive(dark: 0xFFFFFF, light: 0x1D1D1F)
+
+    /// `#09090B` / light `#FFFFFF` — The brand's `text-on-accent`: anything drawn on an `inkStrong`
+    /// fill, such as the Switch's knob when it is on.
+    public static let onInkStrong = adaptive(dark: 0x09090B, light: 0xFFFFFF)
 
     /// `#F5F5F7` / light `#1D1D1F` — Primary text, titles, and wordmark.
     public static let ink = adaptive(dark: 0xF5F5F7, light: 0x1D1D1F)
@@ -56,24 +73,32 @@ public enum LuneColor {
     /// `#A1A1A6` / light `#515154` — Secondary copy, synopses, years, and durations.
     public static let inkSecondary = adaptive(dark: 0xA1A1A6, light: 0x515154)
 
-    /// `#7C7C82` / light `#6E6E73` — Captions, eyebrows, and metadata separators.
+    /// `#7C7C82` / light `#6E6E73` — Captions, group labels, and metadata separators. Below AA for
+    /// body copy on some surfaces: use `inkSecondary` where legibility matters.
     public static let inkMuted = adaptive(dark: 0x7C7C82, light: 0x6E6E73)
 
     // MARK: - Telemetry & Status (adaptive)
-    /// `#64D2FF` / light `#0071E3` — Restrained telemetry only: `DUAL` audio, request status, live / hardware status. Never eyebrows, watched counts or active toggles.
+    /// `#64D2FF` / light `#0071E3` — Lunar Blue, **live server activity only** (The Live Blue Rule):
+    /// a request downloading, a live Watch Together room or pending invite, an unread badge, a
+    /// pairing approval being awaited, active stream / transcode telemetry. Never static content
+    /// (`DUAL`, `Forced`, a request's settled status), icons, hints, labels, selection or actions.
     public static let telemetry = adaptive(dark: 0x64D2FF, light: 0x0071E3)
 
-    /// `#30D158` / light `#1D8F44` — Healthy / connected / Direct Play / available status tone.
-    public static let healthy = adaptive(dark: 0x30D158, light: 0x1D8F44)
+    /// `#30D158` / light `#157A37` — Healthy / connected / Direct Play / available status tone.
+    public static let healthy = adaptive(dark: 0x30D158, light: 0x157A37)
 
-    /// `#F5C451` / light `#B27000` — Warning / transcoding / pending status tone.
-    public static let warning = adaptive(dark: 0xF5C451, light: 0xB27000)
+    /// `#F5C451` / light `#945800` — Warning / degraded / needs-attention status tone.
+    public static let warning = adaptive(dark: 0xF5C451, light: 0x945800)
 
     /// `#FF6961` / light `#D93025` — Danger / auth error / favorite heart / destructive action tone.
     public static let danger = adaptive(dark: 0xFF6961, light: 0xD93025)
 
-    /// `#C80014` (fixed) — High-contrast crimson for destructive labels and icons on bright focused white/glass platters.
-    public static let dangerOnLight = fixed(0xC80014)
+    /// `#0C0D12` / light `#FFFFFF` — Text on a `danger` fill (destructive confirmation).
+    public static let textOnDanger = adaptive(dark: 0x0C0D12, light: 0xFFFFFF)
+
+    /// `#D93025` (fixed) — the brand's light danger tone, for destructive labels and icons on the
+    /// bright focused white platter (≥ 4.5:1 on `#FFFFFF`).
+    public static let dangerOnLight = fixed(0xD93025)
 
     // MARK: - Horizon Mark Gradient Stops (adaptive, `lune-mark.svg` / `lune-mark-light.svg`)
     /// `#FFFFFF` / light `#1D1D1F` — Top stop of the Horizon mark metallic gradient.

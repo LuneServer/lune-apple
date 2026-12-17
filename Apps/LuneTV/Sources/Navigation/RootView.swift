@@ -434,7 +434,7 @@ private struct SignedInShellView: View {
                 }
 
                 if session.collectionsEnabled {
-                    Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                    Tab("Collections", systemImage: LuneShellFormat.collectionsIcon, value: AppTab.collections) {
                         LuneTabNavigationStack(
                             isHomeTab: false,
                             resetToken: tabResetTokens[.collections, default: 0],
@@ -837,10 +837,9 @@ private struct NeedsSetupView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            LuneTelemetryPill("INITIAL SETUP REQUIRED", systemImage: "sparkles")
-
                             Text("Finish Server Setup in a Browser")
-                                .font(.system(size: 38, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("This Lune server hasn't created its administrator account yet. Open the address below on your phone or computer to complete setup.")
@@ -852,7 +851,7 @@ private struct NeedsSetupView: View {
                             if !setupURLString.isEmpty {
                                 Text(setupURLString)
                                     .font(.system(size: 24, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.ink)
                                     .padding(.top, 4)
                             }
 
@@ -919,10 +918,9 @@ private struct TOTPEnrollmentNoticeView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            LuneTelemetryPill("TWO-FACTOR AUTH REQUIRED", systemImage: "lock.shield")
-
                             Text("Enable 2FA for \(user.displayName)")
-                                .font(.system(size: 38, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("Your server administrator requires two-factor authentication before signing in on Apple TV. Scan the QR code or open Lune in a browser to enroll your authenticator app.")
@@ -934,7 +932,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             if !webURLString.isEmpty {
                                 Text(webURLString)
                                     .font(.system(size: 24, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.ink)
                             }
 
                             if let errorMessage {

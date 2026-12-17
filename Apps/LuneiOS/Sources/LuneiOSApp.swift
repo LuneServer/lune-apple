@@ -27,6 +27,9 @@ struct LuneiOSApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // The chrome adds no colour (lune-brand v3, The Artwork Leads Rule): the app tint is
+                // the brand accent (Pure White on dark, Daylight Ink on light), never system blue.
+                .tint(LuneColor.inkStrong)
                 .environment(session)
                 .environment(router)
                 .environment(notifications)

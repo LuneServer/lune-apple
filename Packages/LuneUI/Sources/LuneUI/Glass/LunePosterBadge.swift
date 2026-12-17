@@ -13,7 +13,9 @@ public enum LunePosterBadgeKind: String, Sendable, CaseIterable, Hashable {
 /// Visual tone for a rendered poster badge.
 public enum LunePosterBadgeStyle: Sendable, Hashable {
     case standard
-    case telemetry
+    /// Live server activity only (a request downloading): Lunar Blue. Static facts such as
+    /// `DUAL` or a settled request status are `.standard`.
+    case live
     case rating
 }
 
@@ -75,7 +77,7 @@ public struct LunePosterBadgeItem: Identifiable, Sendable, Hashable {
         }
 
         if enabled.contains(LunePosterBadgeKind.dualAudio.rawValue), isDualAudio {
-            result.append(LunePosterBadgeItem(id: "dual", text: "DUAL", style: .telemetry))
+            result.append(LunePosterBadgeItem(id: "dual", text: "DUAL", style: .standard))
         }
 
         if enabled.contains(LunePosterBadgeKind.seasons.rawValue),
@@ -142,8 +144,8 @@ public struct LunePosterBadge: View {
         switch item.style {
         case .standard:
             return LuneColor.onMedia
-        case .telemetry:
-            return LuneColor.onMediaTelemetry
+        case .live:
+            return LuneColor.onMediaLive
         case .rating:
             return LuneColor.onMediaWarning
         }
@@ -153,8 +155,8 @@ public struct LunePosterBadge: View {
         switch item.style {
         case .standard:
             return Color.white.opacity(0.18)
-        case .telemetry:
-            return LuneColor.onMediaTelemetry.opacity(0.45)
+        case .live:
+            return LuneColor.onMediaLive.opacity(0.45)
         case .rating:
             // Logo chips carry the colour; keep the frame neutral like the other badges.
             return item.rating == nil ? LuneColor.onMediaWarning.opacity(0.38) : Color.white.opacity(0.18)

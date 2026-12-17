@@ -381,7 +381,7 @@ private struct WatchTogetherGroupEditorView: View {
                             }
                             Spacer()
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selected ? LuneColor.telemetry : .secondary)
+                                .foregroundStyle(selected ? LuneColor.ink : .secondary)
                         }
                     }
                 }

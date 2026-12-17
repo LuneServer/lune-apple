@@ -53,7 +53,7 @@ struct CollectionsView: View {
                 .padding(60)
             } else if collections.isEmpty {
                 VStack(spacing: 20) {
-                    Image(systemName: "square.grid.2x2")
+                    Image(systemName: LuneShellFormat.collectionsIcon)
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
                     Text("No Collections Yet")

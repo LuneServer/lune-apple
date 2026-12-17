@@ -753,6 +753,14 @@ struct AetherPlayerView: View {
                 // Title (left) + transport actions (right), above the scrubber like AVKit
                 HStack(alignment: .bottom, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
+                        Text(activeTitle ?? itemDetail?.title ?? "")
+                            .font(LuneFont.overlayTitle)
+                            .tracking(LuneFont.Tracking.overlayTitle)
+                            .foregroundStyle(LuneColor.ink)
+                            .lineLimit(1)
+
+                        // Which series and episode, as a sentence-case meta line under the title
+                        // (no uppercase kicker above it).
                         if let detail = itemDetail,
                            detail.kind == "episode",
                            let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
@@ -761,17 +769,12 @@ struct AetherPlayerView: View {
                                 episode: detail.episodeNumber,
                                 absolute: detail.absoluteEpisodeNumber
                             )
-                            Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
-                                .font(LuneFont.pill)
-                                .tracking(1.4)
-                                .foregroundStyle(LuneColor.accent.opacity(0.7))
+                            Text([seriesTitle, code].compactMap { $0 }.joined(separator: " · "))
+                                .font(LuneFont.meta)
+                                .foregroundStyle(LuneColor.accent.opacity(0.8))
                                 .luneTabular()
+                                .lineLimit(1)
                         }
-
-                        Text(activeTitle ?? itemDetail?.title ?? "")
-                            .font(.system(size: 38, weight: .semibold))
-                            .foregroundStyle(LuneColor.ink)
-                            .lineLimit(1)
 
                         // AVKit-style content badges (4K, Dolby Vision, Atmos…), shown only
                         // while the scrubber is focused, like the native transport bar.

@@ -448,22 +448,23 @@ struct LunePlayerView: View {
             .accessibilityLabel("Close")
 
             VStack(alignment: .leading, spacing: 2) {
+                Text(itemDetail?.title ?? activeTitle ?? "")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                // Series and episode as a sentence-case line under the title, not a kicker above it.
                 if let detail = itemDetail, detail.kind == "episode", let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
                     let code = DetailFormatting.episodeCode(
                         season: detail.seasonNumber,
                         episode: detail.episodeNumber,
                         absolute: detail.absoluteEpisodeNumber
                     )
-                    Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
-                        .font(.caption.weight(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(.white.opacity(0.7))
+                    Text([seriesTitle, code].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.75))
                         .luneTabular()
+                        .lineLimit(1)
                 }
-                Text(itemDetail?.title ?? activeTitle ?? "")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
                 if !formatPills.isEmpty {
                     Text(formatPills.joined(separator: " · "))
                         .font(.caption2.weight(.semibold))

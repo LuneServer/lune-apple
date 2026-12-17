@@ -24,7 +24,7 @@ struct LibrariesHomeView: View {
                         }
                     }
                     if session.collectionsEnabled {
-                        row("Collections", systemImage: "square.grid.2x2") { navigate(.collections) }
+                        row("Collections", systemImage: LuneShellFormat.collectionsIcon) { navigate(.collections) }
                     }
                 }
             }
