@@ -384,7 +384,11 @@ public struct SeriesDetailView: View {
         GlassEffectContainer(spacing: 20) {
             HStack(spacing: 20) {
                 if let ep = heroEpisode {
-                    LunePrimaryButton(primaryPlayTitle, systemImage: "play.fill") {
+                    LunePrimaryButton(
+                        primaryPlayTitle,
+                        systemImage: "play.fill",
+                        progress: DetailFacts.resumeFraction(ep.progress, fallbackDurationMS: ep.item.durationMS)
+                    ) {
                         let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
                         router.play(
                             itemID: ep.item.id,
@@ -432,7 +436,7 @@ public struct SeriesDetailView: View {
     }
 
     private func moreMenu(_ detail: SeriesDetailDTO) -> some View {
-        LuneGlassMenu("More", systemImage: "ellipsis") {
+        LuneGlassMenu("More", systemImage: "ellipsis", minHeight: 60) {
             if let ep = heroEpisode, heroEpisodeInProgress {
                 Button {
                     router.play(

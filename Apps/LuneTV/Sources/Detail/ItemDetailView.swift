@@ -314,7 +314,11 @@ public struct ItemDetailView: View {
     private func actionBar(_ item: MediaItemDetailDTO) -> some View {
         GlassEffectContainer(spacing: 20) {
             HStack(spacing: 20) {
-                LunePrimaryButton(primaryPlayTitle, systemImage: "play.fill") {
+                LunePrimaryButton(
+                    primaryPlayTitle,
+                    systemImage: "play.fill",
+                    progress: DetailFacts.resumeFraction(item.progress, fallbackDurationMS: item.durationMS)
+                ) {
                     launchPlayback(item: item, startPositionMS: isInProgress ? item.progress?.positionMS : 0)
                 }
                 .focused($defaultFocusTarget, equals: .play)
@@ -375,7 +379,7 @@ public struct ItemDetailView: View {
 
     /// Start Over, Version, Favourite, Mark Watched, Audio & Subtitles and Media Info.
     private func moreMenu(_ item: MediaItemDetailDTO) -> some View {
-        LuneGlassMenu("More", systemImage: "ellipsis") {
+        LuneGlassMenu("More", systemImage: "ellipsis", minHeight: 60) {
             if isInProgress {
                 Button {
                     launchPlayback(item: item, startPositionMS: 0)

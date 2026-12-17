@@ -99,7 +99,7 @@ public struct LunePosterCard: View {
                 // Subtle bottom scrim for progress bar contrast
                 if clampedProgress != nil {
                     LinearGradient(
-                        colors: [.clear, Color.black.opacity(0.55)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.55)],
                         startPoint: .top,
                         endPoint: .bottom
                     )

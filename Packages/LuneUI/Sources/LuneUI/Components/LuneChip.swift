@@ -47,7 +47,9 @@ public struct LuneChip: View {
                 .tracking(LuneFont.Tracking.pill)
                 .luneTabular()
         }
-        .font(LuneFont.meta)
+        // The brand's small spec-badge size (lune-brand v3, Rating & Spec Chips): quieter than the
+        // meta line beside it, so a row of chips doesn't outweigh the title or re-wrap.
+        .font(LuneFont.pill)
         .foregroundStyle(foregroundColor)
         .lineLimit(1)
         .padding(.horizontal, Self.horizontalPadding)

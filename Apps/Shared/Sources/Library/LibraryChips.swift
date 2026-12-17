@@ -87,31 +87,13 @@ private struct LibraryGenreChipLabel: View {
     }
 }
 
-/// A quiet content-rating label (`PG-13`, `TV-MA`) for the library preview: a hairline outline on
-/// the canvas, not glass (static facts aren't controls).
+/// A quiet content-rating label (`PG-13`, `TV-MA`) for the library preview: the shared `LuneChip`
+/// (a quiet tinted label, not glass: static facts aren't controls).
 struct LibraryContentRatingChip: View {
     let text: String
 
-    #if os(tvOS)
-    private static let insets = EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10)
-    private static let lineWidth: CGFloat = 1.5
-    #else
-    private static let insets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
-    private static let lineWidth: CGFloat = 1
-    #endif
-
     var body: some View {
-        Text(text)
-            .font(LuneFont.pill)
-            .tracking(LuneFont.Tracking.pill)
-            .foregroundStyle(LuneColor.ink)
-            .luneTabular()
-            .lineLimit(1)
-            .padding(Self.insets)
-            .overlay(
-                RoundedRectangle(cornerRadius: LuneRadius.chip, style: .continuous)
-                    .strokeBorder(LuneColor.tone.opacity(0.3), lineWidth: Self.lineWidth)
-            )
+        LuneChip(text)
             .accessibilityLabel("Rated \(text)")
     }
 }

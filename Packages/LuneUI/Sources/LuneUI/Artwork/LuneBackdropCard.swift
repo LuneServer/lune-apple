@@ -99,7 +99,7 @@ public struct LuneBackdropCard: View {
                 // Subtle bottom scrim for progress bar contrast
                 if clampedProgress != nil {
                     LinearGradient(
-                        colors: [.clear, Color.black.opacity(0.58)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.58)],
                         startPoint: .top,
                         endPoint: .bottom
                     )

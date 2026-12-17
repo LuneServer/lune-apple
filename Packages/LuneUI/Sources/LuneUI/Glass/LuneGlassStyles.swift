@@ -179,6 +179,28 @@ private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
     }
 }
 
+extension View {
+    /// The secondary-control chrome of the glass button family: system Liquid Glass at rest, the
+    /// white focus platter with a lift on tvOS focus, neutral tinted glass when selected. For a
+    /// custom control that must match `LuneSecondaryGlassButton` (pair it with
+    /// `LuneNoPlatterButtonStyle` and switch the label to `LuneColor.onAccent` while focused).
+    public func luneGlassControl<S: Shape>(
+        in shape: S,
+        isFocused: Bool,
+        isSelected: Bool = false,
+        focusScale: CGFloat = 1.04
+    ) -> some View {
+        modifier(
+            LuneGlassControlChrome(
+                shape: shape,
+                isFocused: isFocused,
+                isSelected: isSelected,
+                focusScale: focusScale
+            )
+        )
+    }
+}
+
 // MARK: - Secondary Glass Button
 
 /// Secondary action as a system Liquid Glass capsule ("Details", "Start Over", "Switch Server",
@@ -426,6 +448,7 @@ public struct LuneGlassMenu<Content: View>: View {
     private let systemImage: String?
     private let isActive: Bool
     private let showChevron: Bool
+    private let minHeight: CGFloat?
     private let content: Content
 
     @FocusState private var isFocused: Bool
@@ -435,12 +458,14 @@ public struct LuneGlassMenu<Content: View>: View {
         systemImage: String? = nil,
         isActive: Bool = false,
         showChevron: Bool = false,
+        minHeight: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.systemImage = systemImage
         self.isActive = isActive
         self.showChevron = showChevron
+        self.minHeight = minHeight
         self.content = content()
     }
 
@@ -448,13 +473,30 @@ public struct LuneGlassMenu<Content: View>: View {
         Menu {
             content
         } label: {
-            LuneGlassMenuLabel(
-                title,
-                systemImage: systemImage,
-                isActive: isActive,
-                isFocused: isFocused,
-                showChevron: showChevron
-            )
+            if let minHeight {
+                // Sized like a `LuneSecondaryGlassButton` with the same `minHeight`, so a menu
+                // (More, Season) sits level with the action pills beside it.
+                Group {
+                    if let systemImage {
+                        Label(title, systemImage: systemImage)
+                    } else {
+                        Text(title)
+                    }
+                }
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
+                .luneTabular()
+                .padding(.horizontal, 20)
+                .frame(minHeight: minHeight)
+            } else {
+                LuneGlassMenuLabel(
+                    title,
+                    systemImage: systemImage,
+                    isActive: isActive,
+                    isFocused: isFocused,
+                    showChevron: showChevron
+                )
+            }
         }
         .buttonStyle(.glass)
         .tint(isActive ? LuneColor.tone.opacity(0.24) : nil)

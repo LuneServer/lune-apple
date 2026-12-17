@@ -37,7 +37,7 @@ struct DetailHeroBand<Content: View>: View {
                 .overlay {
                     LinearGradient(
                         stops: [
-                            .init(color: .black.opacity(0.35), location: 0),
+                            .init(color: LuneColor.scrimInk.opacity(0.35), location: 0),
                             .init(color: .clear, location: 0.22),
                             .init(color: .clear, location: 0.5),
                             .init(color: LuneColor.canvas, location: 1),
