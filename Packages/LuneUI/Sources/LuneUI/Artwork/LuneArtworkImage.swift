@@ -183,7 +183,7 @@ public struct LuneArtworkImage: View {
     }
 }
 
-private nonisolated func decodeFetched(
+nonisolated func decodeFetched(
     path: String,
     fetcher: ArtworkFetcher,
     pixelSize: CGSize,

@@ -17,7 +17,16 @@ import UIKit
 public enum LuneColor {
     // MARK: - Surfaces & Structural (adaptive)
     /// `#09090B` / light `#F5F5F7` — Canvas behind every screen and hero scrim floor.
-    public static let canvas = adaptive(dark: 0x09090B, light: 0xF5F5F7)
+    public static let canvas = adaptive(dark: canvasDarkHex, light: canvasLightHex)
+
+    static let canvasDarkHex: UInt32 = 0x09090B
+    static let canvasLightHex: UInt32 = 0xF5F5F7
+
+    /// The canvas resolved for one appearance, for drawing outside SwiftUI (the ambient wash's
+    /// veil is baked into its bitmap off the main thread).
+    static func canvasCGColor(dark: Bool) -> CGColor {
+        uiColor(dark ? canvasDarkHex : canvasLightHex).cgColor
+    }
 
     /// `#141417` / light `#FFFFFF` — Surface for poster placeholders, non-glass fallbacks, and row bases.
     public static let surface = adaptive(dark: 0x141417, light: 0xFFFFFF)

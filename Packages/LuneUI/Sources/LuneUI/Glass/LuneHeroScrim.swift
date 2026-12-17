@@ -118,4 +118,69 @@ public extension View {
         background(LuneColor.canvas)
             .environment(\.colorScheme, .dark)
     }
+
+    /// A page's hero band that opens into the screen-lit room: in Dark, with a `LuneAmbientWash`
+    /// mounted, the band has no canvas floor of its own, so the room shows beneath its copy and
+    /// its artwork's foot dissolves into the room (`luneFadesIntoRoom()`) instead of ending on a
+    /// flat canvas strip. In Light it keeps the dark floor and its clean edge, exactly like
+    /// `luneCinemaBand()`.
+    func luneCinemaBand(opensIntoRoom: Bool) -> some View {
+        modifier(LuneCinemaBandModifier(opensIntoRoom: opensIntoRoom))
+    }
+
+    /// Dissolves the foot of a band's artwork (over its scrim) into the room across
+    /// `LuneAmbient.footFade` (lune-web's `64px` hero mask), inside a
+    /// `luneCinemaBand(opensIntoRoom: true)` band. Elsewhere, and in Light, it does nothing and
+    /// the scrim lands on the band's canvas floor as before. Apply it to the artwork layer.
+    ///
+    /// Drawn as a short strip of the room over the foot rather than a mask over the artwork, so
+    /// only that strip is composited offscreen, not the whole hero.
+    func luneFadesIntoRoom(length: CGFloat = LuneAmbient.footFade) -> some View {
+        modifier(LuneFadesIntoRoomModifier(length: length))
+    }
+}
+
+private struct LuneBandOpensIntoRoomKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var luneBandOpensIntoRoom: Bool {
+        get { self[LuneBandOpensIntoRoomKey.self] }
+        set { self[LuneBandOpensIntoRoomKey.self] = newValue }
+    }
+}
+
+private struct LuneCinemaBandModifier: ViewModifier {
+    let opensIntoRoom: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(LuneAmbientFocus.self) private var room: LuneAmbientFocus?
+
+    func body(content: Content) -> some View {
+        let showsRoom = opensIntoRoom && room != nil && colorScheme == .dark
+        content
+            .background(showsRoom ? Color.clear : LuneColor.canvas)
+            .environment(\.luneBandOpensIntoRoom, showsRoom)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct LuneFadesIntoRoomModifier: ViewModifier {
+    let length: CGFloat
+
+    @Environment(\.luneBandOpensIntoRoom) private var opensIntoRoom
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if opensIntoRoom {
+                LuneAmbientWashSlice()
+                    .mask {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    }
+                    .frame(height: length)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
 }

@@ -70,6 +70,8 @@ public struct LunePosterCard: View {
             .frame(width: width, alignment: .leading)
         }
         .frame(width: width, alignment: .leading)
+        // Lights the room while focused, on screens whose wash follows focus.
+        .luneAmbientFocusSource(artworkPath, isFocused: isFocused)
     }
 
     @ViewBuilder
