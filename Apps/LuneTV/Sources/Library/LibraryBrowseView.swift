@@ -2,9 +2,13 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// 6-column 2:3 poster grid for browsing Movies, TV Shows, Anime, or other libraries
-/// with facet-driven Liquid Glass filtering and automatic (infinite-scroll) pagination. Loading and
-/// paging live in the shared `LibraryBrowseModel` (also used by iOS).
+/// A library as a preview band above a 6-column 2:3 poster wall, with a slim filter row (Shuffle,
+/// Filters, genre chips) and automatic (infinite-scroll) pagination. Loading and paging live in the
+/// shared `LibraryBrowseModel`; the band's debounced title, lazy synopsis and Play/Pause playback
+/// in the shared `LibraryPreviewModel` (both also used by iOS).
+///
+/// The band is a `safeAreaBar`, so the wall scrolls under it with the soft top edge and the focus
+/// engine keeps the focused row clear of it. Play/Pause on the Siri Remote plays the focused poster.
 struct LibraryBrowseView: View {
     let library: LibraryDTO
 
@@ -15,6 +19,9 @@ struct LibraryBrowseView: View {
     @State private var filterState = LibraryFilterState()
     /// Two rows of the 6-column grid ahead of the end start the next page.
     @State private var model: LibraryBrowseModel
+    @State private var preview = LibraryPreviewModel()
+    /// The poster holding focus (`LibraryBrowseEntry.id`); `nil` when focus is off the wall.
+    @FocusState private var focusedEntryID: String?
 
     init(library: LibraryDTO) {
         self.library = library
@@ -36,6 +43,54 @@ struct LibraryBrowseView: View {
 
     private func refresh() async {
         await model.refresh(client: session.client, filter: filterState, ratingSource: session.primaryRatingSource)
+    }
+
+    private func entry(withID id: String?) -> LibraryBrowseEntry? {
+        guard let id else { return nil }
+        return model.entries.first { $0.id == id }
+    }
+
+    /// Play/Pause on the focused poster: resume a film, or play a series' next-up episode.
+    private func playFocusedEntry() {
+        guard let entry = entry(withID: focusedEntryID) else { return }
+        Task {
+            await preview.play(entry, client: session.client, router: router, navigate: navigate)
+        }
+    }
+
+    /// Opens a random title from the loaded wall (other than the one in the band).
+    private func shuffle() {
+        let pool = model.entries.count > 1
+            ? model.entries.filter { $0.id != preview.settled?.id }
+            : model.entries
+        guard let pick = pool.randomElement() else { return }
+        navigate(pick.detailDestination)
+    }
+
+    private var filterBar: some View {
+        LibraryFilterBar(
+            libraryKind: library.kind,
+            facets: model.facets,
+            ratingSource: session.primaryRatingSource,
+            state: $filterState,
+            canShuffle: !model.entries.isEmpty,
+            onShuffle: shuffle
+        )
+    }
+
+    private var previewBand: some View {
+        LibraryPreviewBand(
+            content: preview.settled.map {
+                LibraryPreviewContent(entry: $0, ratingSources: session.activeRatingSources)
+            },
+            overview: preview.settled.flatMap { preview.overview(for: $0) },
+            restingTitle: library.name,
+            restingMeta: [
+                hasMoreItems ? nil : (model.entries.count == 1 ? "1 title" : "\(model.entries.count) titles"),
+                filterState.genre,
+            ],
+            isStartingPlayback: preview.isStartingPlayback
+        )
     }
 
     var body: some View {
@@ -66,13 +121,8 @@ struct LibraryBrowseView: View {
                 .padding(60)
             } else if model.entries.isEmpty {
                 VStack(spacing: 0) {
-                    LibraryFilterBar(
-                        libraryKind: library.kind,
-                        facets: model.facets,
-                        ratingSource: session.primaryRatingSource,
-                        state: $filterState
-                    )
-                    .padding(.top, 12)
+                    filterBar
+                        .padding(.top, 12)
 
                     Spacer(minLength: 0)
 
@@ -102,18 +152,13 @@ struct LibraryBrowseView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 24) {
-                        LibraryFilterBar(
-                            libraryKind: library.kind,
-                            facets: model.facets,
-                            ratingSource: session.primaryRatingSource,
-                            state: $filterState
-                        )
-                        .padding(.top, 12)
+                        filterBar
 
                         LazyVGrid(columns: columns, spacing: 56) {
                             let prefetchIDs = model.prefetchIDs
                             ForEach(model.entries) { entry in
                                 card(for: entry)
+                                    .focused($focusedEntryID, equals: entry.id)
                                     .onAppear {
                                         if prefetchIDs.contains(entry.id) {
                                             Task {
@@ -149,7 +194,18 @@ struct LibraryBrowseView: View {
                     .padding(.bottom, 80)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    previewBand
+                }
+                // Delivered while a descendant (the focused poster) holds focus.
+                .onPlayPauseCommand(perform: playFocusedEntry)
             }
+        }
+        .onChange(of: focusedEntryID) { _, id in
+            preview.focus(entry(withID: id), client: session.client)
+        }
+        .onChange(of: model.entries) { _, entries in
+            preview.retain(in: entries)
         }
         .task(id: library.id) {
             await model.loadFacets(client: session.client)

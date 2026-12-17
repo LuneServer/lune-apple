@@ -1,0 +1,119 @@
+import SwiftUI
+import LuneKit
+import LuneUI
+
+/// The fixed band above the library wall: the focused poster's title, a meta line with quiet
+/// chips, a 3-line synopsis and the remote hint. On tvOS focus is hover, so the preview sits
+/// *above* the wall rather than beside it: a left panel would fight the sidebar (a swipe left
+/// from column one opens it) and a right panel would cut the 6-column wall to 4.
+///
+/// Nothing here is focusable — focus can't be in two places. The remote's Play/Pause plays the
+/// focused poster instead (`LibraryBrowseView`), and the hint says so.
+struct LibraryPreviewBand: View {
+    /// The settled title, or `nil` before focus first rests on the wall.
+    let content: LibraryPreviewContent?
+    let overview: String?
+    /// Shown until a title settles: the library's name and what the wall is showing.
+    let restingTitle: String
+    let restingMeta: [String?]
+    let isStartingPlayback: Bool
+
+    /// Band height inside the safe area: with the 60pt top inset, about 37% of a 1080pt screen.
+    static let height: CGFloat = 340
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let content {
+                preview(content)
+                    .id(content.id)
+                    .transition(.opacity)
+            } else {
+                resting
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.horizontal, LuneSpacing.tabRootGridInset) // aligned with the poster grid
+        .frame(height: Self.height, alignment: .topLeading)
+        // Opaque canvas behind the copy so posters scrolling up under the band never sit
+        // beneath the synopsis; the last stretch fades so the wall slides in softly.
+        .background(alignment: .top) {
+            LinearGradient(
+                stops: [
+                    .init(color: LuneColor.canvas, location: 0),
+                    .init(color: LuneColor.canvas, location: 0.86),
+                    .init(color: LuneColor.canvas.opacity(0), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: [.top, .horizontal])
+        }
+        .animation(reduceMotion ? nil : LuneMotion.previewCrossfade, value: content?.id)
+        .allowsHitTesting(false)
+    }
+
+    private func preview(_ content: LibraryPreviewContent) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(content.title)
+                .font(LuneFont.heroTitle)
+                .tracking(LuneFont.Tracking.heroTitle)
+                .foregroundStyle(LuneColor.inkStrong)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: 1320, alignment: .leading)
+
+            HStack(spacing: 14) {
+                if !content.ratingBadges.isEmpty {
+                    LuneRatingBadgesView(items: content.ratingBadges)
+                }
+                if let rating = content.contentRating, !rating.isEmpty {
+                    LibraryContentRatingChip(text: rating)
+                }
+                LuneMetaLine(content.metaParts)
+            }
+            .padding(.top, 14)
+
+            Text(overview ?? " ")
+                .font(LuneFont.body)
+                .foregroundStyle(LuneColor.inkSecondary)
+                .lineSpacing(4)
+                .lineLimit(3, reservesSpace: true)
+                .frame(maxWidth: 1080, alignment: .leading)
+                .padding(.top, 16)
+                .animation(reduceMotion ? nil : LuneMotion.previewSettle, value: overview)
+
+            hint
+                .padding(.top, 18)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var hint: some View {
+        Group {
+            if isStartingPlayback {
+                Text("Starting…")
+            } else {
+                Text("\(Image(systemName: "playpause.fill")) Play · Select for details")
+            }
+        }
+        .font(LuneFont.cardSubtitle)
+        .foregroundStyle(LuneColor.inkSecondary)
+        .accessibilityLabel("Press Play/Pause to play, or Select for details")
+    }
+
+    private var resting: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(restingTitle)
+                .font(LuneFont.heroTitle)
+                .tracking(LuneFont.Tracking.heroTitle)
+                .foregroundStyle(LuneColor.inkStrong)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            LuneMetaLine(restingMeta)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

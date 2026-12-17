@@ -68,6 +68,19 @@ struct LibraryFilterState: Sendable, Hashable {
             || animeScope != .all
     }
 
+    /// How many filters are set inside the Filters menu: everything except the genre, which has
+    /// its own chip row, and the sort, which only orders the wall.
+    var menuFilterCount: Int {
+        [
+            contentRating != nil,
+            year != nil || decade != nil,
+            minRating != nil,
+            watched != .all,
+            onlyFavorites,
+            animeScope != .all,
+        ].filter { $0 }.count
+    }
+
     mutating func resetFilters() {
         genre = nil
         contentRating = nil
