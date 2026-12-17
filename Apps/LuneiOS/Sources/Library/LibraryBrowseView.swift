@@ -44,7 +44,13 @@ struct LibraryBrowseView: View {
 
     var body: some View {
         content
-            .background(LuneColor.canvas.ignoresSafeArea())
+            .background { LuneAmbientBackground().ignoresSafeArea() }
+            // The room takes the previewed title's picture; without the iPad card, the first poster.
+            .luneAmbientSource(
+                showsPreviewCard
+                    ? (preview.settled ?? model.entries.first).flatMap { $0.backdropURL ?? $0.posterURL }
+                    : model.entries.first?.posterURL
+            )
             .navigationTitle(library.name)
             .toolbarTitleDisplayMode(.large)
             .toolbar {

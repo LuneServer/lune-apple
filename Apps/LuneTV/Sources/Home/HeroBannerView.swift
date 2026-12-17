@@ -52,6 +52,7 @@ struct HeroBannerView: View {
             .frame(height: Self.height)
             .clipped()
             .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true))
+            .luneFadesIntoRoom()
 
             lockup
                 .padding(.horizontal, 80)
@@ -59,8 +60,9 @@ struct HeroBannerView: View {
                 .padding(.bottom, 32)
         }
         .frame(height: Self.height)
-        // Artwork stays dark in Light mode too (lune-web's dark hero band).
-        .luneCinemaBand()
+        // Artwork stays dark in Light mode too (lune-web's dark hero band); in Dark its foot
+        // dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .focusSection()
         .onChange(of: hasFocus, initial: true) { _, focused in
             onFocusChange?(focused)

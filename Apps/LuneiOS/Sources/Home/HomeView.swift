@@ -135,7 +135,9 @@ struct HomeView: View {
                 content
             }
         }
-        .background(LuneColor.canvas)
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the hero's picture.
+        .luneAmbientSource(hero?.backdropPath)
         .navigationTitle("Home")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar { AccountToolbarItem() }

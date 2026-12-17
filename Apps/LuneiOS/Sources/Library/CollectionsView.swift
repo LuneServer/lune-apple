@@ -76,7 +76,9 @@ struct CollectionsView: View {
                 .refreshable { await reload() }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first collection's picture.
+        .luneAmbientSource(collections.first.flatMap { $0.posterURL ?? $0.backdropURL })
         .navigationTitle("Collections")
         .toolbar {
             if sizeClass == .regular {

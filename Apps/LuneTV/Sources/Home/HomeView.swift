@@ -184,7 +184,7 @@ struct HomeView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if isLoading && heroContent == nil && libraryShelves.isEmpty {
                 VStack(spacing: 24) {
@@ -335,6 +335,8 @@ struct HomeView: View {
                 }
             }
         }
+        // The hero's picture, or the focused card below it.
+        .luneAmbientSource(heroContent?.backdropPath, followsFocus: true)
         .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
             if didSkipInitialFetch {
                 didSkipInitialFetch = false

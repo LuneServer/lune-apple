@@ -133,7 +133,9 @@ struct MyListView: View {
                 .refreshable { await loadLists() }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first poster on the list.
+        .luneAmbientSource(currentItems.first?.posterURL)
         .navigationTitle("My List")
         .toolbar {
             if sizeClass == .regular {

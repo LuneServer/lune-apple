@@ -136,6 +136,8 @@ private struct SignedInShellView: View {
     @State private var profileTabAvatar: UIImage?
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @FocusState private var isHomeContentFocused: Bool
+    /// The screen-lit room behind every tab: screens publish their picture into it.
+    @State private var ambient = LuneAmbientFocus()
 
     #if DEBUG
     @State private var didApplyDebugLibraryTab = false
@@ -364,6 +366,12 @@ private struct SignedInShellView: View {
             onSettings: { router.showSettings = true },
             onProfile: { router.showProfileSwitcher = true }
         ))
+        // One wash behind the whole TabView, so the sidebar glass takes its colour too. Covers
+        // (Settings, the player) sit outside it: playback is always cinema-dark.
+        .background {
+            LuneAmbientWash(focus: ambient)
+        }
+        .environment(ambient)
         .task {
             // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
             // One run loop after the shell appears, so the hero button exists.

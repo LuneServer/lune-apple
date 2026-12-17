@@ -34,7 +34,7 @@ struct MyListView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if isLoading && watchlistItems.isEmpty && favoriteItems.isEmpty {
                 ProgressView()
@@ -103,6 +103,8 @@ struct MyListView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused poster; before that, the first one.
+        .luneAmbientSource(currentItems.first?.posterURL, followsFocus: true)
         .safeAreaBar(edge: .top) {
             HStack {
                 GlassEffectContainer(spacing: 22) {

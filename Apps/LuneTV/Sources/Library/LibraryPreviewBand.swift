@@ -20,6 +20,8 @@ struct LibraryPreviewBand: View {
 
     /// Band height inside the safe area: with the 60pt top inset, about 37% of a 1080pt screen.
     static let height: CGFloat = 340
+    /// The band's foot, where the wall fades in beneath it.
+    private static let footFade: CGFloat = 48
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -37,18 +39,18 @@ struct LibraryPreviewBand: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(.horizontal, LuneSpacing.tabRootGridInset) // aligned with the poster grid
         .frame(height: Self.height, alignment: .topLeading)
-        // Opaque canvas behind the copy so posters scrolling up under the band never sit
-        // beneath the synopsis; the last stretch fades so the wall slides in softly.
+        // The room itself, opaque, behind the copy: posters scrolling up under the band never sit
+        // beneath the synopsis, yet the band keeps the room's colour. The last stretch fades so
+        // the wall slides in softly; only that stretch is masked (composited offscreen).
         .background(alignment: .top) {
-            LinearGradient(
-                stops: [
-                    .init(color: LuneColor.canvas, location: 0),
-                    .init(color: LuneColor.canvas, location: 0.86),
-                    .init(color: LuneColor.canvas.opacity(0), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            VStack(spacing: 0) {
+                LuneAmbientWashSlice()
+                LuneAmbientWashSlice()
+                    .mask {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    }
+                    .frame(height: Self.footFade)
+            }
             .ignoresSafeArea(edges: [.top, .horizontal])
         }
         .animation(reduceMotion ? nil : LuneMotion.previewCrossfade, value: content?.id)

@@ -201,7 +201,9 @@ struct SearchView: View {
             .padding(.vertical, 8)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first result's poster.
+        .luneAmbientSource(trimmedQuery.isEmpty ? nil : (seriesResults.first?.posterURL ?? itemResults.first?.posterURL))
         .navigationTitle("Search")
         .toolbar { AccountToolbarItem() }
         .overlay(alignment: .top) {

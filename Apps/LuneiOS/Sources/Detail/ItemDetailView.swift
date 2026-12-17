@@ -70,7 +70,8 @@ struct ItemDetailView: View {
                 }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        .luneAmbientSource(item.flatMap { $0.backdropURL ?? $0.posterURL })
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showMediaInfo) {

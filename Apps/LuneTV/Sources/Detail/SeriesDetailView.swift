@@ -126,7 +126,7 @@ public struct SeriesDetailView: View {
 
     public var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if let detail {
                 detailContent(detail)
@@ -143,6 +143,7 @@ public struct SeriesDetailView: View {
                 errorState
             }
         }
+        .luneAmbientSource(detail.flatMap { $0.backdropURL ?? $0.posterURL })
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: focusedEpisodeID) {
@@ -291,10 +292,12 @@ public struct SeriesDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
+            .luneFadesIntoRoom()
         }
         .clipped()
-        // Artwork stays dark in Light mode too (lune-web's dark header band).
-        .luneCinemaBand()
+        // Artwork stays dark in Light mode too (lune-web's dark header band); in Dark its foot
+        // dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .focusSection()
         // Coming back up from the tabs always lands on Play, which also scrolls the hero back in.
         .defaultFocus($defaultFocusTarget, .play, priority: .userInitiated)

@@ -95,7 +95,7 @@ struct LibraryBrowseView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if model.isLoading && model.entries.isEmpty {
                 VStack(spacing: 20) {
@@ -201,6 +201,9 @@ struct LibraryBrowseView: View {
                 .onPlayPauseCommand(perform: playFocusedEntry)
             }
         }
+        // The room takes the settled preview's picture (the band's debounce), not every poster
+        // focus passes over; before anything settles, the first poster.
+        .luneAmbientSource(preview.settled?.posterURL ?? model.entries.first?.posterURL)
         .onChange(of: focusedEntryID) { _, id in
             preview.focus(entry(withID: id), client: session.client)
         }

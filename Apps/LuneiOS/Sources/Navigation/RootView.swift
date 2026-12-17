@@ -93,6 +93,8 @@ struct SignedInShellView: View {
     @State private var showSettings = false
     @State private var showNotifications = false
     @State private var searchQuery = ""
+    /// The screen-lit room behind every tab: screens publish their picture into it.
+    @State private var ambient = LuneAmbientFocus()
 
     /// Coming back from the background refreshes after this long.
     private static let foregroundRefreshInterval: TimeInterval = 5
@@ -280,6 +282,12 @@ struct SignedInShellView: View {
             )
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // One wash behind the whole TabView, so the sidebar and tab-bar glass take its colour.
+        // Sheets and the player sit outside it: playback is always cinema-dark.
+        .background {
+            LuneAmbientWash(focus: ambient)
+        }
+        .environment(ambient)
         // Choosing Search focuses its field straight away, like the Apple TV search screen.
         .tabViewSearchActivation(.searchTabSelection)
         .onChange(of: isRegularWidth) { _, regular in

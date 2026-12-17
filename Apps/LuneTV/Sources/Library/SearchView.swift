@@ -33,7 +33,7 @@ struct SearchView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if trimmedQuery.isEmpty {
                 emptyQueryView
@@ -114,6 +114,8 @@ struct SearchView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused result; before that, the first one.
+        .luneAmbientSource(trimmedQuery.isEmpty ? nil : (seriesResults.first?.posterURL ?? itemResults.first?.posterURL), followsFocus: true)
         .searchable(text: $query, prompt: "Search")
         .task {
             await loadSuggestedGenres()

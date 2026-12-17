@@ -31,7 +31,7 @@ struct CollectionsView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if isLoading && collections.isEmpty {
                 ProgressView()
@@ -105,6 +105,8 @@ struct CollectionsView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused collection; before that, the first one.
+        .luneAmbientSource(collections.first.flatMap { $0.posterURL ?? $0.backdropURL }, followsFocus: true)
         .task(id: router.libraryRefreshEpoch) {
             await reload()
         }

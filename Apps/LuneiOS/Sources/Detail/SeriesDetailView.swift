@@ -88,7 +88,8 @@ struct SeriesDetailView: View {
                 }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        .luneAmbientSource(detail.flatMap { $0.backdropURL ?? $0.posterURL })
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(libraryID)::\(seriesTitle)::\(router.libraryRefreshEpoch)") {

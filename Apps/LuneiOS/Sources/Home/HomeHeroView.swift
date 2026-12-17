@@ -167,6 +167,7 @@ struct HomeHeroView: View {
                 .clipped()
 
             LuneHeroScrim(leftScrim: isRegular ? .standard : .none, includeTopVignette: false)
+                .luneFadesIntoRoom()
 
             VStack(alignment: .leading, spacing: 12) {
                 Text(content.title)
@@ -230,7 +231,8 @@ struct HomeHeroView: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
-        .luneCinemaBand()
+        // In Dark the band's foot dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onDetails)
     }

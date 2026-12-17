@@ -37,7 +37,7 @@ struct CollectionDetailView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if let detail {
                 contentView(detail)
@@ -80,6 +80,7 @@ struct CollectionDetailView: View {
                 }
             }
         }
+        .luneAmbientSource(detail.flatMap { $0.backdropURL ?? $0.items.first?.backdropURL ?? $0.posterURL })
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .onExitCommand {
@@ -107,7 +108,8 @@ struct CollectionDetailView: View {
                 .frame(height: max(headerHeight + safeAreaTop + 16, 1))
                 .clipped()
                 .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
-                .luneCinemaBand()
+                .luneFadesIntoRoom()
+                .luneCinemaBand(opensIntoRoom: true)
                 .offset(y: -scrollOffset)
                 .ignoresSafeArea()
             }

@@ -49,6 +49,7 @@ struct DetailHeroBand<Content: View>: View {
                 }
                 // Mirrors the artwork into the leading safe area, under the iPad sidebar.
                 .backgroundExtensionEffect()
+                .luneFadesIntoRoom()
 
             VStack(alignment: .leading, spacing: 14) {
                 content()
@@ -58,7 +59,8 @@ struct DetailHeroBand<Content: View>: View {
             .padding(.top, layout.isRegular ? -96 : -56)
             .padding(.bottom, 24)
         }
-        .luneCinemaBand()
+        // In Dark the band has no floor of its own: its copy sits on the room.
+        .luneCinemaBand(opensIntoRoom: true)
     }
 }
 
