@@ -1,19 +1,38 @@
+import Combine
+import GameController
 import SwiftUI
 import LuneKit
 import LuneUI
 
-/// A library's titles in an adaptive poster grid with infinite scroll. Sort and filters live in a
-/// toolbar menu (the tvOS filter bar's pills, as menus); anime libraries get an All / Series / Films
-/// segmented control above the grid.
+/// A library's titles in an adaptive poster wall with infinite scroll, under a genre chip row.
+/// Shuffle and one Filters menu (sort and every other filter, shared with tvOS) sit in the
+/// toolbar; anime libraries get an All / Series / Films segmented control above the wall.
+///
+/// On a wide iPad with a pointer (trackpad or mouse), a preview card stands beside the wall and
+/// follows the pointer (lune-brand "Libraries (Preview Beside the Wall)"). With touch alone, and on
+/// iPhone, there is only the wall, and a tap opens the title.
 struct LibraryBrowseView: View {
     let library: LibraryDTO
 
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.luneNavigate) private var navigate
 
     @State private var model: LibraryBrowseModel
     @State private var filter = LibraryFilterState()
+    @State private var preview = LibraryPreviewModel()
+    /// A trackpad or mouse is connected, or the pointer has hovered a poster.
+    @State private var hasPointer = !GCMouse.mice().isEmpty
+    @State private var contentWidth: CGFloat = 0
+
+    /// Narrower than this (Split View, Slide Over, a small Stage Manager window) the card would
+    /// squeeze the wall to a couple of columns.
+    private static let previewMinimumWidth: CGFloat = 900
+
+    private var showsPreviewCard: Bool {
+        sizeClass == .regular && hasPointer && contentWidth >= Self.previewMinimumWidth
+    }
 
     init(library: LibraryDTO) {
         self.library = library
@@ -29,6 +48,10 @@ struct LibraryBrowseView: View {
             .navigationTitle(library.name)
             .toolbarTitleDisplayMode(.large)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Shuffle", systemImage: "shuffle", action: shuffle)
+                        .disabled(model.entries.isEmpty)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     LibraryFilterMenu(
                         libraryKind: library.kind,
@@ -48,10 +71,43 @@ struct LibraryBrowseView: View {
             .task(id: "\(library.id)|\(filter.hashValue)|\(session.primaryRatingSource.rawValue)|\(router.libraryRefreshEpoch)") {
                 await refresh()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
+            .onReceive(Self.pointerConnectionChanges) { _ in
+                hasPointer = !GCMouse.mice().isEmpty
+            }
+            .onChange(of: model.entries) { _, entries in
+                preview.retain(in: entries)
+            }
     }
 
     private func refresh() async {
         await model.refresh(client: session.client, filter: filter, ratingSource: session.primaryRatingSource)
+    }
+
+    private static var pointerConnectionChanges: AnyPublisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: .GCMouseDidConnect)
+            .merge(with: NotificationCenter.default.publisher(for: .GCMouseDidDisconnect))
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
+    /// Previews a random title beside the wall when the card is up; otherwise opens it.
+    private func shuffle() {
+        let pool = model.entries.count > 1
+            ? model.entries.filter { $0.id != preview.settled?.id }
+            : model.entries
+        guard let pick = pool.randomElement() else { return }
+        if showsPreviewCard {
+            preview.show(pick, client: session.client)
+        } else {
+            navigate(pick.detailDestination)
+        }
+    }
+
+    private func play(_ entry: LibraryBrowseEntry) {
+        Task {
+            await preview.play(entry, client: session.client, router: router, navigate: navigate)
+        }
     }
 
     @ViewBuilder
@@ -68,34 +124,71 @@ struct LibraryBrowseView: View {
                 Task { await refresh() }
             }
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if isAnime {
-                        Picker("Show", selection: $filter.animeScope) {
-                            ForEach(AnimeScopeFilter.allCases, id: \.self) { scope in
-                                Text(scope.label).tag(scope)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, layout.horizontalInset)
+            HStack(alignment: .top, spacing: 0) {
+                if showsPreviewCard, let entry = preview.settled ?? model.entries.first {
+                    // Its own scroll view: the card stays put while the wall scrolls, and a long
+                    // synopsis at a large text size can still be read.
+                    ScrollView {
+                        LibraryPreviewCard(
+                            content: LibraryPreviewContent(entry: entry, ratingSources: session.activeRatingSources),
+                            overview: preview.overview(for: entry),
+                            isStartingPlayback: preview.isStartingPlayback,
+                            onPlay: { play(entry) },
+                            onDetails: { navigate(entry.detailDestination) }
+                        )
+                        .padding(.leading, layout.horizontalInset)
+                        .padding(.vertical, 8)
                     }
-
-                    if filter.hasActiveFilters {
-                        ActiveFilterSummary(filter: $filter, ratingSource: session.primaryRatingSource)
-                            .padding(.horizontal, layout.horizontalInset)
-                    }
-
-                    if model.entries.isEmpty {
-                        emptyState
-                    } else {
-                        grid
+                    .scrollIndicators(.hidden)
+                    .frame(width: LibraryPreviewCard.width + layout.horizontalInset)
+                    // Commit the stand-in first title so its synopsis loads if the list lacks one.
+                    .task(id: entry.id) {
+                        if preview.settled == nil { preview.show(entry, client: session.client) }
                     }
                 }
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                wall
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
         }
+    }
+
+    private var wall: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if isAnime {
+                    Picker("Show", selection: $filter.animeScope) {
+                        ForEach(AnimeScopeFilter.allCases, id: \.self) { scope in
+                            Text(scope.label).tag(scope)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, layout.horizontalInset)
+                }
+
+                if !model.facets.genres.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            LibraryGenreChips(genres: model.facets.genres, selection: $filter.genre)
+                        }
+                        .padding(.horizontal, layout.horizontalInset)
+                    }
+                    .scrollClipDisabled()
+                }
+
+                if filter.menuFilterCount - (filter.animeScope == .all ? 0 : 1) > 0 {
+                    ActiveFilterSummary(filter: $filter, ratingSource: session.primaryRatingSource)
+                        .padding(.horizontal, layout.horizontalInset)
+                }
+
+                if model.entries.isEmpty {
+                    emptyState
+                } else {
+                    grid
+                }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
     private var grid: some View {
@@ -135,153 +228,54 @@ struct LibraryBrowseView: View {
 
     @ViewBuilder
     private func card(for entry: LibraryBrowseEntry) -> some View {
-        switch entry {
-        case let .series(series): SeriesPosterButton(series: series)
-        case let .item(item): ItemPosterButton(item: item, title: item.title)
+        Group {
+            switch entry {
+            case let .series(series): SeriesPosterButton(series: series)
+            case let .item(item): ItemPosterButton(item: item, title: item.title)
+            }
+        }
+        // Touch never hovers, so a touch-only iPad keeps tap-to-open and no card.
+        .onHover { inside in
+            guard inside, sizeClass == .regular else { return }
+            hasPointer = true
+            preview.focus(entry, client: session.client)
         }
     }
 }
 
 // MARK: - Filter Menu
 
-/// Sort + filters as one toolbar menu. The icon fills when any filter is active.
+/// Sort and filters as one toolbar menu (the items are shared with tvOS). The icon fills when a
+/// filter inside it is set.
 struct LibraryFilterMenu: View {
     let libraryKind: String
     let facets: LibraryFacets
     let ratingSource: RatingSource
     @Binding var filter: LibraryFilterState
 
-    private var decades: [Int] {
-        Array(Set(facets.years.map { ($0 / 10) * 10 })).sorted(by: >)
-    }
-
-    private var showDecades: Bool {
-        facets.years.count > 6 && decades.count > 1
-    }
-
     var body: some View {
         Menu {
-            Picker("Sort By", selection: $filter.sort) {
-                ForEach(LibrarySortOption.allCases, id: \.self) { option in
-                    Text(option.label).tag(option)
-                }
-            }
-            .pickerStyle(.menu)
-
-            Section {
-                Toggle("Favorites Only", systemImage: "heart", isOn: $filter.onlyFavorites)
-
-                Picker(selection: $filter.watched) {
-                    ForEach(LibraryWatchedFilter.allCases, id: \.self) { option in
-                        Text(option == .all ? "All" : option.label).tag(option)
-                    }
-                } label: {
-                    Label("Watched Status", systemImage: "eye")
-                }
-                .pickerStyle(.menu)
-
-                if !facets.genres.isEmpty {
-                    Picker(selection: $filter.genre) {
-                        Text("All Genres").tag(String?.none)
-                        ForEach(facets.genres, id: \.self) { genre in
-                            Text(genre).tag(Optional(genre))
-                        }
-                    } label: {
-                        Label("Genre", systemImage: "tag")
-                    }
-                    .pickerStyle(.menu)
-                }
-
-                if !facets.contentRatings.isEmpty {
-                    Picker(selection: $filter.contentRating) {
-                        Text("All Ratings").tag(String?.none)
-                        ForEach(facets.contentRatings, id: \.self) { rating in
-                            Text(rating).tag(Optional(rating))
-                        }
-                    } label: {
-                        Label("Content Rating", systemImage: "shield")
-                    }
-                    .pickerStyle(.menu)
-                }
-
-                if !facets.years.isEmpty {
-                    Menu {
-                        Button("All Years") {
-                            filter.year = nil
-                            filter.decade = nil
-                        }
-                        if showDecades {
-                            Section("Decades") {
-                                ForEach(decades, id: \.self) { decade in
-                                    checkButton("\(decade)s", isOn: filter.decade == decade && filter.year == nil) {
-                                        filter.decade = decade
-                                        filter.year = nil
-                                    }
-                                }
-                            }
-                        }
-                        Section("Years") {
-                            ForEach(facets.years, id: \.self) { year in
-                                checkButton(String(year), isOn: filter.year == year) {
-                                    filter.year = year
-                                    filter.decade = nil
-                                }
-                            }
-                        }
-                    } label: {
-                        Label("Year", systemImage: "calendar")
-                        Text(yearLabel)
-                    }
-                }
-
-                Picker(selection: $filter.minRating) {
-                    Text("Any Score").tag(Int?.none)
-                    ForEach([7, 8, 9], id: \.self) { minimum in
-                        Text(ratingSource.minimumScoreLabel(minimum)).tag(Optional(minimum))
-                    }
-                } label: {
-                    Label("Minimum Score", systemImage: "star")
-                }
-                .pickerStyle(.menu)
-            }
-
-            if filter.hasActiveFilters {
-                Section {
-                    Button("Clear Filters", systemImage: "xmark.circle", role: .destructive) {
-                        filter.resetFilters()
-                    }
-                }
-            }
+            LibraryFilterMenuContent(
+                libraryKind: libraryKind,
+                facets: facets,
+                ratingSource: ratingSource,
+                filter: $filter,
+                includesAnimeScope: false
+            )
         } label: {
             Label(
-                "Sort & Filter",
-                systemImage: filter.hasActiveFilters
+                "Filters",
+                systemImage: filter.menuFilterCount > 0
                     ? "line.3.horizontal.decrease.circle.fill"
                     : "line.3.horizontal.decrease.circle"
             )
         }
         .menuActionDismissBehavior(.disabled)
     }
-
-    private var yearLabel: String {
-        if let year = filter.year { return String(year) }
-        if let decade = filter.decade { return "\(decade)s" }
-        return "All"
-    }
-
-    @ViewBuilder
-    private func checkButton(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if isOn {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-    }
 }
 
-/// Removable chips for the active filters, so the grid explains why it's short.
+/// Removable chips for the filters set in the Filters menu, so the grid explains why it's short.
+/// (The genre shows in the chip row and the anime scope in the segmented control.)
 private struct ActiveFilterSummary: View {
     @Binding var filter: LibraryFilterState
     let ratingSource: RatingSource
@@ -294,9 +288,6 @@ private struct ActiveFilterSummary: View {
                 }
                 if filter.watched != .all {
                     chip(filter.watched.label) { filter.watched = .all }
-                }
-                if let genre = filter.genre {
-                    chip(genre) { filter.genre = nil }
                 }
                 if let rating = filter.contentRating {
                     chip(rating) { filter.contentRating = nil }
