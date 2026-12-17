@@ -825,7 +825,7 @@ private struct NeedsSetupView: View {
                 LuneLockup(markSize: 64, showTagline: true, layout: .stacked)
                     .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     HStack(spacing: 56) {
                         if let qrImage = QRCodeGenerator.makeImage(from: setupURLString, size: 260) {
                             Image(uiImage: qrImage)
@@ -869,7 +869,7 @@ private struct NeedsSetupView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack") {
+                                    LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack", minHeight: 60) {
                                         Task {
                                             await session.signOut(disconnectServer: true)
                                         }
@@ -906,7 +906,7 @@ private struct TOTPEnrollmentNoticeView: View {
                 LuneLockup(markSize: 64, showTagline: false, layout: .horizontal)
                     .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     HStack(spacing: 56) {
                         if let qrImage = QRCodeGenerator.makeImage(from: webURLString, size: 260) {
                             Image(uiImage: qrImage)
@@ -960,7 +960,7 @@ private struct TOTPEnrollmentNoticeView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") {
+                                    LuneSecondaryGlassButton("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
                                         Task {
                                             await session.signOut()
                                         }

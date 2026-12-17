@@ -20,16 +20,38 @@ struct OnboardingBackground: View {
     }
 }
 
-/// Centered, width-capped column for onboarding forms (phones use the full width, iPads a card).
-private struct OnboardingColumn<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+/// Centred, width-capped column for onboarding forms: the lockup on top, then the form. Phones lay
+/// the form straight on the canvas at full width; iPads (regular width) set it on an opaque
+/// `LuneSurfaceCard`, like the Apple TV screens (lune-brand v3: opaque surfaces on the canvas).
+private struct OnboardingColumn<Lockup: View, Content: View>: View {
+    private let lockup: Lockup
+    private let content: Content
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    init(@ViewBuilder lockup: () -> Lockup, @ViewBuilder content: () -> Content) {
+        self.lockup = lockup()
+        self.content = content()
+    }
+
+    private var isRegular: Bool { sizeClass == .regular }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
-                content()
+                lockup
+
+                if isRegular {
+                    LuneSurfaceCard(padding: 32) {
+                        VStack(spacing: 24) {
+                            content
+                        }
+                    }
+                } else {
+                    content
+                }
             }
-            .frame(maxWidth: 460)
+            .frame(maxWidth: isRegular ? 520 : 460)
             .padding(.horizontal, 24)
             .padding(.vertical, 48)
             .frame(maxWidth: .infinity)
@@ -41,15 +63,14 @@ private struct OnboardingColumn<Content: View>: View {
 
 // MARK: - Field Styling
 
-/// Uppercase caption above an onboarding field, like the Apple TV screens.
+/// Sentence-case label above an onboarding field, like the Apple TV screens.
 private struct OnboardingFieldHeader: View {
     let title: String
     let isFocused: Bool
 
     var body: some View {
         Text(title)
-            .font(.caption.weight(.semibold))
-            .tracking(1.0)
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(isFocused ? LuneColor.ink : LuneColor.inkMuted)
     }
 }
@@ -101,10 +122,11 @@ struct ServerConnectView: View {
             OnboardingColumn {
                 LuneLockup(markSize: 56, showTagline: true, layout: .stacked)
                     .padding(.bottom, 8)
-
+            } content: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Connect to Lune")
-                        .font(.title2.weight(.semibold))
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("Enter your server's domain or local network address.")
                         .font(.subheadline)
@@ -113,7 +135,7 @@ struct ServerConnectView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    OnboardingFieldHeader(title: "SERVER ADDRESS", isFocused: isAddressFocused)
+                    OnboardingFieldHeader(title: "Server address", isFocused: isAddressFocused)
 
                     TextField("lune.example.com", text: $serverAddress)
                         .textContentType(.URL)
@@ -213,14 +235,15 @@ struct SignInView: View {
                 VStack(spacing: 14) {
                     LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
                     if let serverHost = session.serverURL?.host() {
-                        LuneGlassPill(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
+                        LuneChip(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
                     }
                 }
                 .padding(.bottom, 4)
-
+            } content: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(requiresTOTP ? "Two-Factor Verification" : "Sign In to Lune")
-                        .font(.title2.weight(.semibold))
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(
                         requiresTOTP
@@ -246,7 +269,7 @@ struct SignInView: View {
                     if requiresTOTP {
                         VStack(alignment: .leading, spacing: 10) {
                             OnboardingFieldHeader(
-                                title: "AUTHENTICATOR OR RECOVERY CODE",
+                                title: "Authenticator or recovery code",
                                 isFocused: focusedField == .totp
                             )
                             TextField("123456", text: $totpCode)
@@ -262,7 +285,7 @@ struct SignInView: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
-                            OnboardingFieldHeader(title: "USERNAME", isFocused: focusedField == .username)
+                            OnboardingFieldHeader(title: "Username", isFocused: focusedField == .username)
                             TextField("Username", text: $username)
                                 .textContentType(.username)
                                 .textInputAutocapitalization(.never)
@@ -273,7 +296,7 @@ struct SignInView: View {
                                 .onboardingField(isFocused: focusedField == .username)
                         }
                         VStack(alignment: .leading, spacing: 10) {
-                            OnboardingFieldHeader(title: "PASSWORD", isFocused: focusedField == .password)
+                            OnboardingFieldHeader(title: "Password", isFocused: focusedField == .password)
                             SecureField("Password", text: $password)
                                 .textContentType(.password)
                                 .focused($focusedField, equals: .password)
@@ -410,7 +433,7 @@ struct ServerNoticeView: View {
             OnboardingBackground()
             OnboardingColumn {
                 LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
-
+            } content: {
                 VStack(alignment: .leading, spacing: 14) {
                     switch kind {
                     case .needsSetup:
@@ -546,9 +569,9 @@ struct AirlockPairingView: View {
             OnboardingBackground()
             OnboardingColumn {
                 LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
-
+            } content: {
                 VStack(alignment: .leading, spacing: 10) {
-                    LuneGlassPill(prompt.serverURL.host() ?? "Airlock", systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
+                    LuneChip(prompt.serverURL.host() ?? "Airlock", systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
                     Text(title)
                         .font(LuneFont.onboardingTitle)
                         .tracking(LuneFont.Tracking.onboardingTitle)
@@ -565,7 +588,7 @@ struct AirlockPairingView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    OnboardingFieldHeader(title: "PAIRING CODE", isFocused: isCodeFocused)
+                    OnboardingFieldHeader(title: "Pairing code", isFocused: isCodeFocused)
 
                     TextField("ABCD-EFGH", text: $code)
                         .font(.title3.monospaced().weight(.semibold))
@@ -658,7 +681,7 @@ struct AirlockPendingApprovalView: View {
             OnboardingBackground()
             OnboardingColumn {
                 LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
-
+            } content: {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Waiting for the server owner to approve this device")
                         .font(LuneFont.onboardingTitle)
@@ -667,13 +690,9 @@ struct AirlockPendingApprovalView: View {
                     Text("They've been told about it. Once they approve, Lune carries on by itself — there's nothing else to type.")
                         .font(.subheadline)
                         .foregroundStyle(LuneColor.inkSecondary)
-                    HStack(spacing: 10) {
-                        ProgressView().tint(LuneColor.telemetry)
-                        Text("Waiting for approval…")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(LuneColor.telemetry)
-                    }
-                    .padding(.top, 4)
+                    // The one Lunar Blue on this screen: the live wait for approval.
+                    LuneStatusDot("Waiting for approval…", tone: .live)
+                        .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 

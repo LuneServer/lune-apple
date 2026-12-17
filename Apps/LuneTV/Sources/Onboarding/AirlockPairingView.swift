@@ -53,11 +53,11 @@ struct AirlockPairingView: View {
             VStack(spacing: 38) {
                 HStack(spacing: 16) {
                     LuneLockup(markSize: 56, showTagline: false, layout: .horizontal)
-                    LuneGlassPill(host, systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
+                    LuneChip(host, systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
                 }
                 .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 52) {
+                LuneSurfaceCard(padding: 52) {
                     VStack(alignment: .leading, spacing: 24) {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(title)
@@ -196,7 +196,6 @@ struct AirlockPendingApprovalView: View {
     let serverURL: URL
 
     @Environment(AuthSession.self) private var session
-    @State private var pulseOpacity: Double = 1.0
 
     var body: some View {
         ZStack {
@@ -205,11 +204,11 @@ struct AirlockPendingApprovalView: View {
             VStack(spacing: 38) {
                 HStack(spacing: 16) {
                     LuneLockup(markSize: 56, showTagline: false, layout: .horizontal)
-                    LuneGlassPill(serverURL.host() ?? serverURL.absoluteString, systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
+                    LuneChip(serverURL.host() ?? serverURL.absoluteString, systemImage: "lock.shield", foregroundColor: LuneColor.inkSecondary)
                 }
                 .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 52) {
+                LuneSurfaceCard(padding: 52) {
                     VStack(alignment: .leading, spacing: 24) {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Waiting for the server owner to approve this Apple TV")
@@ -225,15 +224,8 @@ struct AirlockPendingApprovalView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        HStack(spacing: 14) {
-                            Circle()
-                                .fill(LuneColor.telemetry)
-                                .frame(width: 12, height: 12)
-                                .opacity(pulseOpacity)
-                            Text("Waiting for approval…")
-                                .font(.system(size: 22, weight: .medium))
-                                .foregroundStyle(LuneColor.telemetry)
-                        }
+                        // The one Lunar Blue on this screen: the live wait for approval.
+                        LuneStatusDot("Waiting for approval…", tone: .live)
 
                         LuneSecondaryGlassButton(
                             "Use a Different Server",
@@ -251,11 +243,6 @@ struct AirlockPendingApprovalView: View {
         }
         .task {
             await session.waitForAirlockApproval()
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                pulseOpacity = 0.35
-            }
         }
     }
 }
