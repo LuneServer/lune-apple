@@ -171,7 +171,7 @@ private struct UpNextPlayNextLabel: View {
     var body: some View {
         Label(title, systemImage: "play.fill")
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(LuneColor.onAccent)
             .luneTabular()
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -179,7 +179,7 @@ private struct UpNextPlayNextLabel: View {
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Rectangle()
-                        .fill(Color.black.opacity(0.12))
+                        .fill(LuneColor.onAccent.opacity(0.12))
                         .frame(width: proxy.size.width * progress)
                         .animation(.linear(duration: 0.95), value: progress)
                 }

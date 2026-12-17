@@ -141,7 +141,7 @@ private struct UpNextPlayLabel: View {
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Rectangle()
-                        .fill(isFocused ? Color.black.opacity(0.12) : Color.white.opacity(0.14))
+                        .fill(isFocused ? LuneColor.onAccent.opacity(0.12) : Color.white.opacity(0.14))
                         .frame(width: proxy.size.width * progress)
                         .animation(.linear(duration: 0.95), value: progress)
                 }

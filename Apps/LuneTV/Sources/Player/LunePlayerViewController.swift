@@ -651,8 +651,8 @@ struct PlayerChaptersTabView: View {
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: Color.black.opacity(0.32), location: 0.42),
-                                        .init(color: Color.black.opacity(0.86), location: 1.0),
+                                        .init(color: LuneColor.scrimInk.opacity(0.32), location: 0.42),
+                                        .init(color: LuneColor.scrimInk.opacity(0.86), location: 1.0),
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
