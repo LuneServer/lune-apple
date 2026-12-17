@@ -3,14 +3,15 @@ import LuneKit
 import LuneUI
 
 /// Horizontal `.focusSection()` shelf of circular Cast & Crew portraits (`180×180pt`).
-/// Clicking any person navigates to local Discover filtered by `.person`.
+/// Clicking any person navigates to local Discover filtered by `.person`. A nil `title` drops the
+/// heading (the title pages' Cast & crew tab already names it).
 public struct CastShelfView: View {
-    public let title: String
+    public let title: String?
     public let people: [CreditPersonDTO]
     public let portraitSize: CGFloat
 
     public init(
-        title: String = "Cast & Crew",
+        title: String? = "Cast & Crew",
         people: [CreditPersonDTO],
         portraitSize: CGFloat = 180
     ) {
@@ -22,11 +23,13 @@ public struct CastShelfView: View {
     public var body: some View {
         if !people.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
-                Text(title)
-                    .font(LuneFont.sectionTitle)
-                    .tracking(LuneFont.Tracking.sectionTitle)
-                    .foregroundStyle(LuneColor.ink)
-                    .padding(.horizontal, 80)
+                if let title {
+                    Text(title)
+                        .font(LuneFont.sectionTitle)
+                        .tracking(LuneFont.Tracking.sectionTitle)
+                        .foregroundStyle(LuneColor.ink)
+                        .padding(.horizontal, 80)
+                }
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 36) {
@@ -186,6 +189,8 @@ struct DetailPosterNavCard: View {
 /// 16:9 Episode card visually matching `LuneBackdropCard`, supporting context menu
 /// actions without nested buttons on tvOS. Navigates via `NavigationLink` by default,
 /// or invokes `onSelect` as a `Button` when used for in-place episode switching.
+///
+/// A watched episode's still is dimmed; `tag` ("Up next") marks the series' next episode.
 struct DetailEpisodeNavCard: View {
     let episode: SeriesEpisodeDTO
     let fallbackBackdropPath: String?
@@ -195,6 +200,8 @@ struct DetailEpisodeNavCard: View {
     let onToggleWatched: () -> Void
     var onSelect: (() -> Void)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
+    /// Top-left tag on the still ("Up next"); "Current" takes the spot on the episode being viewed.
+    var tag: String? = nil
 
     @FocusState private var isFocused: Bool
 
@@ -261,7 +268,7 @@ struct DetailEpisodeNavCard: View {
                 Text(episode.item.title)
                     .font(LuneFont.cardTitle)
                     .tracking(LuneFont.Tracking.cardTitle)
-                    .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.ink)
+                    .foregroundStyle(isFocused ? LuneColor.inkStrong : (isWatched ? LuneColor.inkSecondary : LuneColor.ink))
                     .lineLimit(1)
 
                 if let combinedSubtitle {
@@ -299,6 +306,7 @@ struct DetailEpisodeNavCard: View {
                 fallbackMarkSize: 56
             )
             .frame(width: 460, height: 259)
+            .opacity(isWatched ? 0.55 : 1)
 
             if progressFraction != nil {
                 LinearGradient(
@@ -315,6 +323,8 @@ struct DetailEpisodeNavCard: View {
                 HStack(alignment: .center, spacing: 8) {
                     if isCurrentEpisode {
                         LunePosterBadge("Current", style: .standard)
+                    } else if let tag {
+                        LunePosterBadge(tag, style: .standard)
                     }
                     Spacer(minLength: 0)
                     if let durationText {
