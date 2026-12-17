@@ -2,23 +2,10 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-struct HomeLibraryShelf: Identifiable, Sendable, Hashable {
-    let library: LibraryDTO
-    /// Server-built Recently Added cards (`GET /api/v1/libraries/{id}/recent`).
-    let entries: [RecentlyAddedEntryDTO]
-    var id: String { library.id }
-}
-
-struct HomeInitialData: Sendable {
-    let libraries: [LibraryDTO]
-    let continueItems: [ContinueWatchingItemDTO]
-    let nextUpItems: [NextUpItemDTO]
-    let watchlistItems: [MediaItemSummaryDTO]
-    let libraryShelves: [HomeLibraryShelf]
-}
-
 /// Home screen: Full-bleed featured hero, Continue Watching / Next Up, My Watchlist,
-/// and per-library Recently Added shelves loaded in parallel via `TaskGroup`.
+/// and per-library Recently Added shelves loaded in parallel via `TaskGroup`. Nothing appears
+/// twice: each row below the up-next rows leaves out what the hero and the rows above it show
+/// (`HomeRows`), matching an episode to its series.
 struct HomeView: View {
     let libraries: [LibraryDTO]
     let heroFocus: FocusState<Bool>.Binding
@@ -33,6 +20,7 @@ struct HomeView: View {
     @State private var nextUpItems: [NextUpItemDTO]
     @State private var watchlistItems: [MediaItemSummaryDTO]
     @State private var libraryShelves: [HomeLibraryShelf]
+    @State private var unwatchedPicks: [MediaItemSummaryDTO]
     @State private var isLoading: Bool
     @State private var errorMessage: String?
     @State private var didSkipInitialFetch = false
@@ -79,6 +67,7 @@ struct HomeView: View {
         _nextUpItems = State(initialValue: initialData?.nextUpItems ?? [])
         _watchlistItems = State(initialValue: initialData?.watchlistItems ?? [])
         _libraryShelves = State(initialValue: initialData?.libraryShelves ?? [])
+        _unwatchedPicks = State(initialValue: initialData?.unwatchedPicks ?? [])
         _isLoading = State(initialValue: initialData == nil)
         _didSkipInitialFetch = State(initialValue: initialData != nil)
     }
@@ -156,6 +145,11 @@ struct HomeView: View {
         isHeroFocused || (canPinFirstUpNextShelf && focusedPinnedUpNextKey != nil)
     }
 
+    /// The hero's title when nothing is in progress: an unwatched pick, else the newest arrival.
+    private var fallbackFeature: HomeFallbackFeature? {
+        HomeFallbackFeature.choose(picks: unwatchedPicks, shelves: libraryShelves)
+    }
+
     private var heroContent: HeroBannerContent? {
         let candidates = heroUpNextCandidates
         if let featuredUpNextKey,
@@ -165,12 +159,27 @@ struct HomeView: View {
         if let first = candidates.first {
             return makeHero(from: first)
         }
-        for shelf in libraryShelves {
-            if let firstEntry = shelf.entries.first {
-                return makeHero(from: firstEntry, libraryName: shelf.library.name)
-            }
+        switch fallbackFeature {
+        case let .pick(item):
+            return makeHero(
+                from: HomeUpNextItem(item: item, progress: nil, lastPlayedAt: item.createdAt, isNextUp: false),
+                reason: HomeFallbackFeature.pickReason
+            )
+        case let .recent(entry, libraryName):
+            return makeHero(from: entry, libraryName: libraryName)
+        case nil:
+            return nil
         }
-        return nil
+    }
+
+    /// Watchlist and Recently Added with whatever the hero and up-next rows show left out.
+    private var dedupedRows: HomeRows {
+        HomeRows(
+            upNext: heroUpNextCandidates,
+            fallback: fallbackFeature,
+            watchlist: watchlistItems,
+            shelves: libraryShelves
+        )
     }
 
     var body: some View {
@@ -198,6 +207,7 @@ struct HomeView: View {
                     showRetry: true
                 )
             } else {
+                let rows = dedupedRows
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: Self.shelfStackSpacing) {
@@ -223,9 +233,9 @@ struct HomeView: View {
                                 upNextShelf(row, isPinnedToHero: false)
                             }
 
-                            if !watchlistItems.isEmpty {
+                            if !rows.watchlist.isEmpty {
                                 MediaShelfView(title: "My Watchlist", itemSpacing: 36) {
-                                    ForEach(watchlistItems) { item in
+                                    ForEach(rows.watchlist) { item in
                                         LunePosterCard(
                                             title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
                                             subtitle: LuneShellFormat.cardSubtitle(for: item),
@@ -245,7 +255,7 @@ struct HomeView: View {
                                 }
                             }
 
-                            ForEach(libraryShelves) { shelf in
+                            ForEach(rows.shelves) { shelf in
                                 if !shelf.entries.isEmpty {
                                     MediaShelfView(
                                         title: "Recently Added in \(shelf.library.name)",
@@ -471,7 +481,8 @@ struct HomeView: View {
 
     // MARK: - Hero Builders
 
-    private func makeHero(from entry: HomeUpNextItem) -> HeroBannerContent {
+    /// `reason` overrides the up-next reason, for an unwatched pick featured in an empty queue.
+    private func makeHero(from entry: HomeUpNextItem, reason: String? = nil) -> HeroBannerContent {
         let item = entry.item
         let isEpisode = item.kind == "episode"
         let displayTitle = isEpisode ? (item.seriesTitle ?? item.title) : item.title
@@ -506,7 +517,7 @@ struct HomeView: View {
 
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
         return HeroBannerContent(
-            reason: entry.isNextUp ? "Next up" : "Continue watching",
+            reason: reason ?? (entry.isNextUp ? "Next up" : "Continue watching"),
             title: displayTitle,
             subtitleParts: subtitleParts,
             ratingBadges: LuneShellFormat.ratingBadges(
@@ -619,6 +630,7 @@ struct HomeView: View {
         async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
         async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
         async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
+        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
 
         let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
             for (index, library) in targetLibraries.enumerated() {
@@ -641,7 +653,8 @@ struct HomeView: View {
             continueItems: await fetchedContinue,
             nextUpItems: await fetchedNextUp,
             watchlistItems: await fetchedWatchlist,
-            libraryShelves: shelves
+            libraryShelves: shelves,
+            unwatchedPicks: await fetchedPicks ?? []
         )
     }
 
@@ -661,6 +674,7 @@ struct HomeView: View {
         async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
         async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
         async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
+        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
 
         let shelves = await withTaskGroup(of: (Int, HomeLibraryShelf)?.self) { group in
             for (index, library) in targetLibraries.enumerated() {
@@ -683,6 +697,8 @@ struct HomeView: View {
         continueItems = await fetchedContinue
         nextUpItems = await fetchedNextUp
         watchlistItems = await fetchedWatchlist
+        // A failed picks request keeps the last picks rather than swapping the hero.
+        if let picks = await fetchedPicks { unwatchedPicks = picks }
         libraryShelves = shelves
         prunePinnedFocusIfNeeded()
         isLoading = false

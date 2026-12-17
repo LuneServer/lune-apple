@@ -33,6 +33,8 @@ The `LuneiOS` target (`dev.luneserver.lune.ios`, iOS / iPadOS 26+, iPhone and iP
 
 `LuneLayout(horizontalSizeClass)` holds every touch size: poster width 116 / 150, backdrop 270 / 340, insets 16 / 28, adaptive grid minimum 100 / 140. Cards are plain buttons (no focus lift); long-press context menus replace the tvOS long-select actions (remove from Up Next / My List, episode actions).
 
+Home follows the tvOS rules in `Apps/Shared/Sources/Home/HomePage.swift`: Nothing Twice (`HomeRows`: the watchlist and Recently Added shelves leave out what the hero and up-next rows show, an episode matching its series; emptied rows are hidden), and with nothing in progress the hero features an unwatched top-rated film (`HomeFallbackFeature`). The hero's meta line leads with its reason (`Continue watching · …`), then ratings and pills. See `tvos.md` (Nothing Twice on Home).
+
 Artwork bands (Home hero, item / series / collection headers) use `.luneCinemaBand()`, so they stay dark in Light mode; the page below follows the appearance. Primary CTAs are white capsules (`LunePrimaryCTAStyle`); secondary actions are `.glass` buttons inside a `GlassEffectContainer`. Lunar Blue stays limited to telemetry (DUAL AUDIO).
 
 ## 4. Library Paging

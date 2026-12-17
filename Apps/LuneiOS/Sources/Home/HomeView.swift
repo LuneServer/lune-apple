@@ -2,23 +2,10 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-struct HomeLibraryShelf: Identifiable, Sendable, Hashable {
-    let library: LibraryDTO
-    /// Server-built Recently Added cards (`GET /api/v1/libraries/{id}/recent`).
-    let entries: [RecentlyAddedEntryDTO]
-    var id: String { library.id }
-}
-
-struct HomeInitialData: Sendable {
-    let libraries: [LibraryDTO]
-    let continueItems: [ContinueWatchingItemDTO]
-    let nextUpItems: [NextUpItemDTO]
-    let watchlistItems: [MediaItemSummaryDTO]
-    let libraryShelves: [HomeLibraryShelf]
-}
-
-/// Home: hero (the first up-next title, else the newest addition), Continue Watching / Next Up,
-/// My Watchlist and per-library Recently Added shelves, loaded in parallel.
+/// Home: hero (the first up-next title, else an unwatched pick or the newest addition), Continue
+/// Watching / Next Up, My Watchlist and per-library Recently Added shelves, loaded in parallel.
+/// Nothing appears twice: each row below the up-next rows leaves out what the hero and the rows
+/// above it show (`HomeRows`), matching an episode to its series.
 struct HomeView: View {
     let libraries: [LibraryDTO]
 
@@ -31,6 +18,7 @@ struct HomeView: View {
     @State private var nextUpItems: [NextUpItemDTO]
     @State private var watchlistItems: [MediaItemSummaryDTO]
     @State private var libraryShelves: [HomeLibraryShelf]
+    @State private var unwatchedPicks: [MediaItemSummaryDTO]
     @State private var isLoading: Bool
     @State private var errorMessage: String?
     @State private var didSkipInitialFetch: Bool
@@ -41,6 +29,7 @@ struct HomeView: View {
         _nextUpItems = State(initialValue: initialData?.nextUpItems ?? [])
         _watchlistItems = State(initialValue: initialData?.watchlistItems ?? [])
         _libraryShelves = State(initialValue: initialData?.libraryShelves ?? [])
+        _unwatchedPicks = State(initialValue: initialData?.unwatchedPicks ?? [])
         _isLoading = State(initialValue: initialData == nil)
         _didSkipInitialFetch = State(initialValue: initialData != nil)
     }
@@ -95,16 +84,33 @@ struct HomeView: View {
         return rows
     }
 
+    /// The hero's title when nothing is in progress: an unwatched pick, else the newest arrival.
+    private var fallbackFeature: HomeFallbackFeature? {
+        HomeFallbackFeature.choose(picks: unwatchedPicks, shelves: libraryShelves)
+    }
+
     private var hero: HomeHeroContent? {
         if let first = upNextRows.first?.entries.first {
             return HomeHeroContent(entry: first, sources: session.activeRatingSources)
         }
-        for shelf in libraryShelves {
-            if let entry = shelf.entries.first {
-                return HomeHeroContent(entry: entry, libraryName: shelf.library.name, sources: session.activeRatingSources)
-            }
+        switch fallbackFeature {
+        case let .pick(item):
+            return HomeHeroContent(pick: item, sources: session.activeRatingSources)
+        case let .recent(entry, libraryName):
+            return HomeHeroContent(entry: entry, libraryName: libraryName, sources: session.activeRatingSources)
+        case nil:
+            return nil
         }
-        return nil
+    }
+
+    /// Watchlist and Recently Added with whatever the hero and up-next rows show left out.
+    private var dedupedRows: HomeRows {
+        HomeRows(
+            upNext: upNextRows.flatMap(\.entries),
+            fallback: fallbackFeature,
+            watchlist: watchlistItems,
+            shelves: libraryShelves
+        )
     }
 
     var body: some View {
@@ -143,7 +149,8 @@ struct HomeView: View {
     }
 
     private var content: some View {
-        ScrollView {
+        let rows = dedupedRows
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: layout.sectionSpacing) {
                 if let hero {
                     HomeHeroView(
@@ -161,9 +168,9 @@ struct HomeView: View {
                     }
                 }
 
-                if !watchlistItems.isEmpty {
+                if !rows.watchlist.isEmpty {
                     MediaShelf(title: "My Watchlist") {
-                        ForEach(watchlistItems) { item in
+                        ForEach(rows.watchlist) { item in
                             Button {
                                 navigate(.item(id: item.id))
                             } label: {
@@ -187,7 +194,7 @@ struct HomeView: View {
                     }
                 }
 
-                ForEach(libraryShelves) { shelf in
+                ForEach(rows.shelves) { shelf in
                     if !shelf.entries.isEmpty {
                         MediaShelf(
                             title: "Recently Added in \(shelf.library.name)",
@@ -269,13 +276,15 @@ struct HomeView: View {
         async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
         async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
         async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
+        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
         let shelves = await fetchShelves(for: targetLibraries, client: client, fallback: [:])
         return HomeInitialData(
             libraries: targetLibraries,
             continueItems: await fetchedContinue,
             nextUpItems: await fetchedNextUp,
             watchlistItems: await fetchedWatchlist,
-            libraryShelves: shelves
+            libraryShelves: shelves,
+            unwatchedPicks: await fetchedPicks ?? []
         )
     }
 
@@ -309,13 +318,16 @@ struct HomeView: View {
         async let fetchedContinue = try? await client.continueWatching(limit: 20)
         async let fetchedNextUp = try? await client.nextUp(limit: 20)
         async let fetchedWatchlist = try? await client.watchlist(limit: 20)
+        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
         let shelves = await Self.fetchShelves(for: targetLibraries, client: client, fallback: previous)
-        let (cont, next, watch) = await (fetchedContinue, fetchedNextUp, fetchedWatchlist)
+        let (cont, next, watch, picks) = await (fetchedContinue, fetchedNextUp, fetchedWatchlist, fetchedPicks)
 
         guard !Task.isCancelled else { return }
         if let cont { continueItems = cont }
         if let next { nextUpItems = next }
         if let watch { watchlistItems = watch.items }
+        // A failed picks request keeps the last picks rather than swapping the hero.
+        if let picks { unwatchedPicks = picks }
         if cont == nil && next == nil && watch == nil && shelves.allSatisfy(\.entries.isEmpty) {
             errorMessage = "Lune couldn't reach your server. Check your connection and try again."
         }

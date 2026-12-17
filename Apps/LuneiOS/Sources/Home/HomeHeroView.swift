@@ -19,8 +19,9 @@ struct HomeHeroContent: Hashable {
     let detailDestination: AppDestination
 
     /// From a Continue Watching / Next Up entry: Resume plays from the saved position (nil start
-    /// lets the server resume), and the line shows the time left.
-    init(entry: HomeUpNextItem, sources: [RatingSource]) {
+    /// lets the server resume), and the line shows the time left. `reason` overrides the up-next
+    /// reason, for an unwatched pick featured in an empty queue.
+    init(entry: HomeUpNextItem, sources: [RatingSource], reason: String? = nil) {
         let item = entry.item
         let isEpisode = item.kind == "episode"
         let displayTitle = LuneShellFormat.cardTitle(for: item)
@@ -45,7 +46,7 @@ struct HomeHeroContent: Hashable {
             parts.append(time)
         }
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
-        self.reason = entry.isNextUp ? "Next up" : "Continue watching"
+        self.reason = reason ?? (entry.isNextUp ? "Next up" : "Continue watching")
         self.title = displayTitle
         self.metaParts = parts
         self.ratings = LuneShellFormat.ratingBadges(
@@ -71,6 +72,15 @@ struct HomeHeroContent: Hashable {
             startPositionMs: entry.progress?.positionMS
         )
         self.detailDestination = .item(id: item.id)
+    }
+
+    /// A highly rated film not yet watched, featured when nothing is in progress.
+    init(pick item: MediaItemSummaryDTO, sources: [RatingSource]) {
+        self.init(
+            entry: HomeUpNextItem(item: item, progress: nil, lastPlayedAt: item.createdAt, isNextUp: false),
+            sources: sources,
+            reason: HomeFallbackFeature.pickReason
+        )
     }
 
     init(entry: RecentlyAddedEntryDTO, libraryName: String, sources: [RatingSource]) {
@@ -166,14 +176,24 @@ struct HomeHeroView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
 
-                MetadataRow(
-                    reason: content.reason,
-                    ratings: content.ratings,
-                    contentRating: content.contentRating,
-                    metaParts: content.metaParts,
-                    technicalPills: content.technicalPills,
-                    isDualAudio: content.isDualAudio
-                )
+                // The reason leads ("Continue watching · S1, E2 · 22m left"), then ratings and
+                // technical pills, as on tvOS and lune-web's stage.
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    LuneMetaLine(reason: content.reason, content.metaParts)
+                    if !content.ratings.isEmpty {
+                        LuneRatingBadgesView(items: content.ratings)
+                    }
+                    if let contentRating = content.contentRating?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !contentRating.isEmpty {
+                        LuneGlassPill(contentRating)
+                    }
+                    ForEach(content.technicalPills, id: \.self) { pill in
+                        LuneGlassPill(pill)
+                    }
+                    if content.isDualAudio {
+                        LuneGlassPill("DUAL AUDIO")
+                    }
+                }
 
                 if let overview = content.overview, !overview.isEmpty {
                     Text(overview)

@@ -77,8 +77,11 @@ struct HeroBannerView: View {
                 .lineLimit(2)
                 .frame(maxWidth: 1020, alignment: .leading)
 
-            // Tabular metadata strip + ratings + technical pills
+            // Reason-first tabular meta line ("Continue watching · S01E02 · 22m left"), then
+            // ratings and technical pills (lune-web's stage order).
             HStack(spacing: 12) {
+                LuneMetaLine(reason: content.reason, content.subtitleParts)
+
                 if !content.ratingBadges.isEmpty {
                     LuneRatingBadgesView(items: content.ratingBadges)
                 }
@@ -86,8 +89,6 @@ struct HeroBannerView: View {
                 if let contentRating = content.contentRating, !contentRating.isEmpty {
                     LuneGlassPill(contentRating)
                 }
-
-                LuneMetaLine(reason: content.reason, content.subtitleParts)
 
                 ForEach(content.technicalPills, id: \.self) { pill in
                     LuneGlassPill(pill)
