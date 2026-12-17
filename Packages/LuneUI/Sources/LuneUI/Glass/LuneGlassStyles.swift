@@ -17,37 +17,80 @@ public struct LuneNoPlatterButtonStyle: ButtonStyle {
 
 // MARK: - Primary CTA Button
 
-/// Primary cinema CTA ("Play", "Resume", "Connect") rendered as a luminous Pure White (`#FFFFFF`)
-/// Liquid Glass capsule with Obsidian (`#09090B`) bold SF Pro ink for AAA contrast both unfocused
-/// and focused.
+/// The one primary action in a context ("Play", "Resume", "Connect", "Sign In"): the brand's white
+/// pill, with Pill Ink (`#0C0D12`) label and a filled glyph.
+///
+/// The One White Pill Rule, translated for each platform:
+/// - **iPhone / iPad** have no focus, so the pill rests white, as on the web.
+/// - **Apple TV:** white means focus (system buttons and the tab bar do the same), so the pill is
+///   white only while focused, and default focus should land on it. At rest it keeps a primary
+///   identity of its own: a stronger `tone` fill (24%, against the secondaries' glass) and the
+///   filled glyph, so the primary still reads when focus is elsewhere on the screen.
+///
+/// Pass `progress` (0–1) when the action resumes playback: a thin track inside the pill's lower
+/// edge shows how far in the viewer is, at rest and focused.
 public struct LunePrimaryButton: View {
     private let title: String
     private let systemImage: String?
+    private let progress: Double?
     private let action: () -> Void
 
     public init(
         _ title: String,
         systemImage: String? = nil,
+        progress: Double? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.systemImage = systemImage
+        self.progress = progress
         self.action = action
+    }
+
+    private var resumeProgress: Double? {
+        guard let progress, progress > 0 else { return nil }
+        return min(progress, 1)
     }
 
     public var body: some View {
         Button(action: action) {
-            LunePrimaryButtonLabel(title: title, systemImage: systemImage)
+            LunePrimaryButtonLabel(title: title, systemImage: systemImage, progress: resumeProgress)
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
+        .accessibilityValue(resumeProgress.map { "\(Int(($0 * 100).rounded()))% watched" } ?? "")
     }
 }
 
 private struct LunePrimaryButtonLabel: View {
     let title: String
     let systemImage: String?
+    let progress: Double?
 
     @Environment(\.isFocused) private var isFocused
+    @Environment(\.isEnabled) private var isEnabled
+
+    #if os(tvOS)
+    private static let font = Font.system(size: 24, weight: .semibold)
+    private static let horizontalPadding: CGFloat = 32
+    private static let minHeight: CGFloat = 60
+    private static let trackHeight: CGFloat = 4
+    private static let trackBottomInset: CGFloat = 9
+    #else
+    private static let font = Font.headline
+    private static let horizontalPadding: CGFloat = 22
+    private static let minHeight: CGFloat = 44
+    private static let trackHeight: CGFloat = 3
+    private static let trackBottomInset: CGFloat = 6
+    #endif
+
+    /// White: always on iOS; on tvOS only under focus (white means focus there).
+    private var isWhite: Bool {
+        #if os(tvOS)
+        isFocused
+        #else
+        true
+        #endif
+    }
 
     var body: some View {
         Group {
@@ -57,29 +100,93 @@ private struct LunePrimaryButtonLabel: View {
                 Text(title)
             }
         }
-        .font(.system(size: 24, weight: .semibold))
-        .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.ink)
-        .padding(.horizontal, 32)
-        .frame(minHeight: 60)
+        .symbolVariant(.fill)
+        .font(Self.font)
+        .foregroundStyle(isWhite ? LuneColor.onAccent : LuneColor.ink)
+        .lineLimit(1)
+        .padding(.horizontal, Self.horizontalPadding)
+        .frame(minHeight: Self.minHeight)
+        .overlay(alignment: .bottom) {
+            if let progress {
+                progressTrack(progress)
+            }
+        }
         .background(
             Capsule()
-                .fill(isFocused ? Color.white : LuneColor.tone.opacity(0.12))
+                .fill(isWhite ? LuneColor.accent : LuneColor.tone.opacity(0.24))
         )
-        .overlay(
-            Capsule()
-                .strokeBorder(LuneColor.tone.opacity(isFocused ? 0 : 0.16), lineWidth: 1)
-        )
+        .opacity(isEnabled ? 1 : 0.5)
         .scaleEffect(isFocused ? 1.05 : 1.0)
-        .animation(.easeOut(duration: 0.16), value: isFocused)
+        .luneFocusLift(isFocused)
+        .animation(LuneMotion.ui, value: isFocused)
+    }
+
+    /// The web's `PillProgress`: a pill-ink track inside the lower edge, inset to the label.
+    private func progressTrack(_ progress: Double) -> some View {
+        Capsule()
+            .fill(isWhite ? Color.black.opacity(0.15) : LuneColor.tone.opacity(0.18))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill((isWhite ? LuneColor.onAccent : LuneColor.ink).opacity(0.7))
+                        .frame(width: proxy.size.width * progress)
+                }
+            }
+            .frame(height: Self.trackHeight)
+            .padding(.horizontal, Self.horizontalPadding)
+            .padding(.bottom, Self.trackBottomInset)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Glass Control Chrome
+
+/// The shared look of the secondary and icon glass buttons: system Liquid Glass at rest, the
+/// tvOS white focus platter with a lift under focus.
+///
+/// Glass stays neutral (lune-brand v3: chrome adds no colour). A selected control (`isSelected`)
+/// tints its glass with the neutral `tone` at 24%, matching `LuneGlassMenu` / `LuneGlassNavPill`.
+private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
+    let shape: S
+    let isFocused: Bool
+    let isSelected: Bool
+    let focusScale: CGFloat
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var glass: Glass {
+        let base: Glass = isSelected ? .regular.tint(LuneColor.tone.opacity(0.24)) : .regular
+        #if os(iOS)
+        return base.interactive()
+        #else
+        return base
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // The focus platter sits inside the glass, so it replaces the glass while focused.
+            .background {
+                shape
+                    .fill(LuneColor.accent)
+                    .opacity(isFocused ? 1 : 0)
+            }
+            .glassEffect(glass, in: shape)
+            .opacity(isEnabled ? 1 : 0.5)
+            .scaleEffect(isFocused ? focusScale : 1.0)
+            .luneFocusLift(isFocused)
+            .animation(LuneMotion.ui, value: isFocused)
     }
 }
 
 // MARK: - Secondary Glass Button
 
-/// Secondary translucent Liquid Glass capsule button ("Details", "Start Over", filter pills).
+/// Secondary action as a system Liquid Glass capsule ("Details", "Start Over", "Switch Server",
+/// filter pills), the same material as `LuneGlassMenu` and `LuneGlassNavPill`.
 ///
-/// Switches foreground ink to Obsidian (`#09090B`) when focused so text remains AAA-legible
-/// on tvOS 26+'s bright focused glass pill.
+/// On tvOS the focused button turns into the white focus platter and lifts, and its label switches
+/// to Pill Ink (`#0C0D12`) so it stays legible. `isActive` marks a selected pill (a filter or tab):
+/// neutral tinted glass with the strong ink, never a colour.
 public struct LuneSecondaryGlassButton: View {
     private let title: String
     private let systemImage: String?
@@ -130,25 +237,14 @@ public struct LuneSecondaryGlassButton: View {
                     .padding(.vertical, 8)
                 }
             }
-            .background(
-                Capsule()
-                    .fill(
-                        isFocused
-                            ? Color.white
-                            : (isActive ? LuneColor.tone.opacity(0.32) : LuneColor.tone.opacity(0.12))
-                    )
+            .modifier(
+                LuneGlassControlChrome(
+                    shape: Capsule(),
+                    isFocused: isFocused,
+                    isSelected: isActive,
+                    focusScale: 1.04
+                )
             )
-            .overlay(
-                Capsule()
-                    .strokeBorder(
-                        isFocused
-                            ? Color.clear
-                            : (isActive ? LuneColor.tone.opacity(0.6) : LuneColor.tone.opacity(0.18)),
-                        lineWidth: 1
-                    )
-            )
-            .scaleEffect(isFocused ? 1.04 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: isFocused)
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
@@ -157,10 +253,16 @@ public struct LuneSecondaryGlassButton: View {
 
 // MARK: - Circular Icon Glass Button
 
-/// Circular Liquid Glass icon button (Watchlist, Favorite, Watched, Audio/Subs, Media Info).
+/// Circular system Liquid Glass icon button (Watchlist, Favourite, Watched, Audio & Subtitles,
+/// Media Info).
 ///
-/// Automatically switches icon ink to Obsidian (`#09090B`) — or high-contrast crimson (`LuneColor.dangerOnLight`)
-/// for active danger/favorite states — when focused on tvOS 26+'s bright glass surface.
+/// On tvOS the focused button turns into the white focus platter and lifts; the glyph switches to
+/// Pill Ink (`#0C0D12`), or to the light danger tone (`LuneColor.dangerOnLight`) for a danger glyph
+/// such as a set favourite heart.
+///
+/// `tintColor` marks the button as selected (in the watchlist, watched, panel open). Its hue is
+/// deliberately ignored: glass is never tinted with colour, so a selected button gets the neutral
+/// selected glass and carries any meaning in its glyph and `foregroundColor` instead.
 public struct LuneIconGlassButton: View {
     private let systemImage: String
     private let accessibilityLabelText: String
@@ -207,25 +309,21 @@ public struct LuneIconGlassButton: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(resolvedForeground)
                 .frame(width: size, height: size)
-                .background(
-                    Circle()
-                        .fill(isFocused ? Color.white : (tintColor ?? LuneColor.tone.opacity(0.12)))
+                .modifier(
+                    LuneGlassControlChrome(
+                        shape: Circle(),
+                        isFocused: isFocused,
+                        isSelected: tintColor != nil,
+                        focusScale: 1.08
+                    )
                 )
-                .overlay(
-                    Circle()
-                        .strokeBorder(
-                            isFocused ? Color.clear : LuneColor.tone.opacity(0.16),
-                            lineWidth: 1
-                        )
-                )
-                .scaleEffect(isFocused ? 1.08 : 1.0)
-                .animation(.easeOut(duration: 0.15), value: isFocused)
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
         .accessibilityLabel(accessibilityLabelText)
     }
 }
+
 
 // MARK: - Focus-Aware Glass Pill Labels, Menus & Navigation Pills
 
@@ -404,9 +502,14 @@ public struct LuneGlassNavPill<Destination: Hashable>: View {
     }
 }
 
-// MARK: - Glass Pill
+// MARK: - Metadata Pill
 
-/// Non-interactive Liquid Glass metadata pill (`4K`, `HDR10`, `5.1`, ratings, genres).
+/// Static metadata label (`4K`, `HDR10`, `5.1`, ratings, an edition, a server host).
+///
+/// Despite its name this is no longer glass: it renders as the quiet, non-glass `LuneChip`, because
+/// glass is for controls over pictures (lune-brand v3, The Glass Over Pictures Rule) and a row of
+/// glass bubbles turned detail metadata into a toolbar. Kept so existing call sites stay
+/// source-compatible; prefer `LuneChip` in new code.
 public struct LuneGlassPill: View {
     private let text: String
     private let systemImage: String?
@@ -423,24 +526,7 @@ public struct LuneGlassPill: View {
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            Text(text)
-                .font(.system(size: 15, weight: .semibold))
-                .tracking(0.3)
-                .luneTabular()
-        }
-        .foregroundStyle(foregroundColor)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .glassEffect(.regular, in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(LuneColor.tone.opacity(0.18), lineWidth: 0.75)
-        )
+        LuneChip(text, systemImage: systemImage, foregroundColor: foregroundColor)
     }
 }
 
@@ -448,45 +534,58 @@ public struct LuneGlassPill: View {
 
 /// Lunar Blue (`#64D2FF` / light `#0071E3`) pill for **live server activity only** (The Live Blue
 /// Rule): a request downloading right now, active stream / hardware telemetry. Static facts about a
-/// title (`DUAL AUDIO`, `Forced`, a settled request status) use `LuneGlassPill`.
+/// title (`DUAL AUDIO`, `Forced`, a settled request status) use `LuneChip`.
+///
+/// It floats over video, so it is glass, tinted no further than the brand's
+/// `accent-telemetry-soft` (13% on dark, 10% on light); the blue otherwise lives in the label.
 public struct LuneTelemetryPill: View {
     private let text: String
     private let systemImage: String?
+
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(_ text: String, systemImage: String? = nil) {
         self.text = text
         self.systemImage = systemImage
     }
 
+    #if os(tvOS)
+    private static let horizontalPadding: CGFloat = 12
+    private static let verticalPadding: CGFloat = 3
+    #else
+    private static let horizontalPadding: CGFloat = 8
+    private static let verticalPadding: CGFloat = 2
+    #endif
+
     public var body: some View {
         HStack(spacing: 5) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .semibold))
+                    .imageScale(.small)
             }
             Text(text)
-                .font(.system(size: 15, weight: .semibold))
-                .tracking(0.3)
+                .tracking(LuneFont.Tracking.pill)
                 .luneTabular()
         }
+        .font(LuneFont.meta)
         .foregroundStyle(LuneColor.telemetry)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
+        .lineLimit(1)
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.vertical, Self.verticalPadding)
         .glassEffect(
-            // The brand's `accent-telemetry-soft` (13%).
-            .regular.tint(LuneColor.telemetry.opacity(0.13)),
+            .regular.tint(LuneColor.telemetry.opacity(colorScheme == .light ? 0.10 : 0.13)),
             in: Capsule()
-        )
-        .overlay(
-            Capsule()
-                .strokeBorder(LuneColor.telemetry.opacity(0.32), lineWidth: 0.75)
         )
     }
 }
 
 // MARK: - Glass Card Container
 
-/// Translucent Liquid Glass card container for onboarding, device pairing, Up Next overlays, and sheets.
+/// Translucent Liquid Glass card for content that floats over pictures or video: player panels and
+/// overlays, sheets over artwork.
+///
+/// Not for cards on the plain canvas (sign-in, pairing, setup): glass over nothing reads as a grey
+/// slab, so those use the opaque `LuneSurfaceCard` (lune-brand v3, The Glass Over Pictures Rule).
 public struct LuneGlassCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let padding: CGFloat

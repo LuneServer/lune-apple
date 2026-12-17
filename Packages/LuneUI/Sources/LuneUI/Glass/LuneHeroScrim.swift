@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Cinema-first multi-stop Obsidian bottom + left gradient scrim for full-bleed
-/// Home Hero and Series/Item Detail backdrops.
+/// Cinema-first eased bottom + left scrim for full-bleed Home Hero and Series/Item Detail backdrops.
 ///
-/// Guarantees AAA legibility for Lunar Silver and Pure White typography without
-/// muddy gray boxes.
+/// Every layer is built on Scrim Ink (`LuneColor.scrimInk`, `#06070E`), the brand's near-black,
+/// faintly cool scrim base (lune-brand v3, The Cinema Copy Rule), rather than pure black or the
+/// canvas. Only the foot of the bottom floor is solid canvas, so the band meets the page below
+/// without a seam. Guarantees legibility for silver and white type without muddy grey boxes.
 public struct LuneHeroScrim: View {
     /// The left-to-right fade behind the title lockup.
     public enum LeftScrim: Sendable {
@@ -32,16 +33,16 @@ public struct LuneHeroScrim: View {
     public var body: some View {
         ZStack {
             // Subtle base atmospheric dim over bright frames
-            LuneColor.canvas.opacity(0.18)
+            Self.ink.opacity(0.18)
 
-            // Smooth multi-stop bottom-up Obsidian floor gradient (seamless merge into canvas)
+            // Eased bottom-up Scrim Ink floor, landing on solid canvas so the band meets the page
             LinearGradient(
                 stops: [
                     .init(color: .clear, location: 0.0),
-                    .init(color: LuneColor.canvas.opacity(0.14), location: 0.30),
-                    .init(color: LuneColor.canvas.opacity(0.46), location: 0.54),
-                    .init(color: LuneColor.canvas.opacity(0.78), location: 0.74),
-                    .init(color: LuneColor.canvas.opacity(0.96), location: 0.90),
+                    .init(color: Self.ink.opacity(0.14), location: 0.30),
+                    .init(color: Self.ink.opacity(0.46), location: 0.54),
+                    .init(color: Self.ink.opacity(0.78), location: 0.74),
+                    .init(color: Self.ink.opacity(0.96), location: 0.90),
                     .init(color: LuneColor.canvas, location: 0.96),
                     .init(color: LuneColor.canvas, location: 1.0),
                 ],
@@ -56,10 +57,10 @@ public struct LuneHeroScrim: View {
             case .standard:
                 LinearGradient(
                     stops: [
-                        .init(color: LuneColor.canvas.opacity(0.92), location: 0.0),
-                        .init(color: LuneColor.canvas.opacity(0.76), location: 0.22),
-                        .init(color: LuneColor.canvas.opacity(0.44), location: 0.42),
-                        .init(color: LuneColor.canvas.opacity(0.14), location: 0.62),
+                        .init(color: Self.ink.opacity(0.92), location: 0.0),
+                        .init(color: Self.ink.opacity(0.76), location: 0.22),
+                        .init(color: Self.ink.opacity(0.44), location: 0.42),
+                        .init(color: Self.ink.opacity(0.14), location: 0.62),
                         .init(color: .clear, location: 0.82),
                     ],
                     startPoint: .leading,
@@ -69,7 +70,7 @@ public struct LuneHeroScrim: View {
                 // Same eased stops as lune-web's `.lune-scrim-left-soft`.
                 LinearGradient(
                     stops: Self.softLeftStops.map { opacity, location in
-                        .init(color: LuneColor.canvas.opacity(opacity), location: location)
+                        .init(color: Self.ink.opacity(opacity), location: location)
                     },
                     startPoint: .leading,
                     endPoint: .trailing
@@ -80,8 +81,8 @@ public struct LuneHeroScrim: View {
             if includeTopVignette {
                 LinearGradient(
                     stops: [
-                        .init(color: LuneColor.canvas.opacity(0.56), location: 0.0),
-                        .init(color: LuneColor.canvas.opacity(0.24), location: 0.12),
+                        .init(color: Self.ink.opacity(0.56), location: 0.0),
+                        .init(color: Self.ink.opacity(0.24), location: 0.12),
                         .init(color: .clear, location: 0.26),
                     ],
                     startPoint: .top,
@@ -91,6 +92,9 @@ public struct LuneHeroScrim: View {
         }
         .allowsHitTesting(false)
     }
+
+    /// The scrim base: Scrim Ink, fixed because copy on artwork is cinema-dark in both themes.
+    private static let ink = LuneColor.scrimInk
 
     /// (opacity, location) pairs for the soft left fade.
     private static let softLeftStops: [(Double, CGFloat)] = [
@@ -107,6 +111,9 @@ public extension View {
     /// behind its artwork, and everything in it (scrim, ink, pills, glass buttons) resolves Dark.
     /// In Light mode a light scrim over dark artwork turned it a washed-out grey; now the band ends
     /// in a clean edge and the rest of the page stays Light.
+    ///
+    /// The band's floor stays the (dark) canvas rather than Scrim Ink: it is the ground the page
+    /// continues on, not a scrim, and `LuneHeroScrim` lands on it so the two never show a seam.
     func luneCinemaBand() -> some View {
         background(LuneColor.canvas)
             .environment(\.colorScheme, .dark)

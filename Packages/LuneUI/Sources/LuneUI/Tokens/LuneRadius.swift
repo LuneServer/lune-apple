@@ -21,4 +21,12 @@ public enum LuneRadius {
 
     /// `28pt` — Onboarding hero glass cards and featured surfaces.
     public static let hero: CGFloat = 28
+
+    /// The brand's `card`: featured pictures and opaque canvas cards such as the sign-in and
+    /// pairing cards (`LuneSurfaceCard`). `28pt` on Apple TV, `24pt` on iPhone and iPad.
+    #if os(tvOS)
+    public static let card: CGFloat = 28
+    #else
+    public static let card: CGFloat = 24
+    #endif
 }
