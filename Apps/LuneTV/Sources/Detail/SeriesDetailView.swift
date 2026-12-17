@@ -168,6 +168,8 @@ public struct SeriesDetailView: View {
                         .id(DetailScrollAnchor.top)
 
                     if let currentTab {
+                        DetailTabsScrollMarker()
+
                         DetailTabStrip(
                             tabs: tabs,
                             current: currentTab,
@@ -179,7 +181,6 @@ public struct SeriesDetailView: View {
                             }
                         }
                         .padding(.top, DetailPageMetrics.tabStripTopPadding)
-                        .id(DetailScrollAnchor.tabs)
 
                         tabPanel(currentTab, detail: detail)
                             .padding(.top, 28)

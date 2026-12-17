@@ -4,9 +4,11 @@ import LuneUI
 
 // MARK: - Hero Band
 
-/// Artwork band at the top of item / series pages. Like every artwork band it stays dark in Light
-/// mode (`.luneCinemaBand()`): the artwork fades into the dark canvas, and the title, metadata and
-/// actions sit on that dark ground. The page below it follows the app appearance.
+/// Artwork band at the top of item / series pages: the one big picture of the lune-brand Detail
+/// archetype. Like every artwork band it stays dark in Light mode (`.luneCinemaBand()`): the
+/// artwork fades into the dark canvas, and the title, metadata and actions sit on that dark ground.
+/// The page below it follows the app appearance. On iPad the artwork extends under the floating
+/// sidebar (`backgroundExtensionEffect`).
 struct DetailHeroBand<Content: View>: View {
     let artworkPath: String?
     let fallbackTitle: String
@@ -45,6 +47,8 @@ struct DetailHeroBand<Content: View>: View {
                     )
                     .allowsHitTesting(false)
                 }
+                // Mirrors the artwork into the leading safe area, under the iPad sidebar.
+                .backgroundExtensionEffect()
 
             VStack(alignment: .leading, spacing: 14) {
                 content()
@@ -58,7 +62,8 @@ struct DetailHeroBand<Content: View>: View {
     }
 }
 
-/// Hero title with an optional original-language title underneath.
+/// Hero title with an optional original-language title underneath. Bold, tightly tracked and
+/// sized by the title's length (`luneDetailTitle`), following Dynamic Type.
 struct DetailTitle: View {
     let title: String
     var originalTitle: String?
@@ -66,8 +71,7 @@ struct DetailTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(LuneFont.heroTitle)
-                .tracking(LuneFont.Tracking.heroTitle)
+                .luneDetailTitle(title)
                 .foregroundStyle(LuneColor.ink)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
@@ -79,29 +83,6 @@ struct DetailTitle: View {
                     .lineLimit(1)
             }
         }
-    }
-}
-
-/// Square glass icon button for the detail action row (watchlist, favorite, watched…).
-struct DetailIconButton: View {
-    let systemImage: String
-    let accessibilityLabel: String
-    var isActive = false
-    var activeColor: Color?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(isActive ? (activeColor ?? LuneColor.inkStrong) : LuneColor.ink)
-                .frame(width: 24, height: 24)
-                .padding(4)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(accessibilityLabel)
     }
 }
 
@@ -214,20 +195,28 @@ struct ChapterCard: View {
 
 struct CastShelf: View {
     let people: [CreditPersonDTO]
+    /// False inside the title pages' Cast & crew tab, whose label already names it.
+    var showsTitle = true
 
     @Environment(\.luneNavigate) private var navigate
 
     var body: some View {
-        DetailSection(title: "Cast & Crew") {
-            DetailShelf(spacing: 14) {
-                ForEach(Array(people.enumerated()), id: \.offset) { _, person in
-                    Button {
-                        navigate(.discover(kind: .person, value: person.name))
-                    } label: {
-                        CastPortrait(person: person)
-                    }
-                    .buttonStyle(.plain)
+        if showsTitle {
+            DetailSection(title: "Cast & Crew") { shelf }
+        } else {
+            shelf
+        }
+    }
+
+    private var shelf: some View {
+        DetailShelf(spacing: 14) {
+            ForEach(Array(people.enumerated()), id: \.offset) { _, person in
+                Button {
+                    navigate(.discover(kind: .person, value: person.name))
+                } label: {
+                    CastPortrait(person: person)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -274,6 +263,122 @@ private struct CastPortrait: View {
         }
         .frame(width: size + 16)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Tabs
+
+/// The title page's tab switch: a segmented control when every label fits, otherwise (an iPhone
+/// with four or five tabs) a scrolling row of glass capsules with the current one filled.
+struct DetailTabPicker: View {
+    let tabs: [DetailTab]
+    @Binding var selection: DetailTab
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Picker("Sections", selection: $selection) {
+                ForEach(tabs) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(tabs) { tab in
+                            capsule(tab)
+                        }
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sections")
+    }
+
+    @ViewBuilder
+    private func capsule(_ tab: DetailTab) -> some View {
+        let isCurrent = tab == selection
+        let button = Button {
+            selection = tab
+        } label: {
+            Text(tab.title)
+                .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                .lineLimit(1)
+        }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+
+        if isCurrent {
+            // Solid ink on canvas colour, so the current tab reads in both themes.
+            button
+                .buttonStyle(.glassProminent)
+                .tint(LuneColor.ink)
+                .foregroundStyle(LuneColor.canvas)
+        } else {
+            button
+                .buttonStyle(.glass)
+                .foregroundStyle(LuneColor.ink)
+        }
+    }
+}
+
+/// Resume progress inside the white Play pill (lune-brand Primary button): a 3pt pill-ink track
+/// along the pill's lower edge. Overlay it on the button label, bottom-aligned.
+struct DetailPillProgress: View {
+    let fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(LuneColor.onAccent.opacity(0.15))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(LuneColor.onAccent.opacity(0.7))
+                        .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+                }
+            }
+            .frame(height: 3)
+            // The style pads the label by 10pt; this sits the track about 7pt above the pill's edge.
+            .offset(y: 3)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Label-over-value facts for the Details tab, in two columns on iPad and one on iPhone.
+struct DetailFactsList: View {
+    let facts: [DetailFact]
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let layout = LuneLayout(sizeClass)
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: 28, alignment: .topLeading),
+                count: layout.isRegular ? 2 : 1
+            ),
+            alignment: .leading,
+            spacing: 16
+        ) {
+            ForEach(facts) { fact in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fact.label)
+                        .font(.footnote)
+                        .foregroundStyle(LuneColor.inkMuted)
+                    Text(fact.value)
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.ink)
+                        .luneTabular()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, layout.horizontalInset)
     }
 }
 

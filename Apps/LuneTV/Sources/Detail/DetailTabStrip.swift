@@ -20,10 +20,22 @@ enum DetailFocusTarget: Hashable {
     }
 }
 
-/// Scroll anchors of a title page.
+/// Scroll anchors of a title page: the top of the hero, and a zero-height marker at its foot
+/// (`DetailTabsScrollMarker`), just above the tab strip.
 enum DetailScrollAnchor: Hashable {
     case top
     case tabs
+}
+
+/// Zero-height marker between the hero and the tab strip, scrolled to while focus is in the tabs.
+/// Being zero-height, its resting point is exact whatever the strip's height.
+struct DetailTabsScrollMarker: View {
+    var body: some View {
+        Color.clear
+            .frame(height: 0)
+            .id(DetailScrollAnchor.tabs)
+            .accessibilityHidden(true)
+    }
 }
 
 /// Metrics shared by the tvOS title pages, so series, film and episode pages line up.
@@ -32,9 +44,13 @@ enum DetailPageMetrics {
     static let gutter: CGFloat = 80
     /// Height of the hero. The tab strip starts just above the fold, so it peeks on arrival.
     static let heroMinHeight: CGFloat = 840
-    /// Room above the tab strip; also its distance from the top of the screen once scrolled to.
+    /// Room between the hero and the tab strip.
     static let tabStripTopPadding: CGFloat = 56
-    /// Minimum height of the tab panel, so the strip can always scroll to the top of the screen.
+    /// Where the hero's foot rests while focus is in the tabs: about a fifth of the way down the
+    /// screen, so roughly a quarter of the hero (its artwork) stays in view above the strip and an
+    /// episode preview still shows.
+    static let tabsRestingPoint = UnitPoint(x: 0, y: 0.2)
+    /// Minimum height of the tab panel, so the page can always scroll to its tabs resting point.
     static let panelMinHeight: CGFloat = 880
     /// Widest the hero copy column runs: no side poster, so the text never spans the whole screen.
     static let heroCopyMaxWidth: CGFloat = 1240
@@ -188,8 +204,9 @@ struct DetailLinkPillsRow: View {
 
 extension View {
     /// Scrolls a title page between its two resting positions as focus moves: the hero at the top
-    /// while focus is in the hero, the tab strip at the top while focus is in the tabs. Focus inside
-    /// a tab panel (untracked) leaves the page where it is.
+    /// while focus is in the hero; while focus is in the tabs, the hero scrolled up to a quarter of
+    /// its height with the strip and its panel below. Focus inside a tab panel (untracked) leaves
+    /// the page where it is.
     func detailPageScrolling(
         focus: DetailFocusTarget?,
         proxy: ScrollViewProxy,
@@ -197,9 +214,12 @@ extension View {
     ) -> some View {
         onChange(of: focus) { _, newFocus in
             guard let newFocus else { return }
-            let anchor: DetailScrollAnchor = newFocus.isTab ? .tabs : .top
             withAnimation(reduceMotion ? nil : LuneMotion.settle) {
-                proxy.scrollTo(anchor, anchor: .top)
+                if newFocus.isTab {
+                    proxy.scrollTo(DetailScrollAnchor.tabs, anchor: DetailPageMetrics.tabsRestingPoint)
+                } else {
+                    proxy.scrollTo(DetailScrollAnchor.top, anchor: .top)
+                }
             }
         }
     }
