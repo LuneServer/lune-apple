@@ -8,7 +8,8 @@ import LuneKit
 /// - **Continue Watching Shelf** (default): `TVTopShelfSectionedContent` with 16:9 `.hdtv` cards,
 ///   native playback progress bars, and one-click resume.
 /// - **Full-Bleed Carousel**: `TVTopShelfCarouselContent(style: .details)` with full-screen
-///   16:9 backdrops, native Play / More Info buttons, remaining-time eyebrow, synopsis, and 4K/HDR badges.
+///   16:9 backdrops, native Play / More Info buttons, a reason-first context line
+///   (`Continue watching · 42m left`), synopsis, and 4K / HDR badges only.
 ///
 /// When signed out or nothing is in Continue Watching, returns `nil` so tvOS falls back to Lune's
 /// static Horizon Top Shelf artwork.
@@ -71,14 +72,14 @@ final class ContentProvider: TVTopShelfContentProvider {
         return TVTopShelfCarouselContent(style: .details, items: items)
     }
 
+    /// Only what sets a title apart: 4K and HDR (Dolby Vision, or HDR10 / HLG). HD is the norm,
+    /// so it gets no badge.
     private func mediaOptions(for entry: TopShelfEntry) -> TVTopShelfCarouselItem.MediaOptions {
         var options: TVTopShelfCarouselItem.MediaOptions = []
         let w = entry.videoWidth ?? 0
         let h = entry.videoHeight ?? 0
         if w >= 3800 || h >= 2100 {
             options.insert(.videoResolution4K)
-        } else if w >= 1200 || h >= 700 {
-            options.insert(.videoResolutionHD)
         }
 
         if let rawHDR = entry.videoHDR?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),

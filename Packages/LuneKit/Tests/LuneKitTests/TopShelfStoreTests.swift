@@ -77,13 +77,13 @@ struct TopShelfStoreTests {
         #expect(snapshot.sections[0].items[0].itemID == "ep-2")
         #expect(snapshot.sections[0].items[0].title == "Andor · S01E02")
         #expect(snapshot.sections[0].items[0].carouselTitle == "Andor")
-        #expect(snapshot.sections[0].items[0].contextTitle == "Next Up · S01E02 · The Arrival")
+        #expect(snapshot.sections[0].items[0].contextTitle == "Next up · S01E02 · The Arrival")
         #expect(snapshot.sections[0].items[0].playbackProgress == 0)
 
         #expect(snapshot.sections[0].items[1].itemID == "mov-1")
         #expect(snapshot.sections[0].items[1].title == "Blade Runner")
         #expect(snapshot.sections[0].items[1].carouselTitle == "Blade Runner")
-        #expect(snapshot.sections[0].items[1].contextTitle == "Continue Watching · 1m left")
+        #expect(snapshot.sections[0].items[1].contextTitle == "Continue watching · 1m left")
         #expect(abs(snapshot.sections[0].items[1].playbackProgress - 0.3) < 0.001)
         #expect(paths.count == 2)
     }
