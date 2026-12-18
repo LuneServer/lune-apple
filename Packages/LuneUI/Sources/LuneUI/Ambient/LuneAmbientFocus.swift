@@ -296,9 +296,10 @@ public extension View {
     ///     hold focus. Off for title pages, whose own picture should lead.
     ///   - upcoming: The picture the screen is loading and will report next (a hero's new
     ///     backdrop before it appears). The room renders it ahead so it can change in step.
-    ///   - immediate: `path` is the picture already on screen (reported by
-    ///     `LuneArtworkImage(onShown:)`), so the room takes it at once rather than after
-    ///     `LuneAmbient.focusRest`, and changes in step with it.
+    ///   - immediate: `path` has already settled: the picture on screen (reported by
+    ///     `LuneArtworkImage(onShown:)`), or one the screen has debounced itself (the library
+    ///     preview). The room takes it at once rather than after `LuneAmbient.focusRest`, and
+    ///     changes in step with it.
     func luneAmbientSource(
         _ path: String?,
         upcoming: String? = nil,

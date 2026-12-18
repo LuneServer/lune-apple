@@ -22,6 +22,8 @@ struct LibraryBrowseView: View {
     @State private var model: LibraryBrowseModel
     @State private var filter = LibraryFilterState()
     @State private var preview = LibraryPreviewModel()
+    /// The picture the iPad card is showing (it lights the room).
+    @State private var shownPreviewPicture: String?
     /// A trackpad or mouse is connected, or the pointer has hovered a poster.
     @State private var hasPointer = !GCMouse.mice().isEmpty
     @State private var contentWidth: CGFloat = 0
@@ -40,16 +42,22 @@ struct LibraryBrowseView: View {
     }
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
+
+    /// The iPad card's picture: the previewed title's backdrop, else its poster.
+    private var previewPicture: String? {
+        (preview.settled ?? model.entries.first).flatMap { $0.backdropURL ?? $0.posterURL }
+    }
     private var isAnime: Bool { library.kind.lowercased() == "anime" }
 
     var body: some View {
         content
             .background { LuneAmbientBackground().ignoresSafeArea() }
-            // The room takes the previewed title's picture; without the iPad card, the first poster.
+            // The room takes the previewed title's picture as the card shows it, rendered ahead
+            // while the card loads it; without the iPad card, the first poster.
             .luneAmbientSource(
-                showsPreviewCard
-                    ? (preview.settled ?? model.entries.first).flatMap { $0.backdropURL ?? $0.posterURL }
-                    : model.entries.first?.posterURL
+                showsPreviewCard ? (shownPreviewPicture ?? previewPicture) : model.entries.first?.posterURL,
+                upcoming: showsPreviewCard ? previewPicture : nil,
+                immediate: true
             )
             .navigationTitle(library.name)
             .toolbarTitleDisplayMode(.large)
@@ -140,7 +148,8 @@ struct LibraryBrowseView: View {
                             overview: preview.overview(for: entry),
                             isStartingPlayback: preview.isStartingPlayback,
                             onPlay: { play(entry) },
-                            onDetails: { navigate(entry.detailDestination) }
+                            onDetails: { navigate(entry.detailDestination) },
+                            onPictureShown: { shownPreviewPicture = $0 }
                         )
                         .padding(.leading, layout.horizontalInset)
                         .padding(.vertical, 8)
