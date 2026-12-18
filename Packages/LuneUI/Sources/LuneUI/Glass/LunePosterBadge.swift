@@ -192,7 +192,7 @@ public struct LunePosterBadge: View {
             .lineLimit(1)
             .padding(.horizontal, item.rating == nil ? Self.textPadding : Self.ratingPadding)
             .frame(height: Self.height)
-            .background(Color.black.opacity(0.58), in: Capsule())
+            .background(LuneColor.scrimInk.opacity(0.58), in: Capsule())
             .glassEffect(.clear, in: Capsule())
             .overlay(
                 Capsule()

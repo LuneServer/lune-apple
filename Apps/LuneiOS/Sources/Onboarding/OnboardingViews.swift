@@ -316,7 +316,7 @@ struct SignInView: View {
                         if isSigningIn {
                             ProgressView().tint(LuneColor.onAccent)
                         }
-                        Text(isSigningIn ? "Signing In…" : (requiresTOTP ? "Verify & sign in" : "Sign In"))
+                        Text(isSigningIn ? "Signing In…" : (requiresTOTP ? "Verify & sign in" : "Sign in"))
                         if !isSigningIn {
                             Image(systemName: "arrow.right")
                         }

@@ -161,7 +161,7 @@ public struct LunePosterWatchedBadge: View {
             .font(.system(size: LunePosterBadge.checkSize, weight: .bold))
             .foregroundStyle(LuneColor.onMedia)
             .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
-            .background(Color.black.opacity(0.62), in: Circle())
+            .background(LuneColor.scrimInk.opacity(0.62), in: Circle())
             .glassEffect(.clear, in: Circle())
             .overlay(
                 Circle()

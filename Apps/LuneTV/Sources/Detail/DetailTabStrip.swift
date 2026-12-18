@@ -179,25 +179,22 @@ struct DetailLinkPillsRow: View {
     var body: some View {
         if !isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 22) {
-                    HStack(spacing: 22) {
-                        ForEach(genres, id: \.self) { genre in
-                            DiscoverGlassPillLink(kind: .genre, value: genre)
-                        }
-                        ForEach(studios, id: \.self) { studio in
-                            DiscoverGlassPillLink(kind: .studio, value: studio, systemImage: "building.2")
-                        }
-                        ForEach(collections) { collection in
-                            LuneGlassNavPill(
-                                collection.name,
-                                systemImage: LuneShellFormat.collectionsIcon,
-                                value: AppDestination.collection(id: collection.id)
-                            )
-                        }
+                HStack(spacing: 22) {
+                    ForEach(genres, id: \.self) { genre in
+                        DiscoverChipLink(kind: .genre, value: genre)
                     }
-                    .padding(.horizontal, DetailPageMetrics.gutter)
-                    .padding(.vertical, 14)
+                    ForEach(studios, id: \.self) { studio in
+                        DiscoverChipLink(kind: .studio, value: studio, systemImage: "building.2")
+                    }
+                    ForEach(collections) { collection in
+                        NavigationLink(value: AppDestination.collection(id: collection.id)) {
+                            LuneSoftChipLabel(title: collection.name, systemImage: LuneShellFormat.collectionsIcon)
+                        }
+                        .buttonStyle(LuneNoPlatterButtonStyle())
+                    }
                 }
+                .padding(.horizontal, DetailPageMetrics.gutter)
+                .padding(.vertical, 14)
             }
             .scrollClipDisabled()
         }

@@ -179,7 +179,7 @@ struct CollectionDetailView: View {
                         }
                         .clipped()
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.85)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.85)],
                         startPoint: .center,
                         endPoint: .bottom
                     )

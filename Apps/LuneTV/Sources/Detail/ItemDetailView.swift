@@ -224,7 +224,8 @@ public struct ItemDetailView: View {
             // Inline Liquid Glass drawer for Audio & Subtitles or Media Info (opened from More)
             if let expandedPanel {
                 inlineDetailPanel(expandedPanel, item: item)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    // Still Room: under Reduce Motion the drawer dissolves in place, no slide.
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .frame(maxWidth: DetailPageMetrics.heroCopyMaxWidth, alignment: .leading)
@@ -416,7 +417,7 @@ public struct ItemDetailView: View {
             if !item.audioTracks.isEmpty || !item.subtitles.isEmpty {
                 let isTracksOpen = expandedPanel == .tracks
                 Button {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                    withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
                         expandedPanel = isTracksOpen ? nil : .tracks
                     }
                 } label: {
@@ -426,7 +427,7 @@ public struct ItemDetailView: View {
 
             let isInfoOpen = expandedPanel == .mediaInfo
             Button {
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
                     expandedPanel = isInfoOpen ? nil : .mediaInfo
                 }
             } label: {
@@ -583,8 +584,8 @@ public struct ItemDetailView: View {
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: Color.black.opacity(0.28), location: 0.42),
-                                        .init(color: Color.black.opacity(0.84), location: 1.0),
+                                        .init(color: LuneColor.scrimInk.opacity(0.28), location: 0.42),
+                                        .init(color: LuneColor.scrimInk.opacity(0.84), location: 1.0),
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
@@ -811,7 +812,8 @@ public struct ItemDetailView: View {
     }
 
     private var errorState: some View {
-        LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 40) {
+        // On the canvas, content is an opaque surface; glass is for controls over pictures.
+        LuneSurfaceCard(padding: 40) {
             VStack(spacing: 20) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))

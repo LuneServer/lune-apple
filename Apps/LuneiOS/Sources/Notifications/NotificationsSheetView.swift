@@ -97,7 +97,7 @@ struct NotificationsSheetView: View {
                             Button(role: .destructive) {
                                 Task { await notifications.clearAll() }
                             } label: {
-                                Label("Clear All", systemImage: "trash")
+                                Label("Clear all", systemImage: "trash")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")

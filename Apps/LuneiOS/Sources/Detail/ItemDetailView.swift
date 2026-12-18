@@ -246,6 +246,8 @@ struct ItemDetailView: View {
                 }
                 .font(LuneFont.pill)
                 .foregroundStyle(LuneColor.ink)
+                // A line of meta text, tappable across the 44pt minimum.
+                .luneHitTarget(drawnHeight: 20)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the series")

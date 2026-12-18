@@ -27,8 +27,8 @@ public enum TopShelfStyle: String, CaseIterable, Codable, Sendable, Identifiable
 
     public var displayName: String {
         switch self {
-        case .shelf: return "Continue Watching Shelf"
-        case .carousel: return "Full-Bleed Carousel"
+        case .shelf: return "Continue watching shelf"
+        case .carousel: return "Full-bleed carousel"
         }
     }
 
@@ -489,7 +489,7 @@ public struct TopShelfStore: Sendable {
                 }
                 sections.append(TopShelfSection(
                     id: "continue_watching",
-                    title: "Continue Watching",
+                    title: "Continue watching",
                     items: entries
                 ))
             }
@@ -505,7 +505,7 @@ public struct TopShelfStore: Sendable {
             if !resume.isEmpty {
                 sections.append(TopShelfSection(
                     id: "continue_watching",
-                    title: "Continue Watching",
+                    title: "Continue watching",
                     items: resume.map { mapEntry($0, prefix: "resume") }
                 ))
             }
@@ -521,7 +521,7 @@ public struct TopShelfStore: Sendable {
             if !nextUp.isEmpty {
                 sections.append(TopShelfSection(
                     id: "next_up",
-                    title: "Next Up",
+                    title: "Next up",
                     items: nextUp.map { mapEntry($0, prefix: "next") }
                 ))
             }

@@ -17,7 +17,7 @@ public struct LuneNoPlatterButtonStyle: ButtonStyle {
 
 // MARK: - Primary CTA Button
 
-/// The one primary action in a context ("Play", "Resume", "Connect", "Sign In"): the brand's white
+/// The one primary action in a context ("Play", "Resume", "Connect", "Sign in"): the brand's white
 /// pill, with Pill Ink (`#0C0D12`) label and a filled glyph.
 ///
 /// The One White Pill Rule, translated for each platform:
@@ -124,7 +124,7 @@ private struct LunePrimaryButtonLabel: View {
     /// The web's `PillProgress`: a pill-ink track inside the lower edge, inset to the label.
     private func progressTrack(_ progress: Double) -> some View {
         Capsule()
-            .fill(isWhite ? Color.black.opacity(0.15) : LuneColor.tone.opacity(0.18))
+            .fill(isWhite ? LuneColor.onAccent.opacity(0.15) : LuneColor.tone.opacity(0.18))
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Capsule()

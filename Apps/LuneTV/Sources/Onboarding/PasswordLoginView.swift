@@ -151,7 +151,7 @@ struct PasswordLoginView: View {
                                 LunePrimaryButton(
                                     isSubmitting
                                         ? "Signing In…"
-                                        : (requiresTOTP ? "Verify & sign in" : "Sign In"),
+                                        : (requiresTOTP ? "Verify & sign in" : "Sign in"),
                                     systemImage: isSubmitting ? nil : "arrow.right"
                                 ) {
                                     submit()

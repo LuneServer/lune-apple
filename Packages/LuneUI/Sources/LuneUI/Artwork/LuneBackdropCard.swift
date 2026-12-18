@@ -168,7 +168,7 @@ public struct LuneBackdropCard: View {
         .foregroundStyle(LuneColor.onMedia)
         .padding(.horizontal, 10)
         .frame(height: LunePosterBadge.height)
-        .background(Color.black.opacity(0.62), in: Capsule())
+        .background(LuneColor.scrimInk.opacity(0.62), in: Capsule())
         .glassEffect(.clear, in: Capsule())
         .overlay(
             Capsule()

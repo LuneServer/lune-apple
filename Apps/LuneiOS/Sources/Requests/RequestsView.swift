@@ -233,7 +233,7 @@ private struct DiscoverFilterBar: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     Menu {
-                        Picker("Sort By", selection: $model.filters.sort) {
+                        Picker("Sort by", selection: $model.filters.sort) {
                             ForEach(DiscoverSortOption.allCases, id: \.self) { option in
                                 Text(option.label).tag(option)
                             }

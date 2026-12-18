@@ -51,7 +51,7 @@ public enum LuneColor {
     public static let onAccent = fixed(0x0C0D12)
 
     /// `#E5E5EA` (fixed) — Pill Hover: the white pill's pressed / highlighted fill.
-    public static let accentHighlight = fixed(0xE5E5EA)
+    public static let pillHover = fixed(0xE5E5EA)
 
     /// `#06070E` (fixed) — Scrim Ink: the near-black, faintly cool base of the eased scrims laid
     /// over artwork and video under copy. Fixed because copy on artwork is cinema-dark in both themes.

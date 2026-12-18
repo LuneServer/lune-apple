@@ -17,6 +17,8 @@ struct HomeHeroContent: Hashable {
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
     let detailDestination: AppDestination
+    /// Watched fraction (0–1) drawn inside the Resume pill; nil when nothing is in progress.
+    var resumeProgress: Double? = nil
 
     /// From a Continue Watching / Next Up entry: Resume plays from the saved position (nil start
     /// lets the server resume), and the line shows the time left. `reason` overrides the up-next
@@ -46,6 +48,7 @@ struct HomeHeroContent: Hashable {
             parts.append(time)
         }
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
+        self.resumeProgress = DetailFacts.resumeFraction(entry.progress, fallbackDurationMS: item.durationMS)
         self.reason = reason ?? (entry.isNextUp ? "Next up" : "Continue watching")
         self.title = displayTitle
         self.metaParts = parts
@@ -210,6 +213,11 @@ struct HomeHeroView: View {
                             Label(content.primaryLabel, systemImage: content.primarySystemImage)
                                 .frame(minWidth: isRegular ? 140 : 0)
                                 .frame(maxWidth: isRegular ? nil : .infinity)
+                                .overlay(alignment: .bottom) {
+                                    if let fraction = content.resumeProgress {
+                                        DetailPillProgress(fraction: fraction)
+                                    }
+                                }
                         }
                         .buttonStyle(LunePrimaryCTAStyle())
 

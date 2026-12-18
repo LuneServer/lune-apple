@@ -27,7 +27,7 @@ struct LibraryGenreChip: View {
 
     var body: some View {
         Button(action: action) {
-            LibraryGenreChipLabel(title: title, isActive: isActive)
+            LuneSoftChipLabel(title: title, isActive: isActive)
         }
         #if os(tvOS)
         .buttonStyle(LuneNoPlatterButtonStyle())
@@ -38,9 +38,13 @@ struct LibraryGenreChip: View {
     }
 }
 
-private struct LibraryGenreChipLabel: View {
+/// The soft chip: a quiet tonal pill on the canvas (never glass: glass is for controls over
+/// pictures), white under focus on tvOS. The library genre chips and the title page's genre,
+/// studio and collection links share it.
+struct LuneSoftChipLabel: View {
     let title: String
-    let isActive: Bool
+    var systemImage: String? = nil
+    var isActive: Bool = false
 
     @Environment(\.isFocused) private var isFocused
 
@@ -76,7 +80,13 @@ private struct LibraryGenreChipLabel: View {
     }
 
     var body: some View {
-        Text(title)
+        Group {
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
+        }
             .font(Self.font)
             .fontWeight(isActive ? .semibold : nil)
             .lineLimit(1)
@@ -91,6 +101,10 @@ private struct LibraryGenreChipLabel: View {
                 )
             )
             .contentShape(Capsule())
+            #if !os(tvOS)
+            // Drawn about 34pt tall; tappable across the 44pt minimum.
+            .luneHitTarget(drawnHeight: 34)
+            #endif
             .scaleEffect(isFocused ? 1.04 : 1)
             .animation(LuneMotion.ui, value: isFocused)
             .animation(LuneMotion.ui, value: isActive)

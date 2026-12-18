@@ -72,7 +72,13 @@ public struct LuneAmbientWash: View {
         } else {
             tiny = await decodeFetched(path: path, fetcher: fetcher, pixelSize: decodeSize, fill: false)
         }
-        guard !Task.isCancelled, let tiny else { return }
+        guard !Task.isCancelled else { return }
+        guard let tiny else {
+            // The artwork failed to load: settle to the plain canvas rather than leave the
+            // previous title's colour up behind this one.
+            focus.present(.canvas, reduceMotion: reduceMotion)
+            return
+        }
 
         let recipe = LuneAmbientRenderer.Recipe(roomSize: key.size, isDark: isDark)
         let rendered = await Task.detached(priority: .utility) {

@@ -54,7 +54,7 @@ struct NotificationsView: View {
             isPresented: $showClearAllConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Clear All", role: .destructive) {
+            Button("Clear all", role: .destructive) {
                 Task { await notifications.clearAll() }
             }
             Button("Cancel", role: .cancel) {}
@@ -211,7 +211,7 @@ struct NotificationsView: View {
                     Button {
                         showClearAllConfirmation = true
                     } label: {
-                        Label("Clear All", systemImage: "trash")
+                        Label("Clear all", systemImage: "trash")
                             .fontWeight(isClearAllFocused ? .semibold : .regular)
                             .foregroundStyle(isClearAllFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                     }

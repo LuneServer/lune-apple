@@ -689,7 +689,8 @@ public struct SeriesDetailView: View {
     }
 
     private var errorState: some View {
-        LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 40) {
+        // On the canvas, content is an opaque surface; glass is for controls over pictures.
+        LuneSurfaceCard(padding: 40) {
             VStack(spacing: 20) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))

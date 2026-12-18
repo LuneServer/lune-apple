@@ -145,7 +145,7 @@ struct RequestsView: View {
                 // Sort picker
                 FilterMenuPill(
                     title: model.filters.sort.label,
-                    dialogTitle: "Sort By",
+                    dialogTitle: "Sort by",
                     systemImage: "arrow.up.arrow.down",
                     isActive: model.filters.sort != .popularity
                 ) {
@@ -401,7 +401,8 @@ struct RequestsView: View {
     }
 
     private func errorState(_ message: String) -> some View {
-        LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 40) {
+        // On the canvas, content is an opaque surface; glass is for controls over pictures.
+        LuneSurfaceCard(padding: 40) {
             VStack(spacing: 20) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 42, weight: .semibold))

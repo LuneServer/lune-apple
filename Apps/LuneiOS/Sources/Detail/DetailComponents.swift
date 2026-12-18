@@ -165,7 +165,7 @@ struct ChapterCard: View {
                         .foregroundStyle(LuneColor.onMedia)
                         .padding(.horizontal, 6)
                         .frame(height: LunePosterBadge.height)
-                        .background(Color.black.opacity(0.58), in: Capsule())
+                        .background(LuneColor.scrimInk.opacity(0.58), in: Capsule())
                         .padding(LunePosterBadge.inset)
                 }
             }

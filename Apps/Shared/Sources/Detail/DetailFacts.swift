@@ -12,14 +12,21 @@ struct DetailFact: Identifiable, Hashable, Sendable {
 /// The facts and concise technical summaries a title page shows in its Details tab (and the tvOS
 /// inline Media Info panel). Shared so tvOS and iOS say the same thing in the same order.
 enum DetailFacts {
+    /// Credit names with blanks dropped, so a label never shows over an empty value.
+    private static func names(_ raw: [String]) -> [String] {
+        raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
     /// Credits and release facts, then the file's technical summary. Empty values are left out.
     static func facts(for item: MediaItemDetailDTO) -> [DetailFact] {
         var facts: [DetailFact] = []
-        if !item.directors.isEmpty {
-            facts.append(DetailFact(label: item.directors.count == 1 ? "Director" : "Directors", value: item.directors.joined(separator: ", ")))
+        let directors = names(item.directors)
+        if !directors.isEmpty {
+            facts.append(DetailFact(label: directors.count == 1 ? "Director" : "Directors", value: directors.joined(separator: ", ")))
         }
-        if !item.writers.isEmpty {
-            facts.append(DetailFact(label: item.writers.count == 1 ? "Writer" : "Writers", value: item.writers.joined(separator: ", ")))
+        let writers = names(item.writers)
+        if !writers.isEmpty {
+            facts.append(DetailFact(label: writers.count == 1 ? "Writer" : "Writers", value: writers.joined(separator: ", ")))
         }
         if let released = item.releaseDate?.trimmingCharacters(in: .whitespacesAndNewlines), !released.isEmpty {
             facts.append(DetailFact(label: "Released", value: released))

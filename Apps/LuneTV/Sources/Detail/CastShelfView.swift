@@ -316,7 +316,7 @@ struct DetailEpisodeNavCard: View {
 
             if progressFraction != nil {
                 LinearGradient(
-                    colors: [.clear, Color.black.opacity(0.45)],
+                    colors: [.clear, LuneColor.scrimInk.opacity(0.45)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -346,7 +346,7 @@ struct DetailEpisodeNavCard: View {
                         .foregroundStyle(LuneColor.onMedia)
                         .padding(.horizontal, 10)
                         .frame(height: LunePosterBadge.height)
-                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .background(LuneColor.scrimInk.opacity(0.62), in: Capsule())
                         .glassEffect(.clear, in: Capsule())
                         .overlay(
                             Capsule()
@@ -361,7 +361,7 @@ struct DetailEpisodeNavCard: View {
             if let progressFraction {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Rectangle().fill(Color.black.opacity(0.65))
+                        Rectangle().fill(LuneColor.scrimInk.opacity(0.65))
                         Rectangle()
                             .fill(LuneColor.accent)
                             .frame(width: proxy.size.width * progressFraction)
@@ -376,12 +376,10 @@ struct DetailEpisodeNavCard: View {
 }
 
 /// Clickable Liquid Glass pill linking to local Discover (`genre` / `studio`).
-struct DiscoverGlassPillLink: View {
+struct DiscoverChipLink: View {
     let kind: DiscoverFilterKind
     let value: String
     let systemImage: String?
-
-    @FocusState private var isFocused: Bool
 
     init(kind: DiscoverFilterKind, value: String, systemImage: String? = nil) {
         self.kind = kind
@@ -390,22 +388,12 @@ struct DiscoverGlassPillLink: View {
     }
 
     var body: some View {
+        // A soft chip, not glass: these links sit on the canvas, and focused they are the plain
+        // white platter rather than glass tinted by the room.
         NavigationLink(value: AppDestination.discover(kind: kind, value: value)) {
-            Group {
-                if let systemImage {
-                    Label(value, systemImage: systemImage)
-                } else {
-                    Text(value)
-                }
-            }
-            .font(.system(size: 20, weight: .medium))
-            .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.ink)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            LuneSoftChipLabel(title: value, systemImage: systemImage)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .focused($isFocused)
+        .buttonStyle(LuneNoPlatterButtonStyle())
     }
 }
 
@@ -413,7 +401,7 @@ struct DiscoverGlassPillLink: View {
 /// without presenting an opaque full-screen modal.
 ///
 /// Only a synopsis that is actually cut off at 3 lines can take focus and expand: a short one is
-/// plain text, so it is never a focus stop that opens to the same text with "LESS" under it.
+/// plain text, so it is never a focus stop that opens to the same text with "Less" under it.
 struct ExpandableSynopsisButton: View {
     let text: String
 
@@ -421,6 +409,7 @@ struct ExpandableSynopsisButton: View {
     @State private var clampedHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isTruncated: Bool {
         fullHeight > clampedHeight + 1
@@ -428,7 +417,7 @@ struct ExpandableSynopsisButton: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
                 isExpanded.toggle()
             }
         } label: {

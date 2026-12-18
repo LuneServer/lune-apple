@@ -70,7 +70,7 @@ struct TopShelfStoreTests {
         )
 
         #expect(snapshot.sections.count == 1)
-        #expect(snapshot.sections[0].title == "Continue Watching")
+        #expect(snapshot.sections[0].title == "Continue watching")
         #expect(snapshot.sections[0].items.count == 2)
 
         // Next Up is newer, so it comes first in combined order
@@ -119,9 +119,9 @@ struct TopShelfStoreTests {
         )
 
         #expect(snapshot.sections.count == 2)
-        #expect(snapshot.sections[0].title == "Continue Watching")
+        #expect(snapshot.sections[0].title == "Continue watching")
         #expect(snapshot.sections[0].items.map { $0.itemID } == ["mov-1"])
-        #expect(snapshot.sections[1].title == "Next Up")
+        #expect(snapshot.sections[1].title == "Next up")
         #expect(snapshot.sections[1].items.map { $0.itemID } == ["ep-1"])
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// A library's Recently Added grid (Home's "See All"): the server-built cards, which group new
+/// A library's Recently Added grid (Home's "See all"): the server-built cards, which group new
 /// episodes of one series into a single card.
 struct RecentLibraryView: View {
     let libraryID: String
@@ -130,7 +130,7 @@ struct DiscoverView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("Sort By", selection: $sort) {
+                    Picker("Sort by", selection: $sort) {
                         ForEach(LibrarySortOption.allCases, id: \.self) { option in
                             Text(option.label).tag(option)
                         }

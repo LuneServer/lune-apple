@@ -189,7 +189,7 @@ struct SettingsView: View {
             if playerEngine == .aether {
                 Text("AetherEngine plays most files directly. Lossless Audio outputs uncompressed LPCM (up to 7.1) while keeping Atmos intact. Applies to this device only.")
             } else {
-                Text("Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+                Text("Apple native player uses AVKit with the server converting what it can't play. Applies to this device only.")
             }
         }
     }
@@ -249,7 +249,7 @@ struct SettingsView: View {
                 Text("480p · 2 Mbps").tag(Optional<Int64>(2_000_000))
             }
         } footer: {
-            Text("When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles. A quality limit makes the server convert files above it.")
+            Text("When Always show subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime audio & subtitles. A quality limit makes the server convert files above it.")
         }
     }
 
@@ -291,7 +291,7 @@ struct SettingsView: View {
         } header: {
             Text("Skip intros & credits")
         } footer: {
-            Text("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB. After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; tap Keep Watching to cancel. Credits are skipped on episodes only: Lune goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically.")
+            Text("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB. After \(SkipSegmentTracker.countdownSeconds) seconds counts down on the Skip button; tap Keep watching to cancel. Credits are skipped on episodes only: Lune goes straight to the next episode when Autoplay next episode is on. Movie credits are never skipped automatically.")
         }
     }
 
@@ -316,7 +316,7 @@ struct SettingsView: View {
             Text("Ratings")
         } footer: {
             if let primary = tmdbFallbackNoteSource {
-                Text("Choose which ratings appear on the Home banner and media pages. New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
+                Text("Choose which ratings appear on the Home banner and media pages. New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top rated use \(primary.displayName) only.")
             } else {
                 Text("Choose which ratings appear on the Home banner and media pages.")
             }
@@ -671,7 +671,7 @@ struct ApproveDeviceView: View {
         case .denied: "That device was not given access."
         case nil:
             pending == nil
-                ? "Open Lune on your Apple TV, choose Sign In with Another Device, and enter the code it shows."
+                ? "Open Lune on your Apple TV, choose Pair with QR code, and enter the code it shows."
                 : "Only continue if this is your own device and you started this sign-in yourself."
         }
     }
@@ -719,7 +719,7 @@ struct ApproveDeviceView: View {
                             if isSubmitting {
                                 ProgressView().frame(maxWidth: .infinity)
                             } else {
-                                Text("Sign In").frame(maxWidth: .infinity)
+                                Text("Sign in").frame(maxWidth: .infinity)
                             }
                         }
                         .buttonStyle(LunePrimaryCTAStyle())
@@ -748,7 +748,7 @@ struct ApproveDeviceView: View {
                         if isSubmitting {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text(session.systemInfo?.deviceApprovalLookup == true ? "Continue" : "Sign In")
+                            Text(session.systemInfo?.deviceApprovalLookup == true ? "Continue" : "Sign in")
                                 .frame(maxWidth: .infinity)
                         }
                     }

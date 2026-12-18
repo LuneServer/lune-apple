@@ -50,7 +50,7 @@ private enum AutoSkipSetting: String, CaseIterable, Identifiable {
         case .intro, .recap:
             return "After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; press Menu to keep watching. Applies on every device you use."
         case .credits:
-            return "Episodes only: skips end credits and next-episode previews, and goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically."
+            return "Episodes only: skips end credits and next-episode previews, and goes straight to the next episode when Autoplay next episode is on. Movie credits are never skipped automatically."
         }
     }
 }
@@ -272,7 +272,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Top Shelf Style",
+                    "Top Shelf style",
                     isPresented: $showTopShelfStyleDialog,
                     titleVisibility: .visible
                 ) {
@@ -284,7 +284,7 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Choose how Continue Watching appears on the Apple TV Home Screen when Lune is in the top row.")
+                    Text("Choose how Continue watching appears on the Apple TV Home Screen when Lune is in the top row.")
                 }
             }
 
@@ -462,7 +462,7 @@ struct SettingsView: View {
                     )
                 )
                 SettingsSectionFooter(
-                    "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
+                    "When Always show subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime audio & subtitles."
                 )
             }
 
@@ -590,7 +590,7 @@ struct SettingsView: View {
                 // Explains the TMDB fallback (same wording as lune-web). Only while it can apply:
                 // some source active and TMDB not among them. Names the source filters use.
                 if let primary = tmdbFallbackNoteSource {
-                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
+                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top rated use \(primary.displayName) only.")
                 }
             }
 
