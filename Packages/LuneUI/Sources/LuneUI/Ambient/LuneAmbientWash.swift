@@ -47,6 +47,11 @@ public struct LuneAmbientWash: View {
             .task(id: LoadKey(path: focus.committedPath, size: focus.washFrame.size, isDark: isDark)) {
                 await load(path: focus.committedPath, size: focus.washFrame.size, isDark: isDark)
             }
+            // Render the next picture while it is still on its way (the hero decoding it, focus
+            // resting on a card), so the room is ready to change the moment it commits.
+            .task(id: LoadKey(path: focus.upcomingPath, size: focus.washFrame.size, isDark: isDark)) {
+                await prepare(path: focus.upcomingPath, size: focus.washFrame.size, isDark: isDark)
+            }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -57,37 +62,42 @@ public struct LuneAmbientWash: View {
             focus.present(.canvas, reduceMotion: reduceMotion)
             return
         }
-        let key = LuneAmbientRenderKey(path: path, size: size, isDark: isDark)
-        if let cached = focus.cachedRender(for: key) {
-            focus.present(.image(cached), reduceMotion: reduceMotion)
-            return
-        }
-
         // The previous picture stays up until this one is ready (lune-web `Ambient.tsx`).
-        let edge = LuneAmbient.decodeLongEdge
-        let decodeSize = CGSize(width: edge, height: edge)
-        let tiny: CGImage?
-        if let provider {
-            tiny = await provider.artwork(for: path, pixelSize: decodeSize, fill: false)
-        } else {
-            tiny = await decodeFetched(path: path, fetcher: fetcher, pixelSize: decodeSize, fill: false)
-        }
+        let rendered = await render(path: path, size: size, isDark: isDark)
         guard !Task.isCancelled else { return }
-        guard let tiny else {
-            // The artwork failed to load: settle to the plain canvas rather than leave the
-            // previous title's colour up behind this one.
-            focus.present(.canvas, reduceMotion: reduceMotion)
-            return
+        // The artwork failed to load: settle to the plain canvas rather than leave the previous
+        // title's colour up behind this one.
+        focus.present(rendered.map { .image($0) } ?? .canvas, reduceMotion: reduceMotion)
+    }
+
+    /// Renders `path` into the cache without showing it. Waits a beat first, so a fast swipe
+    /// across a row doesn't render every card it passes.
+    private func prepare(path: String?, size: CGSize, isDark: Bool) async {
+        guard size.width > 0, size.height > 0, let path, !path.isEmpty else { return }
+        try? await Task.sleep(for: LuneAmbient.prepareRest)
+        guard !Task.isCancelled else { return }
+        _ = await render(path: path, size: size, isDark: isDark)
+    }
+
+    private func render(path: String, size: CGSize, isDark: Bool) async -> CGImage? {
+        let key = LuneAmbientRenderKey(path: path, size: size, isDark: isDark)
+        let provider = provider
+        let fetcher = fetcher
+        return await focus.render(key) {
+            let edge = LuneAmbient.decodeLongEdge
+            let decodeSize = CGSize(width: edge, height: edge)
+            let tiny: CGImage?
+            if let provider {
+                tiny = await provider.artwork(for: path, pixelSize: decodeSize, fill: false)
+            } else {
+                tiny = await decodeFetched(path: path, fetcher: fetcher, pixelSize: decodeSize, fill: false)
+            }
+            guard let tiny else { return nil }
+            let recipe = LuneAmbientRenderer.Recipe(roomSize: key.size, isDark: isDark)
+            return await Task.detached(priority: .userInitiated) {
+                LuneAmbientRenderer.render(tiny, recipe: recipe)
+            }.value
         }
-
-        let recipe = LuneAmbientRenderer.Recipe(roomSize: key.size, isDark: isDark)
-        let rendered = await Task.detached(priority: .utility) {
-            LuneAmbientRenderer.render(tiny, recipe: recipe)
-        }.value
-        guard !Task.isCancelled, let rendered else { return }
-
-        focus.storeRender(rendered, for: key)
-        focus.present(.image(rendered), reduceMotion: reduceMotion)
     }
 }
 

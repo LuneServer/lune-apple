@@ -29,6 +29,9 @@ struct HomeView: View {
     /// Up-next card the hero is featuring. Follows `focusedUpNextKey` after a short
     /// debounce and stays put when focus leaves the row, so Resume plays what was last hovered.
     @State private var featuredUpNextKey: String?
+    /// The hero backdrop actually on screen (reported as it starts to fade in), which lights the
+    /// room: following the hero's path instead lit the room before the picture had loaded.
+    @State private var shownHeroBackdrop: String?
     /// Whether any button in the hero banner currently holds focus.
     @State private var isHeroFocused = false
     /// Key of the currently focused card in the pinned first Up Next shelf, if any.
@@ -335,8 +338,15 @@ struct HomeView: View {
                 }
             }
         }
-        // The hero's picture, or the focused card below it.
-        .luneAmbientSource(heroContent?.backdropPath, followsFocus: true)
+        // The hero's picture as it appears (so the room changes with it), or a focused card in the
+        // shelves below; the up-next rows change the hero, so their cards don't light it directly.
+        // The hero's next picture is rendered ahead while the hero loads it.
+        .luneAmbientSource(
+            heroRoomPath,
+            upcoming: heroContent?.backdropPath,
+            followsFocus: true,
+            immediate: true
+        )
         .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
             if didSkipInitialFetch {
                 didSkipInitialFetch = false
@@ -357,6 +367,7 @@ struct HomeView: View {
             content: hero,
             primaryFocus: heroFocus,
             onFocusChange: { isHeroFocused = $0 },
+            onBackdropShown: { shownHeroBackdrop = $0 },
             onPrimaryAction: { playOrOpen(hero) },
             onDetailsAction: { navigate(hero.detailDestination) }
         )
@@ -381,6 +392,14 @@ struct HomeView: View {
                 upNextCard(entry, isPinnedToHero: isPinnedToHero)
             }
         }
+        .luneAmbientFocusSourcesIgnored()
+    }
+
+    /// What lights the room from the hero: the backdrop on screen once it has appeared (so the
+    /// room never runs ahead of the picture), nothing when the hero has no backdrop.
+    private var heroRoomPath: String? {
+        guard let path = heroContent?.backdropPath, !path.isEmpty else { return nil }
+        return shownHeroBackdrop ?? path
     }
 
     @ViewBuilder

@@ -21,6 +21,10 @@ public final class LuneAmbientFocus {
     /// The artwork path the wash is showing (or fading to). `nil`: plain canvas.
     public private(set) var committedPath: String?
 
+    /// The picture the front screen is about to show (or the one focus has just landed on, before
+    /// it has rested), so `LuneAmbientWash` can render it ahead and switch the moment it commits.
+    public private(set) var upcomingPath: String?
+
     /// The picture stack, oldest first. Each new one fades in over the rest; the ones beneath
     /// are removed once it has settled.
     private(set) var layers: [LuneAmbientLayer] = []
@@ -33,6 +37,7 @@ public final class LuneAmbientFocus {
     @ObservationIgnored private var nextLayerID = 0
     @ObservationIgnored private var renderCache: [LuneAmbientRenderKey: CGImage] = [:]
     @ObservationIgnored private var renderCacheOrder: [LuneAmbientRenderKey] = []
+    @ObservationIgnored private var rendersInFlight: [LuneAmbientRenderKey: Task<CGImage?, Never>] = [:]
 
     /// Finished washes kept for revisits (about 150 KB each).
     private static let renderCacheLimit = 16
@@ -62,9 +67,19 @@ public final class LuneAmbientFocus {
     /// Debounces the front screen's picture into `committedPath`.
     private func scheduleCommit() {
         let target = scopes.last?.resolvedPath
+        let upcoming = scopes.last?.upcomingPath ?? target
+        if upcoming != upcomingPath { upcomingPath = upcoming }
         guard target != committedPath else {
             pendingCommit?.cancel()
             pendingCommit = nil
+            return
+        }
+        // A screen whose picture is already settled (it reports what is on screen) commits at
+        // once, so the room changes with the picture instead of a rest after it.
+        if let front = scopes.last, front.commitsImmediately, !front.isFocusLed, target != nil {
+            pendingCommit?.cancel()
+            pendingCommit = nil
+            committedPath = target
             return
         }
         // A screen with nothing to show yet holds the previous colour a little longer.
@@ -142,7 +157,25 @@ public final class LuneAmbientFocus {
         renderCache[key]
     }
 
-    func storeRender(_ image: CGImage, for key: LuneAmbientRenderKey) {
+    /// The finished wash for `key`: from the cache, from a render already under way (the wash may
+    /// have started it ahead, for `upcomingPath`), or rendered now with `make`. A render runs to
+    /// the end and is cached even if the caller stops waiting, so a picture rendered ahead is
+    /// ready when it commits. `nil`: the artwork failed to load.
+    func render(
+        _ key: LuneAmbientRenderKey,
+        using make: @escaping @MainActor () async -> CGImage?
+    ) async -> CGImage? {
+        if let cached = renderCache[key] { return cached }
+        if let running = rendersInFlight[key] { return await running.value }
+        let task = Task { @MainActor in await make() }
+        rendersInFlight[key] = task
+        let image = await task.value
+        rendersInFlight[key] = nil
+        if let image { storeRender(image, for: key) }
+        return image
+    }
+
+    private func storeRender(_ image: CGImage, for key: LuneAmbientRenderKey) {
         if renderCache.updateValue(image, forKey: key) == nil {
             renderCacheOrder.append(key)
         }
@@ -186,16 +219,33 @@ struct LuneAmbientRenderKey: Hashable {
 final class LuneAmbientScope {
     weak var room: LuneAmbientFocus?
     var followsFocus = false
+    /// The screen's path is what is already on screen (`luneAmbientSource(_:followsFocus:immediate:)`).
+    var commitsImmediately = false
     var screenPath: String?
+    /// The picture the screen is about to show, rendered ahead (`luneAmbientSource(_:upcoming:…)`).
+    var announcedPath: String?
     private var focusedPath: String?
+    /// A focused card, not the screen's own picture, is lighting the room.
+    var isFocusLed: Bool { followsFocus && focusedPath != nil }
 
     var resolvedPath: String? {
         (followsFocus ? focusedPath : nil) ?? screenPath
     }
 
+    /// What to render ahead: a focused card's picture leads, as it does for `resolvedPath`.
+    var upcomingPath: String? {
+        (followsFocus ? focusedPath : nil) ?? announcedPath ?? resolvedPath
+    }
+
     func setScreenPath(_ path: String?) {
         guard path != screenPath else { return }
         screenPath = path
+        room?.scopeDidChange(self)
+    }
+
+    func setAnnouncedPath(_ path: String?) {
+        guard path != announcedPath else { return }
+        announcedPath = path
         room?.scopeDidChange(self)
     }
 
@@ -244,8 +294,29 @@ public extension View {
     ///   - followsFocus: Let focused cards inside the screen (`LunePosterCard`,
     ///     `LuneBackdropCard`, or anything using `luneAmbientFocusSource`) take over while they
     ///     hold focus. Off for title pages, whose own picture should lead.
-    func luneAmbientSource(_ path: String?, followsFocus: Bool = false) -> some View {
-        modifier(LuneAmbientSourceModifier(path: path, followsFocus: followsFocus))
+    ///   - upcoming: The picture the screen is loading and will report next (a hero's new
+    ///     backdrop before it appears). The room renders it ahead so it can change in step.
+    ///   - immediate: `path` is the picture already on screen (reported by
+    ///     `LuneArtworkImage(onShown:)`), so the room takes it at once rather than after
+    ///     `LuneAmbient.focusRest`, and changes in step with it.
+    func luneAmbientSource(
+        _ path: String?,
+        upcoming: String? = nil,
+        followsFocus: Bool = false,
+        immediate: Bool = false
+    ) -> some View {
+        modifier(LuneAmbientSourceModifier(
+            path: path,
+            upcoming: upcoming,
+            followsFocus: followsFocus,
+            immediate: immediate
+        ))
+    }
+
+    /// Cards inside don't light the room on focus: for a row that already changes the screen's
+    /// picture (Home's up-next rows drive the hero), so the room follows that picture, not the card.
+    func luneAmbientFocusSourcesIgnored() -> some View {
+        environment(\.luneAmbientScope, nil)
     }
 
     /// Lets this card light the room while it holds focus, inside a screen published with
@@ -257,7 +328,9 @@ public extension View {
 
 private struct LuneAmbientSourceModifier: ViewModifier {
     let path: String?
+    let upcoming: String?
     let followsFocus: Bool
+    let immediate: Bool
 
     @Environment(LuneAmbientFocus.self) private var room: LuneAmbientFocus?
     @State private var scope = LuneAmbientScope()
@@ -267,7 +340,9 @@ private struct LuneAmbientSourceModifier: ViewModifier {
             .environment(\.luneAmbientScope, followsFocus ? scope : nil)
             .onAppear {
                 scope.followsFocus = followsFocus
+                scope.commitsImmediately = immediate
                 scope.screenPath = path
+                scope.announcedPath = upcoming
                 room?.activate(scope)
             }
             .onDisappear {
@@ -275,6 +350,9 @@ private struct LuneAmbientSourceModifier: ViewModifier {
             }
             .onChange(of: path) { _, newPath in
                 scope.setScreenPath(newPath)
+            }
+            .onChange(of: upcoming) { _, newPath in
+                scope.setAnnouncedPath(newPath)
             }
     }
 }

@@ -31,6 +31,9 @@ struct HeroBannerView: View {
     let content: HeroBannerContent
     var primaryFocus: FocusState<Bool>.Binding
     var onFocusChange: ((Bool) -> Void)? = nil
+    /// The backdrop now on screen, as its cross-fade starts: Home lights the room from it, so the
+    /// room changes with the picture.
+    var onBackdropShown: ((String) -> Void)? = nil
     let onPrimaryAction: () -> Void
     let onDetailsAction: () -> Void
 
@@ -48,7 +51,8 @@ struct HeroBannerView: View {
                 path: content.backdropPath,
                 contentMode: .fill,
                 alignment: .top,
-                fallbackMarkSize: 96
+                fallbackMarkSize: 96,
+                onShown: { onBackdropShown?($0) }
             )
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)

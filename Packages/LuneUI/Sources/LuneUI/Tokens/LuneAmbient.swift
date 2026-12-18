@@ -51,6 +51,10 @@ public enum LuneAmbient {
     /// swipe across a shelf or the wall doesn't strobe.
     public static let focusRest: Duration = .milliseconds(200)
 
+    /// `100ms` — how long the next picture must stay next before the room starts rendering it
+    /// ahead. Shorter than `focusRest` and the hero's own wait, so the render is ready first.
+    public static let prepareRest: Duration = .milliseconds(100)
+
     /// `900ms` — how long a screen may show no picture (still loading) before the room fades back
     /// to the plain canvas. Shorter gaps keep the previous colour instead of dipping to black.
     public static let emptyHold: Duration = .milliseconds(900)

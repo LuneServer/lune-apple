@@ -34,6 +34,8 @@ public struct SeriesDetailView: View {
     @State private var selectedTab: DetailTab?
     /// Height of the tab strip and its panel, for where the page rests while focus is in the tabs.
     @State private var tabsSectionHeight: CGFloat = 0
+    /// The hero backdrop on screen (a previewed episode's or the series'), which lights the room.
+    @State private var shownBackdrop: String?
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
     @Namespace private var actionNamespace
@@ -68,6 +70,11 @@ public struct SeriesDetailView: View {
         }
         return detail.seasons.first(where: { !$0.isSpecials })?.episodes.first
             ?? detail.seasons.first?.episodes.first
+    }
+
+    /// The hero's picture: the previewed episode's still, else the series' backdrop.
+    private var heroBackdropPath: String? {
+        featuredEpisode?.item.backdropURL ?? detail?.backdropURL ?? detail?.posterURL
     }
 
     private var featuredEpisode: SeriesEpisodeDTO? {
@@ -145,7 +152,13 @@ public struct SeriesDetailView: View {
                 errorState
             }
         }
-        .luneAmbientSource(detail.flatMap { $0.backdropURL ?? $0.posterURL })
+        // The hero picture on screen, including a previewed episode's, as it appears, so the room
+        // changes with it; the series' backdrop until the hero has shown one.
+        .luneAmbientSource(
+            shownBackdrop ?? detail.flatMap { $0.backdropURL ?? $0.posterURL },
+            upcoming: heroBackdropPath,
+            immediate: true
+        )
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: focusedEpisodeID) {
@@ -239,7 +252,7 @@ public struct SeriesDetailView: View {
         let displayOverview = (preview?.item.overview?.isEmpty == false)
             ? preview?.item.overview
             : detail.overview
-        let backdropPath = preview?.item.backdropURL ?? detail.backdropURL ?? detail.posterURL
+        let backdropPath = heroBackdropPath
 
         return VStack(alignment: .leading, spacing: 20) {
             if let episodeContext {
@@ -299,7 +312,8 @@ public struct SeriesDetailView: View {
                 path: backdropPath,
                 contentMode: .fill,
                 alignment: .top,
-                fallbackMarkSize: 80
+                fallbackMarkSize: 80,
+                onShown: { shownBackdrop = $0 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()

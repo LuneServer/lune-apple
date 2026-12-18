@@ -12,9 +12,15 @@ public enum LuneMotion {
     /// `cubic-bezier(0.16, 1, 0.3, 1)` over `520ms` — copy settling after its picture arrives.
     public static let settle = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.52)
 
-    /// `cubic-bezier(0.4, 0, 0.2, 1)` over `700ms` — each new ambient-wash layer fading in fully
-    /// opaque over the one showing (the layers beneath are removed only once it has settled).
-    public static let ambient = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.7)
+    /// `cubic-bezier(0.4, 0, 0.2, 1)` over `450ms` — artwork replacing artwork (a hero's backdrop
+    /// changing with focus). The room uses the same curve and length, so picture and room change
+    /// together.
+    public static let artworkSwap = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.45)
+
+    /// Each new ambient-wash layer fading in fully opaque over the one showing (the layers beneath
+    /// are removed only once it has settled). The brand's `700ms`, shortened to `artworkSwap` so
+    /// the room no longer trails the hero picture it comes from.
+    public static let ambient = artworkSwap
 
     /// `cubic-bezier(0.4, 0, 0.2, 1)` over `650ms` — a preview picture cross-fading to the next
     /// focused title. The leaving picture is held for `previewHold` first.
