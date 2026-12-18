@@ -541,7 +541,8 @@ struct HomeView: View {
                 title: item.title,
                 startPositionMs: entry.progress?.positionMS
             ),
-            detailDestination: .item(id: item.id)
+            detailDestination: .item(id: item.id),
+            resumeProgress: DetailFacts.resumeFraction(entry.progress, fallbackDurationMS: item.durationMS)
         )
     }
 

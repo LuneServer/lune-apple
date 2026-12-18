@@ -34,12 +34,16 @@ public struct LuneAmbientWash: View {
     public var body: some View {
         let isDark = colorScheme == .dark
         LuneAmbientLayersView(focus: focus)
-            .ignoresSafeArea()
+            // Measured inside `ignoresSafeArea()`, so `washFrame` is the full screen the room is
+            // drawn over. Measured outside, it was the safe-area frame (80pt / 60pt in on tvOS),
+            // and every `LuneAmbientWashSlice` drew an inset, rescaled copy of the room: a box
+            // in hero feet and the library band.
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .global)
             } action: { frame in
                 focus.washFrame = frame
             }
+            .ignoresSafeArea()
             .task(id: LoadKey(path: focus.committedPath, size: focus.washFrame.size, isDark: isDark)) {
                 await load(path: focus.committedPath, size: focus.washFrame.size, isDark: isDark)
             }
@@ -104,10 +108,15 @@ public struct LuneAmbientWashSlice: View {
                 } action: { newOrigin in
                     origin = newOrigin
                 }
+                // A slice fills its host edge to edge, safe area included: the bands it sits in
+                // (hero feet, the library band) run full-bleed, and a slice inset by the 80pt / 60pt
+                // TV safe area showed as a box inside them.
+                .ignoresSafeArea()
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         } else {
             LuneColor.canvas
+                .ignoresSafeArea()
         }
     }
 }

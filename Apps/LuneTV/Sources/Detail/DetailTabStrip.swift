@@ -50,8 +50,11 @@ enum DetailPageMetrics {
     /// screen, so roughly a quarter of the hero (its artwork) stays in view above the strip and an
     /// episode preview still shows.
     static let tabsRestingPoint = UnitPoint(x: 0, y: 0.2)
-    /// Minimum height of the tab panel, so the page can always scroll to its tabs resting point.
-    static let panelMinHeight: CGFloat = 880
+    /// Minimum height of the tab panel: just enough for the page to scroll its tab strip up to the
+    /// resting point (1080 − 20% − strip − gaps − foot padding) and no further. Taller, a short
+    /// panel (one row of episodes) let the focus engine scroll the hero away and leave the lower
+    /// half of the screen empty.
+    static let panelMinHeight: CGFloat = 670
     /// Widest the hero copy column runs: no side poster, so the text never spans the whole screen.
     static let heroCopyMaxWidth: CGFloat = 1240
 }
@@ -116,12 +119,13 @@ struct DetailTabStrip<Trailing: View>: View {
                 .foregroundStyle(
                     isFocused ? LuneColor.onAccent : (isCurrent ? LuneColor.ink : LuneColor.inkSecondary)
                 )
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 30)
+                .padding(.vertical, 14)
+                // The glass family's chrome: white platter on focus (never tinted by the room behind),
+                // and the active tab keeps a quiet tinted fill while focus is in its panel.
+                .luneGlassControl(in: Capsule(), isFocused: isFocused, isSelected: isCurrent)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        // The active tab keeps a quiet fill while focus is in its panel, so it still reads as chosen.
-        .tint(isCurrent ? LuneColor.tone.opacity(0.24) : nil)
+        .buttonStyle(LuneNoPlatterButtonStyle())
         .focused(focus, equals: .tab(tab))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }

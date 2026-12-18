@@ -142,6 +142,9 @@ public struct LuneArtworkImage: View {
                 )
             }
         }
+        // Placeholder art is decoration: it stays in the tree under the loaded image, and its
+        // mark ("Lune") was being read as the name of every card.
+        .accessibilityHidden(true)
     }
 
     private func loadArtwork() async {

@@ -136,6 +136,10 @@ public struct LuneBackdropCard: View {
         .onChange(of: isFocused) { _, focused in
             onFocusChange?(focused)
         }
+        // The title and subtitle sit under the artwork, outside the button: name it here, or
+        // VoiceOver reads only the overlay badges.
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(accessibilityValueText))
 
         #if os(tvOS)
         button
@@ -146,6 +150,12 @@ public struct LuneBackdropCard: View {
             .clipShape(RoundedRectangle(cornerRadius: LuneRadius.lg, style: .continuous))
             .buttonStyle(.plain)
         #endif
+    }
+
+    private var accessibilityValueText: String {
+        [trailingBadge, combinedSubtitle, isWatched ? "Watched" : nil]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: ", ")
     }
 
     private var watchedPill: some View {

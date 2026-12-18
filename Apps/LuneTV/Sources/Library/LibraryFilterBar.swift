@@ -24,15 +24,6 @@ struct LibraryFilterBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 18) {
-                Button(action: onShuffle) {
-                    LuneGlassMenuLabel("Shuffle", systemImage: "shuffle", isFocused: isShuffleFocused)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .focused($isShuffleFocused)
-                .disabled(!canShuffle)
-                .animation(.easeOut(duration: 0.15), value: isShuffleFocused)
-
                 LuneGlassMenu(
                     filtersTitle,
                     systemImage: "line.3.horizontal.decrease",
@@ -45,6 +36,17 @@ struct LibraryFilterBar: View {
                         filter: $state
                     )
                 }
+
+                // After Filters, so arriving in a library never lands on a random-title action.
+                Button(action: onShuffle) {
+                    LuneGlassMenuLabel("Shuffle", systemImage: "shuffle", isFocused: isShuffleFocused)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .luneGlassControl(in: Capsule(), isFocused: isShuffleFocused)
+                }
+                .buttonStyle(LuneNoPlatterButtonStyle())
+                .focused($isShuffleFocused)
+                .disabled(!canShuffle)
 
                 if !facets.genres.isEmpty {
                     Capsule()

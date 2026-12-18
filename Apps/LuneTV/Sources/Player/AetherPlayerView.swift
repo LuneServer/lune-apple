@@ -631,8 +631,12 @@ struct AetherPlayerView: View {
         .onPlayPauseCommand {
             // Up Next has no transport controls; its buttons take select.
             if isUpNextVisible { return }
-            // Play/Pause on the pause synopsis only brings the controls back.
-            if consumeInputForPauseSynopsis() { return }
+            // Play/Pause on the pause synopsis brings the controls back and resumes (through the
+            // room when in one): it is a play button, not just a wake-up press.
+            if consumeInputForPauseSynopsis() {
+                togglePlayPause()
+                return
+            }
             if isScrubbing {
                 commitScrub()
             } else {
@@ -1278,6 +1282,8 @@ struct AetherPlayerView: View {
     }
 
     private func handleRemoteMove(_ direction: MoveCommandDirection) {
+        // The move that trails the swipe which just dismissed the synopsis.
+        if isInPauseSynopsisSwipeTail { return }
         // On the pause synopsis a click or swipe only brings the controls back.
         if consumeInputForPauseSynopsis() { return }
         pauseIdleGeneration &+= 1
@@ -1378,7 +1384,7 @@ struct AetherPlayerView: View {
         switch phase {
         case .began(let horizontal):
             isRemotePanning = true
-            if consumeInputForPauseSynopsis() {
+            if consumeInputForPauseSynopsis(armsSwipeTail: true) {
                 // This swipe dismissed the synopsis: it must not also scrub.
                 panIsScrubbing = false
                 return
@@ -1558,8 +1564,8 @@ struct AetherPlayerView: View {
 
     /// Brings the controls back from the synopsis, focus on the scrubber; the idle countdown
     /// starts again from there.
-    private func dismissPauseSynopsis() {
-        pauseSynopsisDismissedAt = .now
+    private func dismissPauseSynopsis(armsSwipeTail: Bool = false) {
+        if armsSwipeTail { pauseSynopsisDismissedAt = .now }
         pauseIdleGeneration &+= 1
         withAnimation(LuneMotion.ui) {
             showPauseSynopsis = false
@@ -1567,15 +1573,19 @@ struct AetherPlayerView: View {
         }
     }
 
-    /// Call first in every remote handler. True when the input was spent on the pause synopsis:
-    /// it dismissed it, or it is the tail of the press that just did (a swipe delivers a pan and
-    /// then a move). The caller then does nothing else with it.
-    private func consumeInputForPauseSynopsis() -> Bool {
-        if showPauseSynopsis {
-            dismissPauseSynopsis()
-            return true
-        }
-        return Date.now.timeIntervalSince(pauseSynopsisDismissedAt) < 0.4
+    /// Call first in every remote handler. True when the input was spent dismissing the pause
+    /// synopsis; the caller then does nothing else with it (Play/Pause also resumes). A swipe
+    /// passes `armsSwipeTail`, because it delivers a pan and then a move: the trailing move is
+    /// dropped by `isInPauseSynopsisSwipeTail`, and nothing else is.
+    private func consumeInputForPauseSynopsis(armsSwipeTail: Bool = false) -> Bool {
+        guard showPauseSynopsis else { return false }
+        dismissPauseSynopsis(armsSwipeTail: armsSwipeTail)
+        return true
+    }
+
+    /// The 0.4s after a swipe dismissed the synopsis, while its trailing move arrives.
+    private var isInPauseSynopsisSwipeTail: Bool {
+        Date.now.timeIntervalSince(pauseSynopsisDismissedAt) < 0.4
     }
 
     // MARK: - Playback Lifecycle

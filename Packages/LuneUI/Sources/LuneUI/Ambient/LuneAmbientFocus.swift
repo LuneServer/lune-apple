@@ -199,12 +199,20 @@ final class LuneAmbientScope {
         room?.scopeDidChange(self)
     }
 
-    func cardFocusChanged(path: String?, isFocused: Bool) {
+    /// Which card set `focusedPath`. Cards are told apart by a token rather than their artwork:
+    /// two cards often share a poster (episodes of one series), and when focus moves between them
+    /// the old card's "unfocused" can arrive after the new card's "focused".
+    private var focusedToken: UUID?
+
+    func cardFocusChanged(token: UUID, path: String?, isFocused: Bool) {
         if isFocused {
             guard let path, !path.isEmpty else { return }
+            focusedToken = token
             focusedPath = path
-        } else if focusedPath == path {
-            // Focus moved off the cards (to the sidebar, a button): the screen's picture returns.
+        } else if focusedToken == token {
+            // Focus moved off the cards (to the sidebar, a button), or the focused card went away:
+            // the screen's picture returns.
+            focusedToken = nil
             focusedPath = nil
         } else {
             return
@@ -276,11 +284,16 @@ private struct LuneAmbientFocusSourceModifier: ViewModifier {
     let isFocused: Bool
 
     @Environment(\.luneAmbientScope) private var scope
+    @State private var token = UUID()
 
     func body(content: Content) -> some View {
         content
             .onChange(of: isFocused) { _, focused in
-                scope?.cardFocusChanged(path: path, isFocused: focused)
+                scope?.cardFocusChanged(token: token, path: path, isFocused: focused)
+            }
+            // A card removed while focused (a refreshed Home row) never reports losing focus.
+            .onDisappear {
+                scope?.cardFocusChanged(token: token, path: path, isFocused: false)
             }
     }
 }

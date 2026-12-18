@@ -176,14 +176,14 @@ public struct SeriesDetailView: View {
                             current: currentTab,
                             focus: $defaultFocusTarget,
                             onSelect: { selectedTab = $0 }
-                        ) {
-                            if currentTab == .episodes {
-                                seasonMenu(detail)
-                            }
-                        }
+                        )
                         .padding(.top, DetailPageMetrics.tabStripTopPadding)
 
                         tabPanel(currentTab, detail: detail)
+                            // Rails are horizontal scroll views, which take any height offered:
+                            // held to their own height, they sit under the tabs instead of
+                            // centring in the panel's minimum height.
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 28)
                             .frame(
                                 maxWidth: .infinity,
@@ -435,7 +435,6 @@ public struct SeriesDetailView: View {
                     .glassEffectID("series-more", in: actionNamespace)
             }
         }
-        .disabled(isMutating)
     }
 
     private func moreMenu(_ detail: SeriesDetailDTO) -> some View {
@@ -500,7 +499,15 @@ public struct SeriesDetailView: View {
     private func tabPanel(_ tab: DetailTab, detail: SeriesDetailDTO) -> some View {
         switch tab {
         case .episodes:
-            episodesPanel(detail)
+            // The season picker heads the Episodes panel, in its own focus section: beside the tabs
+            // it sat past Cast & crew, and swiping right towards it selected another tab, which
+            // removed it.
+            VStack(alignment: .leading, spacing: 28) {
+                seasonMenu(detail)
+                    .padding(.horizontal, DetailPageMetrics.gutter)
+                    .focusSection()
+                episodesPanel(detail)
+            }
         case .cast:
             CastShelfView(title: nil, people: detail.cast)
         case .similar:
@@ -518,7 +525,7 @@ public struct SeriesDetailView: View {
         season.isSpecials ? "Specials" : "Season \(season.seasonNumber)"
     }
 
-    /// Season picker beside the tabs: the seasons, then Mark Season Watched for the one shown.
+    /// Season picker heading the Episodes panel: the seasons, then Mark Season Watched for the one shown.
     private func seasonMenu(_ detail: SeriesDetailDTO) -> some View {
         LuneGlassMenu(selectedSeason.map(seasonName) ?? "Season", showChevron: true) {
             ForEach(detail.seasons) { season in
@@ -737,6 +744,7 @@ public struct SeriesDetailView: View {
 
     private func toggleWatchlist(_ detail: SeriesDetailDTO) async {
         guard let repID = detail.representativeItemID else { return }
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let target = !inWatchlist
@@ -753,6 +761,7 @@ public struct SeriesDetailView: View {
 
     private func toggleFavorite(_ detail: SeriesDetailDTO) async {
         guard let repID = detail.representativeItemID else { return }
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let target = !isFavorite
@@ -768,6 +777,7 @@ public struct SeriesDetailView: View {
     }
 
     private func toggleSeriesWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         do {
@@ -783,6 +793,7 @@ public struct SeriesDetailView: View {
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let isWatched = episode.progress?.completed == true

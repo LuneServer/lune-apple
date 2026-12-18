@@ -18,6 +18,8 @@ struct HeroBannerContent: Sendable, Hashable {
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
     let detailDestination: AppDestination
+    /// Watched fraction (0–1) drawn inside the Resume pill; nil when nothing is in progress.
+    var resumeProgress: Double? = nil
 }
 
 /// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, a reason-first tabular
@@ -112,7 +114,11 @@ struct HeroBannerView: View {
 
             GlassEffectContainer(spacing: 20) {
                 HStack(spacing: 20) {
-                    LunePrimaryButton(content.primaryLabel, systemImage: content.primarySystemImage) {
+                    LunePrimaryButton(
+                        content.primaryLabel,
+                        systemImage: content.primarySystemImage,
+                        progress: content.resumeProgress
+                    ) {
                         onPrimaryAction()
                     }
                     .focused(primaryFocus)

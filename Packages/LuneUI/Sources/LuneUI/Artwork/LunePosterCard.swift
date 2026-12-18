@@ -118,6 +118,12 @@ public struct LunePosterCard: View {
             .clipped()
         }
         .focused($isFocused)
+        // The title and subtitle sit under the artwork, outside the button: name it here, or
+        // VoiceOver reads only the overlay badges.
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text([subtitle, isWatched ? "Watched" : nil]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: ", ")))
 
         #if os(tvOS)
         button

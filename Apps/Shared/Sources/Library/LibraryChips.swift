@@ -57,12 +57,22 @@ private struct LibraryGenreChipLabel: View {
 
     private var fill: Color {
         if isFocused { return LuneColor.accent }
+        #if os(tvOS)
+        // On TV white means focus, so the chosen chip is a quiet tinted fill (like a chosen tab),
+        // never the solid silver that reads as focused.
+        return isActive ? LuneColor.tone.opacity(0.24) : LuneColor.tone.opacity(0.1)
+        #else
         return isActive ? LuneColor.ink : LuneColor.tone.opacity(0.1)
+        #endif
     }
 
     private var foreground: Color {
         if isFocused { return LuneColor.onAccent }
+        #if os(tvOS)
+        return isActive ? LuneColor.inkStrong : LuneColor.ink
+        #else
         return isActive ? LuneColor.onInkStrong : LuneColor.ink
+        #endif
     }
 
     var body: some View {

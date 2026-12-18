@@ -43,7 +43,6 @@ public struct ItemDetailView: View {
     @State private var selectedAudioIndex: Int?
     @State private var selectedSubtitleIndex: Int?
     @State private var expandedPanel: HeroInlinePanel?
-    @State private var showVersionPicker = false
     @State private var selectedTab: DetailTab?
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
@@ -152,6 +151,10 @@ public struct ItemDetailView: View {
                         .padding(.top, DetailPageMetrics.tabStripTopPadding)
 
                         tabPanel(currentTab, item: item)
+                            // Rails are horizontal scroll views, which take any height offered:
+                            // held to their own height, they sit under the tabs instead of
+                            // centring in the panel's minimum height.
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 28)
                             .frame(
                                 maxWidth: .infinity,
@@ -357,27 +360,6 @@ public struct ItemDetailView: View {
                     .glassEffectID("item-more", in: actionNamespace)
             }
         }
-        .disabled(isMutating)
-        .confirmationDialog(
-            "Select Version",
-            isPresented: $showVersionPicker,
-            titleVisibility: .visible
-        ) {
-            ForEach(item.versions) { version in
-                Button {
-                    guard version.id != currentItemID else { return }
-                    currentItemID = version.id
-                } label: {
-                    let label = versionOptionLabel(version)
-                    if version.id == item.id {
-                        Label(label, systemImage: "checkmark")
-                    } else {
-                        Text(label)
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     /// Start Over, Version, Favourite, Mark Watched, Audio & Subtitles and Media Info.
@@ -392,8 +374,22 @@ public struct ItemDetailView: View {
             }
 
             if item.versions.count >= 2 {
-                Button {
-                    showVersionPicker = true
+                // A nested menu rather than a dialog opened from the menu: tvOS can drop a dialog
+                // presented while the menu is still dismissing.
+                Menu {
+                    ForEach(item.versions) { version in
+                        Button {
+                            guard version.id != currentItemID else { return }
+                            currentItemID = version.id
+                        } label: {
+                            let label = versionOptionLabel(version)
+                            if version.id == item.id {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
+                        }
+                    }
                 } label: {
                     Label("Version: \(currentVersionButtonTitle(item))", systemImage: "square.stack.3d.up")
                 }
@@ -638,6 +634,8 @@ public struct ItemDetailView: View {
                                 RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous)
                                     .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                             )
+                            // Copy over the picture's dark scrim stays light in Light mode too.
+                            .environment(\.colorScheme, .dark)
                         } else {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 10) {
@@ -929,6 +927,7 @@ public struct ItemDetailView: View {
     }
 
     private func toggleWatchlist() async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let targetID = currentItemID
@@ -946,6 +945,7 @@ public struct ItemDetailView: View {
     }
 
     private func toggleFavorite() async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let targetID = currentItemID
@@ -963,6 +963,7 @@ public struct ItemDetailView: View {
     }
 
     private func toggleWatched(_ item: MediaItemDetailDTO) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let target = !isWatched
@@ -983,6 +984,7 @@ public struct ItemDetailView: View {
     }
 
     private func toggleSeasonEpisodeWatched(_ ep: SeriesEpisodeDTO) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let watched = ep.progress?.completed == true

@@ -179,6 +179,10 @@ private struct LuneFadesIntoRoomModifier: ViewModifier {
                         LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
                     }
                     .frame(height: length)
+                    // The whole masked strip, not just the slice inside it, runs into the 80pt TV
+                    // safe area: the band's artwork is full-bleed, and a mask laid out in the safe
+                    // area left the artwork's foot ending in a hard edge at both sides.
+                    .ignoresSafeArea(edges: .horizontal)
                     .allowsHitTesting(false)
             }
         }

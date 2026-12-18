@@ -57,6 +57,11 @@ public struct LuneStatusDot: View {
         }
         .accessibilityElement(children: .combine)
         .task(id: tone) {
+            // Start from full strength every time: a row scrolled back into view (or a dot that
+            // went live again) re-runs this with `isDim` already true, and would sit dim and still.
+            var reset = Transaction()
+            reset.disablesAnimations = true
+            withTransaction(reset) { isDim = false }
             guard tone == .live, !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
                 isDim = true

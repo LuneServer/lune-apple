@@ -467,7 +467,7 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsSectionHeader("Subtitle Style")
+                SettingsSectionHeader("Subtitle style")
                 SubtitleStylePreviewRow(style: prefs.effectiveSubtitleStyle)
 
                 Button {
@@ -536,7 +536,7 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsSectionHeader("Skip Intros & Credits")
+                SettingsSectionHeader("Skip intros & credits")
                 ForEach(AutoSkipSetting.allCases) { setting in
                     Button {
                         autoSkipDialog = setting
@@ -595,7 +595,7 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsSectionHeader("Poster Badges")
+                SettingsSectionHeader("Poster badges")
                 ForEach(PosterBadge.allCases, id: \.self) { badge in
                     Toggle(
                         LuneShellFormat.badgeDisplayName(badge),
@@ -981,9 +981,9 @@ struct SettingsSectionHeader: View {
     }
 
     var body: some View {
+        // Sentence case, never an uppercase eyebrow (lune-brand v3).
         Text(title)
-            .textCase(.uppercase)
-            .font(.system(size: 26, weight: .medium))
+            .font(.system(size: 26, weight: .semibold))
             .foregroundStyle(LuneColor.inkSecondary)
             .padding(.bottom, LuneSpacing.formSectionHeaderBottom)
             // Sit on the bottom edge of the (minimum-height) row, just above the rows it labels.

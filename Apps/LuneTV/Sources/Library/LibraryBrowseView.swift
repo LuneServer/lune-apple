@@ -80,10 +80,12 @@ struct LibraryBrowseView: View {
 
     private var previewBand: some View {
         LibraryPreviewBand(
-            content: preview.settled.map {
+            // Until a poster has held focus, the band previews the wall's first title (as the web's
+            // preview card does) rather than repeating the library name the tab title already shows.
+            content: (preview.settled ?? model.entries.first).map {
                 LibraryPreviewContent(entry: $0, ratingSources: session.activeRatingSources)
             },
-            overview: preview.settled.flatMap { preview.overview(for: $0) },
+            overview: (preview.settled ?? model.entries.first).flatMap { preview.overview(for: $0) },
             restingTitle: library.name,
             restingMeta: [
                 hasMoreItems ? nil : (model.entries.count == 1 ? "1 title" : "\(model.entries.count) titles"),

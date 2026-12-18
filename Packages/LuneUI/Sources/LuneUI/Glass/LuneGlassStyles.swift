@@ -153,9 +153,22 @@ private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
     let focusScale: CGFloat
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
 
     private var glass: Glass {
-        let base: Glass = isSelected ? .regular.tint(LuneColor.tone.opacity(0.24)) : .regular
+        // Focused, the white platter replaces the glass outright: glass over it would tint the
+        // platter with whatever sits behind (the room, a poster), and white must read as focus.
+        if isFocused { return .identity }
+        let base: Glass
+        if isSelected {
+            base = .regular.tint(LuneColor.tone.opacity(0.24))
+        } else if colorScheme == .light {
+            // Clear glass on a light canvas reads as white, the focus colour; a faint tone tint
+            // keeps a resting control visibly grey.
+            base = .regular.tint(LuneColor.tone.opacity(0.10))
+        } else {
+            base = .regular
+        }
         #if os(iOS)
         return base.interactive()
         #else
@@ -165,7 +178,6 @@ private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The focus platter sits inside the glass, so it replaces the glass while focused.
             .background {
                 shape
                     .fill(LuneColor.accent)
@@ -470,39 +482,60 @@ public struct LuneGlassMenu<Content: View>: View {
     }
 
     public var body: some View {
+        #if os(tvOS)
+        // tvOS: the glass family's own chrome (white platter on focus, never tinted by the room),
+        // so a menu pill matches the buttons beside it.
         Menu {
             content
         } label: {
-            if let minHeight {
-                // Sized like a `LuneSecondaryGlassButton` with the same `minHeight`, so a menu
-                // (More, Season) sits level with the action pills beside it.
-                Group {
-                    if let systemImage {
-                        Label(title, systemImage: systemImage)
-                    } else {
-                        Text(title)
-                    }
-                }
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
-                .luneTabular()
-                .padding(.horizontal, 20)
-                .frame(minHeight: minHeight)
-            } else {
-                LuneGlassMenuLabel(
-                    title,
-                    systemImage: systemImage,
-                    isActive: isActive,
-                    isFocused: isFocused,
-                    showChevron: showChevron
-                )
-            }
+            label
+                .luneGlassControl(in: Capsule(), isFocused: isFocused, isSelected: isActive)
+        }
+        .buttonStyle(LuneNoPlatterButtonStyle())
+        .focused($isFocused)
+        #else
+        Menu {
+            content
+        } label: {
+            label
         }
         .buttonStyle(.glass)
         .tint(isActive ? LuneColor.tone.opacity(0.24) : nil)
         .buttonBorderShape(.capsule)
         .focused($isFocused)
-        .animation(.easeOut(duration: 0.15), value: isFocused)
+        #endif
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if let minHeight {
+            // Sized like a `LuneSecondaryGlassButton` with the same `minHeight`, so a menu
+            // (More, Season) sits level with the action pills beside it.
+            Group {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
+            .luneTabular()
+            .padding(.horizontal, 26)
+            .frame(minHeight: minHeight)
+        } else {
+            LuneGlassMenuLabel(
+                title,
+                systemImage: systemImage,
+                isActive: isActive,
+                isFocused: isFocused,
+                showChevron: showChevron
+            )
+            #if os(tvOS)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            #endif
+        }
     }
 }
 
@@ -528,6 +561,21 @@ public struct LuneGlassNavPill<Destination: Hashable>: View {
     }
 
     public var body: some View {
+        #if os(tvOS)
+        NavigationLink(value: value) {
+            LuneGlassPillLabel(
+                title,
+                systemImage: systemImage,
+                isActive: isActive,
+                isFocused: isFocused
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .luneGlassControl(in: Capsule(), isFocused: isFocused, isSelected: isActive)
+        }
+        .buttonStyle(LuneNoPlatterButtonStyle())
+        .focused($isFocused)
+        #else
         NavigationLink(value: value) {
             LuneGlassPillLabel(
                 title,
@@ -541,6 +589,7 @@ public struct LuneGlassNavPill<Destination: Hashable>: View {
         .buttonBorderShape(.capsule)
         .focused($isFocused)
         .animation(.easeOut(duration: 0.15), value: isFocused)
+        #endif
     }
 }
 

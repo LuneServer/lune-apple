@@ -125,10 +125,11 @@ struct LibraryFilterMenuContent: View {
             }
         }
 
-        if filter.hasActiveFilters {
+        // Clears only what this menu holds: the genre chip row is its own control.
+        if filter.menuFilterCount(includesAnimeScope: includesAnimeScope) > 0 {
             Section {
                 Button("Clear filters", systemImage: "xmark.circle") {
-                    filter.resetFilters()
+                    filter.resetMenuFilters(includesAnimeScope: includesAnimeScope)
                 }
             }
         }

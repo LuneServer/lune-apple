@@ -78,6 +78,8 @@ private struct CastPortraitLink: View {
             .buttonStyle(.card)
             .buttonBorderShape(.circle)
             .focused($isFocused)
+            .accessibilityLabel(Text(person.name))
+            .accessibilityValue(cardAccessibilityValue(person.role))
 
             VStack(spacing: 3) {
                 Text(person.name)
@@ -163,6 +165,8 @@ struct DetailPosterNavCard: View {
             .buttonStyle(.card)
             .buttonBorderShape(.roundedRectangle(radius: LuneRadius.md))
             .focused($isFocused)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(cardAccessibilityValue(subtitle, isWatched ? "Watched" : nil))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -241,6 +245,8 @@ struct DetailEpisodeNavCard: View {
                 .buttonStyle(.card)
                 .buttonBorderShape(.roundedRectangle(radius: LuneRadius.lg))
                 .focused($isFocused)
+                .accessibilityLabel(Text(episode.item.title))
+                .accessibilityValue(cardAccessibilityValue(combinedSubtitle, isWatched ? "Watched" : nil))
                 .onChange(of: isFocused) { _, focused in
                     onFocusChange?(focused)
                 }
@@ -452,9 +458,9 @@ struct ExpandableSynopsisButton: View {
 
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
-                    Text(isExpanded ? "LESS" : "MORE")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(1.2)
+                    // Sentence case, no tracked-out caps (lune-brand v3).
+                    Text(isExpanded ? "Less" : "More")
+                        .font(.system(size: 18, weight: .semibold))
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 14, weight: .bold))
                 }
@@ -491,4 +497,9 @@ struct ExpandableSynopsisButton: View {
         .padding(.horizontal, isExpanded ? 0 : -14)
         .padding(.vertical, isExpanded ? 0 : -10)
     }
+}
+
+/// Spoken value of a card whose title and subtitle sit under its artwork, outside the button.
+private func cardAccessibilityValue(_ parts: String?...) -> Text {
+    Text(parts.compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", "))
 }

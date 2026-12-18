@@ -180,7 +180,7 @@ struct LibraryBrowseView: View {
                     .scrollClipDisabled()
                 }
 
-                if filter.menuFilterCount - (filter.animeScope == .all ? 0 : 1) > 0 {
+                if filter.menuFilterCount(includesAnimeScope: false) > 0 {
                     ActiveFilterSummary(filter: $filter, ratingSource: session.primaryRatingSource)
                         .padding(.horizontal, layout.horizontalInset)
                 }
@@ -271,7 +271,7 @@ struct LibraryFilterMenu: View {
         } label: {
             Label(
                 "Filters",
-                systemImage: filter.menuFilterCount > 0
+                systemImage: filter.menuFilterCount(includesAnimeScope: false) > 0
                     ? "line.3.horizontal.decrease.circle.fill"
                     : "line.3.horizontal.decrease.circle"
             )
