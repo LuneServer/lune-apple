@@ -340,10 +340,10 @@ struct HomeView: View {
         }
         // The hero's picture as it appears (so the room changes with it), or a focused card in the
         // shelves below; the up-next rows change the hero, so their cards don't light it directly.
-        // The hero's next picture is rendered ahead while the hero loads it.
+        // The hero's next picture is rendered ahead, from the moment focus lands on its card.
         .luneAmbientSource(
             heroRoomPath,
-            upcoming: heroContent?.backdropPath,
+            upcoming: upcomingHeroBackdrop,
             followsFocus: true,
             immediate: true
         )
@@ -400,6 +400,16 @@ struct HomeView: View {
     private var heroRoomPath: String? {
         guard let path = heroContent?.backdropPath, !path.isEmpty else { return nil }
         return shownHeroBackdrop ?? path
+    }
+
+    /// The picture the hero is about to show: the focused up-next card's as soon as focus lands,
+    /// before the hero's debounce, so the room has it rendered by the time the hero swaps.
+    private var upcomingHeroBackdrop: String? {
+        if let focusedUpNextKey,
+           let focused = heroUpNextCandidates.first(where: { Self.upNextKey($0) == focusedUpNextKey }) {
+            return makeHero(from: focused).backdropPath
+        }
+        return heroContent?.backdropPath
     }
 
     @ViewBuilder

@@ -13,6 +13,8 @@ struct LibraryPreviewCard: View {
     let isStartingPlayback: Bool
     let onPlay: () -> Void
     let onDetails: () -> Void
+    /// The picture now showing, as its cross-fade starts, so the room changes with it.
+    var onPictureShown: ((String) -> Void)? = nil
 
     static let width: CGFloat = 360
 
@@ -25,7 +27,8 @@ struct LibraryPreviewCard: View {
                 path: content.backdropURL ?? content.posterURL,
                 alignment: content.backdropURL == nil ? .top : .center,
                 fallbackMarkSize: 40,
-                knownSize: CGSize(width: Self.width, height: Self.width * 9 / 16)
+                knownSize: CGSize(width: Self.width, height: Self.width * 9 / 16),
+                onShown: { onPictureShown?($0) }
             )
             .frame(width: Self.width, height: Self.width * 9 / 16)
             .clipped()

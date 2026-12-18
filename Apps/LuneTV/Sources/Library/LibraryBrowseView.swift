@@ -207,9 +207,14 @@ struct LibraryBrowseView: View {
                 .onPlayPauseCommand(perform: playFocusedEntry)
             }
         }
-        // The room takes the settled preview's picture (the band's debounce), not every poster
-        // focus passes over; before anything settles, the first poster.
-        .luneAmbientSource(preview.settled?.posterURL ?? model.entries.first?.posterURL)
+        // The room takes the settled preview's picture, not every poster focus passes over; before
+        // anything settles, the first poster. It changes the moment the band's copy does (the
+        // band's debounce stands in for the room's rest), rendered ahead from when focus lands.
+        .luneAmbientSource(
+            preview.settled?.posterURL ?? model.entries.first?.posterURL,
+            upcoming: entry(withID: focusedEntryID)?.posterURL,
+            immediate: true
+        )
         .onChange(of: focusedEntryID) { _, id in
             preview.focus(entry(withID: id), client: session.client)
         }

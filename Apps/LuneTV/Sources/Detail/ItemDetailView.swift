@@ -46,6 +46,8 @@ public struct ItemDetailView: View {
     @State private var selectedTab: DetailTab?
     /// Height of the tab strip and its panel, for where the page rests while focus is in the tabs.
     @State private var tabsSectionHeight: CGFloat = 0
+    /// The hero backdrop on screen, which lights the room.
+    @State private var shownBackdrop: String?
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
     @Namespace private var actionNamespace
@@ -53,6 +55,16 @@ public struct ItemDetailView: View {
     public init(itemID: String) {
         self.itemID = itemID
         _currentItemID = State(initialValue: itemID)
+    }
+
+    /// The picture the hero is about to show: the focused season episode's, else the item's own.
+    private var upcomingBackdropPath: String? {
+        if let focusedSeasonEpisodeID,
+           focusedSeasonEpisodeID != currentItemID,
+           let episode = seasonEpisodes.first(where: { $0.item.id == focusedSeasonEpisodeID }) {
+            return episode.item.backdropURL ?? episode.item.posterURL
+        }
+        return item.flatMap { $0.backdropURL ?? $0.posterURL }
     }
 
     private var enabledPosterBadges: [String] {
@@ -106,7 +118,14 @@ public struct ItemDetailView: View {
                 errorState
             }
         }
-        .luneAmbientSource(item.flatMap { $0.backdropURL ?? $0.posterURL })
+        // The hero picture on screen, as it appears, so the room changes with it; the focused
+        // season episode's picture is rendered ahead from the moment focus lands on it, while the
+        // page waits out its debounce and loads that episode.
+        .luneAmbientSource(
+            shownBackdrop ?? item.flatMap { $0.backdropURL ?? $0.posterURL },
+            upcoming: upcomingBackdropPath,
+            immediate: true
+        )
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: itemID) { _, newValue in
@@ -250,7 +269,8 @@ public struct ItemDetailView: View {
                 path: item.backdropURL ?? item.posterURL,
                 contentMode: .fill,
                 alignment: .top,
-                fallbackMarkSize: 80
+                fallbackMarkSize: 80,
+                onShown: { shownBackdrop = $0 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
