@@ -9,7 +9,7 @@ import LuneUI
 ///
 /// Nothing here is focusable — focus can't be in two places. The remote's Play/Pause plays the
 /// focused poster instead (`LibraryBrowseView`), and the hint says so.
-struct LibraryPreviewBand: View {
+struct LibraryPreviewBand<Footer: View>: View {
     /// The settled title, or `nil` before focus first rests on the wall.
     let content: LibraryPreviewContent?
     let overview: String?
@@ -17,28 +17,37 @@ struct LibraryPreviewBand: View {
     let restingTitle: String
     let restingMeta: [String?]
     let isStartingPlayback: Bool
+    /// The library's filter row, pinned under the copy: always in reach above the wall, and
+    /// never left half-hidden under the band when focus lands on the first row of posters.
+    @ViewBuilder let footer: () -> Footer
 
-    /// Band height inside the safe area: with the 60pt top inset, about 37% of a 1080pt screen.
-    static let height: CGFloat = 340
+    /// Copy height: title, meta line, three reserved synopsis lines and the hint, with a little air.
+    static var height: CGFloat { 290 }
     /// The band's foot, where the wall fades in beneath it.
-    private static let footFade: CGFloat = 48
+    private static var footFade: CGFloat { 48 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if let content {
-                preview(content)
-                    .id(content.id)
-                    .transition(.opacity)
-            } else {
-                resting
-                    .transition(.opacity)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                if let content {
+                    preview(content)
+                        .id(content.id)
+                        .transition(.opacity)
+                } else {
+                    resting
+                        .transition(.opacity)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.horizontal, LuneSpacing.tabRootGridInset) // aligned with the poster grid
+            .frame(height: Self.height, alignment: .topLeading)
+            .animation(reduceMotion ? nil : LuneMotion.previewCrossfade, value: content?.id)
+            .allowsHitTesting(false)
+
+            footer()
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.horizontal, LuneSpacing.tabRootGridInset) // aligned with the poster grid
-        .frame(height: Self.height, alignment: .topLeading)
         // The room itself, opaque, behind the copy: posters scrolling up under the band never sit
         // beneath the synopsis, yet the band keeps the room's colour. The last stretch fades so
         // the wall slides in softly; only that stretch is masked (composited offscreen).
@@ -52,9 +61,8 @@ struct LibraryPreviewBand: View {
                     .frame(height: Self.footFade)
             }
             .ignoresSafeArea(edges: [.top, .horizontal])
+            .allowsHitTesting(false)
         }
-        .animation(reduceMotion ? nil : LuneMotion.previewCrossfade, value: content?.id)
-        .allowsHitTesting(false)
     }
 
     private func preview(_ content: LibraryPreviewContent) -> some View {

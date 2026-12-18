@@ -52,7 +52,7 @@ struct CollectionsView: View {
                             } label: {
                                 FlexiblePosterCard(
                                     title: collection.name,
-                                    subtitle: collection.itemCount == 1 ? "1 Title" : "\(collection.itemCount) Titles",
+                                    subtitle: collection.itemCount == 1 ? "1 title" : "\(collection.itemCount) titles",
                                     artworkPath: collection.posterURL
                                 )
                             }
@@ -188,7 +188,7 @@ struct CollectionDetailView: View {
                             .font(LuneFont.heroTitle)
                             .tracking(LuneFont.Tracking.heroTitle)
                             .foregroundStyle(.white)
-                        Text(detail.itemCount == 1 ? "1 Title" : "\(detail.itemCount) Titles")
+                        Text(detail.itemCount == 1 ? "1 title" : "\(detail.itemCount) titles")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white.opacity(0.72))
                     }

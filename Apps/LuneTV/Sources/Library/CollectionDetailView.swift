@@ -161,7 +161,7 @@ struct CollectionDetailView: View {
 
     private func heroHeader(_ detail: CollectionDetailDTO) -> some View {
         let count = detail.items.isEmpty ? detail.itemCount : detail.items.count
-        let countLabel = count == 1 ? "1 Title" : "\(count) Titles"
+        let countLabel = count == 1 ? "1 title" : "\(count) titles"
 
         return HStack(alignment: .bottom, spacing: 44) {
             if let posterPath = detail.posterURL ?? detail.items.first?.posterURL {

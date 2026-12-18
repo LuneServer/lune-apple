@@ -93,7 +93,7 @@ struct HomeHeroContent: Hashable {
             var parts: [String] = []
             if let year = series.year, year > 0 { parts.append(String(year)) }
             if series.seasonCount > 0 {
-                parts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+                parts.append(series.seasonCount == 1 ? "1 season" : "\(series.seasonCount) seasons")
             }
             self.title = series.title
             self.metaParts = parts

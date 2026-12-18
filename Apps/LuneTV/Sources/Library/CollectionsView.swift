@@ -73,7 +73,7 @@ struct CollectionsView: View {
                             ForEach(Array(collections.enumerated()), id: \.element.id) { index, collection in
                                 LunePosterCard(
                                     title: collection.name,
-                                    subtitle: collection.itemCount == 1 ? "1 Title" : "\(collection.itemCount) Titles",
+                                    subtitle: collection.itemCount == 1 ? "1 title" : "\(collection.itemCount) titles",
                                     artworkPath: collection.posterURL ?? collection.backdropURL,
                                     badges: []
                                 ) {

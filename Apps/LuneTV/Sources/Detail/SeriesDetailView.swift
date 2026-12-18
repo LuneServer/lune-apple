@@ -32,6 +32,8 @@ public struct SeriesDetailView: View {
     @State private var isStartingTogether = false
     @State private var togetherError: String?
     @State private var selectedTab: DetailTab?
+    /// Height of the tab strip and its panel, for where the page rests while focus is in the tabs.
+    @State private var tabsSectionHeight: CGFloat = 0
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
     @Namespace private var actionNamespace
@@ -171,34 +173,44 @@ public struct SeriesDetailView: View {
                     if let currentTab {
                         DetailTabsScrollMarker()
 
-                        DetailTabStrip(
-                            tabs: tabs,
-                            current: currentTab,
-                            focus: $defaultFocusTarget,
-                            onSelect: { selectedTab = $0 }
-                        )
-                        .padding(.top, DetailPageMetrics.tabStripTopPadding)
-
-                        tabPanel(currentTab, detail: detail)
-                            // Rails are horizontal scroll views, which take any height offered:
-                            // held to their own height, they sit under the tabs instead of
-                            // centring in the panel's minimum height.
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 28)
-                            .frame(
-                                maxWidth: .infinity,
-                                minHeight: DetailPageMetrics.panelMinHeight,
-                                alignment: .topLeading
+                        VStack(alignment: .leading, spacing: 0) {
+                            DetailTabStrip(
+                                tabs: tabs,
+                                current: currentTab,
+                                focus: $defaultFocusTarget,
+                                onSelect: { selectedTab = $0 }
                             )
-                            .focusSection()
+                            .padding(.top, DetailPageMetrics.tabStripTopPadding)
+
+                            tabPanel(currentTab, detail: detail)
+                                // Rails are horizontal scroll views, which take any height offered:
+                                // held to their own height, the panel measures what it shows.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 20)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .focusSection()
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            tabsSectionHeight = height
+                        }
+
+                        DetailPageEndMarker()
                     }
                 }
-                .padding(.bottom, 96)
+                // No padding past the foot: the page ends at `DetailPageEndMarker`, so focus moving into
+                // the panel has nowhere further to scroll it.
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .contentMargins(.all, 0, for: .scrollContent)
             .ignoresSafeArea(edges: [.top, .horizontal])
-            .detailPageScrolling(focus: defaultFocusTarget, proxy: proxy, reduceMotion: reduceMotion)
+            .detailPageScrolling(
+                focus: defaultFocusTarget,
+                sectionHeight: tabsSectionHeight,
+                proxy: proxy,
+                reduceMotion: reduceMotion
+            )
             .onChange(of: defaultFocusTarget) { _, newFocus in
                 // Focus selects the tab, as in the player's info panel.
                 if case .tab(let tab) = newFocus, tab != selectedTab {
@@ -374,8 +386,8 @@ public struct SeriesDetailView: View {
     }
 
     private func seasonEpisodeSummary(_ detail: SeriesDetailDTO) -> [String?] {
-        let sLabel = detail.seasonCount == 1 ? "1 Season" : "\(detail.seasonCount) Seasons"
-        let eLabel = detail.episodeCount == 1 ? "1 Episode" : "\(detail.episodeCount) Episodes"
+        let sLabel = detail.seasonCount == 1 ? "1 season" : "\(detail.seasonCount) seasons"
+        let eLabel = detail.episodeCount == 1 ? "1 episode" : "\(detail.episodeCount) episodes"
         return [detail.seasonCount > 0 ? sLabel : nil, detail.episodeCount > 0 ? eLabel : nil]
     }
 
@@ -502,7 +514,7 @@ public struct SeriesDetailView: View {
             // The season picker heads the Episodes panel, in its own focus section: beside the tabs
             // it sat past Cast & crew, and swiping right towards it selected another tab, which
             // removed it.
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 8) {
                 seasonMenu(detail)
                     .padding(.horizontal, DetailPageMetrics.gutter)
                     .focusSection()

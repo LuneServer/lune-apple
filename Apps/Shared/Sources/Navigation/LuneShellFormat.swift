@@ -137,9 +137,9 @@ enum LuneShellFormat {
             parts.append(String(year))
         }
         if series.seasonCount > 1 {
-            parts.append("\(series.seasonCount) Seasons")
+            parts.append("\(series.seasonCount) seasons")
         } else if series.episodeCount > 0 {
-            parts.append(series.episodeCount == 1 ? "1 Episode" : "\(series.episodeCount) Episodes")
+            parts.append(series.episodeCount == 1 ? "1 episode" : "\(series.episodeCount) episodes")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

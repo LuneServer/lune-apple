@@ -83,8 +83,8 @@ struct WatchTogetherPeopleView: View {
 
             if data != nil {
                 HStack(spacing: 10) {
-                    LuneGlassPill(favouriteCount == 1 ? "1 Favourite" : "\(favouriteCount) Favourites")
-                    LuneGlassPill(groupCount == 1 ? "1 Group" : "\(groupCount) Groups")
+                    LuneGlassPill(favouriteCount == 1 ? "1 favourite" : "\(favouriteCount) favourites")
+                    LuneGlassPill(groupCount == 1 ? "1 group" : "\(groupCount) groups")
                 }
             }
 

@@ -24,6 +24,11 @@ public enum LuneAmbient {
         dark ? [0.38, 0.62, 0.80] : [0.55, 0.78, 0.90]
     }
 
+    /// Dark only: the brightest the room may get, as gamma-encoded luma of its bright end
+    /// (95th percentile). Bright artwork is dimmed to this so white type keeps at least about
+    /// 7:1 contrast over the room; typical film artwork already sits below it and is untouched.
+    public static let darkLumaCap: Double = 0.22
+
     /// Where the three veil stops sit, top to bottom (lune-web `0% / 55% / 100%`).
     public static let veilLocations: [CGFloat] = [0, 0.55, 1]
 
@@ -53,10 +58,12 @@ public enum LuneAmbient {
     /// At most this many pictures are stacked while cross-fading; older ones are dropped.
     public static let maxLayers = 3
 
-    /// How far an artwork band's foot fades into the room (lune-web's `64px` hero mask).
+    /// How far an artwork band's foot fades into the room. Longer than lune-web's `64px` hero
+    /// mask: seen from the sofa, a short fade from the scrimmed picture to its brighter blurred
+    /// room read as a line across the screen rather than a dissolve.
     #if os(tvOS)
-    public static let footFade: CGFloat = 80
+    public static let footFade: CGFloat = 140
     #else
-    public static let footFade: CGFloat = 64
+    public static let footFade: CGFloat = 112
     #endif
 }

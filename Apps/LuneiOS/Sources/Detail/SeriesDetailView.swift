@@ -193,8 +193,8 @@ struct SeriesDetailView: View {
                 contentRating: detail.contentRating,
                 metaParts: [
                     detail.year.flatMap { $0 > 0 ? String($0) : nil },
-                    detail.seasonCount > 0 ? (detail.seasonCount == 1 ? "1 Season" : "\(detail.seasonCount) Seasons") : nil,
-                    detail.episodeCount > 0 ? (detail.episodeCount == 1 ? "1 Episode" : "\(detail.episodeCount) Episodes") : nil,
+                    detail.seasonCount > 0 ? (detail.seasonCount == 1 ? "1 season" : "\(detail.seasonCount) seasons") : nil,
+                    detail.episodeCount > 0 ? (detail.episodeCount == 1 ? "1 episode" : "\(detail.episodeCount) episodes") : nil,
                     detail.episodeCount > 0 && detail.watchedCount > 0 ? "\(detail.watchedCount)/\(detail.episodeCount) watched" : nil,
                 ],
                 isDualAudio: detail.dualAudio == true

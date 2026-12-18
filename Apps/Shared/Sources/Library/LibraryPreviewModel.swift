@@ -91,7 +91,7 @@ struct LibraryPreviewContent: Equatable {
             )
             contentRating = series.contentRating
             let seasons: String? = series.seasonCount > 0
-                ? (series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+                ? (series.seasonCount == 1 ? "1 season" : "\(series.seasonCount) seasons")
                 : nil
             metaParts = [
                 series.year.flatMap { $0 > 0 ? String($0) : nil },

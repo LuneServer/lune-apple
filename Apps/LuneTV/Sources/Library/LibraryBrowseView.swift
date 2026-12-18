@@ -7,8 +7,8 @@ import LuneUI
 /// shared `LibraryBrowseModel`; the band's debounced title, lazy synopsis and Play/Pause playback
 /// in the shared `LibraryPreviewModel` (both also used by iOS).
 ///
-/// The band is a `safeAreaBar`, so the wall scrolls under it with the soft top edge and the focus
-/// engine keeps the focused row clear of it. Play/Pause on the Siri Remote plays the focused poster.
+/// The band (with the filter row pinned at its foot) is a `safeAreaBar`, so the wall scrolls under
+/// it with the soft top edge and the focus engine keeps the focused row clear of it. Play/Pause on the Siri Remote plays the focused poster.
 struct LibraryBrowseView: View {
     let library: LibraryDTO
 
@@ -92,7 +92,9 @@ struct LibraryBrowseView: View {
                 filterState.genre,
             ],
             isStartingPlayback: preview.isStartingPlayback
-        )
+        ) {
+            filterBar
+        }
     }
 
     var body: some View {
@@ -130,7 +132,7 @@ struct LibraryBrowseView: View {
 
                     VStack(spacing: 20) {
                         LuneHorizonMark(size: 56)
-                        Text(filterState.hasActiveFilters ? "No matching titles" : "\(library.name) is Empty")
+                        Text(filterState.hasActiveFilters ? "No matching titles" : "\(library.name) is empty")
                             .font(LuneFont.sectionTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text(
@@ -154,8 +156,6 @@ struct LibraryBrowseView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 24) {
-                        filterBar
-
                         LazyVGrid(columns: columns, spacing: 56) {
                             let prefetchIDs = model.prefetchIDs
                             ForEach(model.entries) { entry in
@@ -176,7 +176,8 @@ struct LibraryBrowseView: View {
                         }
                         // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
                         .padding(.horizontal, LuneSpacing.tabRootGridInset)
-                        .padding(.top, 8)
+                        // With the bar's spacing, room for a focused poster's lift under the filters.
+                        .padding(.top, 16)
 
                         // Non-focusable footer: never put a focusable control here that
                         // disables or removes itself while loading, or the Siri Remote
@@ -196,9 +197,12 @@ struct LibraryBrowseView: View {
                     .padding(.bottom, 80)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, spacing: 0) {
+                .safeAreaBar(edge: .top, spacing: 24) {
                     previewBand
                 }
+                // Coming in from the sidebar lands on the first title, not the filter row above
+                // it (the focus engine's default, as the top-most control).
+                .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
                 // Delivered while a descendant (the focused poster) holds focus.
                 .onPlayPauseCommand(perform: playFocusedEntry)
             }

@@ -22,6 +22,12 @@ public struct LuneHeroScrim: View {
     public let leftScrim: LeftScrim
     public let includeTopVignette: Bool
 
+    /// Inside a band that opens into the room (`luneCinemaBand(opensIntoRoom: true)`, Dark), the
+    /// floor stops short of solid canvas: the artwork's foot dissolves into the room instead
+    /// (`luneFadesIntoRoom()`), and a floor crushed to canvas first left a dark trough under the
+    /// band's buttons with a lighter haze of room below it.
+    @Environment(\.luneBandOpensIntoRoom) private var opensIntoRoom
+
     public init(
         leftScrim: LeftScrim = .standard,
         includeTopVignette: Bool = true
@@ -35,17 +41,10 @@ public struct LuneHeroScrim: View {
             // Subtle base atmospheric dim over bright frames
             Self.ink.opacity(0.18)
 
-            // Eased bottom-up Scrim Ink floor, landing on solid canvas so the band meets the page
+            // Eased bottom-up Scrim Ink floor: landing on solid canvas so the band meets the page,
+            // or, opening into the room, levelling off so the foot can dissolve into it.
             LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.0),
-                    .init(color: Self.ink.opacity(0.14), location: 0.30),
-                    .init(color: Self.ink.opacity(0.46), location: 0.54),
-                    .init(color: Self.ink.opacity(0.78), location: 0.74),
-                    .init(color: Self.ink.opacity(0.96), location: 0.90),
-                    .init(color: LuneColor.canvas, location: 0.96),
-                    .init(color: LuneColor.canvas, location: 1.0),
-                ],
+                stops: opensIntoRoom ? Self.roomFloorStops : Self.canvasFloorStops,
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -95,6 +94,24 @@ public struct LuneHeroScrim: View {
 
     /// The scrim base: Scrim Ink, fixed because copy on artwork is cinema-dark in both themes.
     private static let ink = LuneColor.scrimInk
+
+    private static let canvasFloorStops: [Gradient.Stop] = [
+        .init(color: .clear, location: 0.0),
+        .init(color: ink.opacity(0.14), location: 0.30),
+        .init(color: ink.opacity(0.46), location: 0.54),
+        .init(color: ink.opacity(0.78), location: 0.74),
+        .init(color: ink.opacity(0.96), location: 0.90),
+        .init(color: LuneColor.canvas, location: 0.96),
+        .init(color: LuneColor.canvas, location: 1.0),
+    ]
+
+    private static let roomFloorStops: [Gradient.Stop] = [
+        .init(color: .clear, location: 0.0),
+        .init(color: ink.opacity(0.12), location: 0.30),
+        .init(color: ink.opacity(0.34), location: 0.54),
+        .init(color: ink.opacity(0.50), location: 0.74),
+        .init(color: ink.opacity(0.56), location: 1.0),
+    ]
 
     /// (opacity, location) pairs for the soft left fade.
     private static let softLeftStops: [(Double, CGFloat)] = [
@@ -169,6 +186,10 @@ private struct LuneCinemaBandModifier: ViewModifier {
 private struct LuneFadesIntoRoomModifier: ViewModifier {
     let length: CGFloat
 
+    static let easedFade: [Gradient.Stop] = stride(from: 0.0, through: 1.0, by: 0.125).map { t in
+        .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+    }
+
     @Environment(\.luneBandOpensIntoRoom) private var opensIntoRoom
 
     func body(content: Content) -> some View {
@@ -176,7 +197,9 @@ private struct LuneFadesIntoRoomModifier: ViewModifier {
             if opensIntoRoom {
                 LuneAmbientWashSlice()
                     .mask {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        // Eased (smoothstep), so the picture goes soft into the room with no line
+                        // where the fade starts or ends.
+                        LinearGradient(stops: Self.easedFade, startPoint: .top, endPoint: .bottom)
                     }
                     .frame(height: length)
                     // The whole masked strip, not just the slice inside it, runs into the 80pt TV

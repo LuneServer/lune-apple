@@ -44,6 +44,8 @@ public struct ItemDetailView: View {
     @State private var selectedSubtitleIndex: Int?
     @State private var expandedPanel: HeroInlinePanel?
     @State private var selectedTab: DetailTab?
+    /// Height of the tab strip and its panel, for where the page rests while focus is in the tabs.
+    @State private var tabsSectionHeight: CGFloat = 0
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
     @Namespace private var actionNamespace
@@ -135,41 +137,51 @@ public struct ItemDetailView: View {
                     if let currentTab {
                         DetailTabsScrollMarker()
 
-                        DetailTabStrip(
-                            tabs: tabs,
-                            current: currentTab,
-                            focus: $defaultFocusTarget,
-                            onSelect: { selectedTab = $0 }
-                        ) {
-                            if currentTab == .episodes, let seasonNumberLabel {
-                                Text(seasonNumberLabel)
-                                    .font(LuneFont.meta)
-                                    .foregroundStyle(LuneColor.inkSecondary)
-                                    .luneTabular()
+                        VStack(alignment: .leading, spacing: 0) {
+                            DetailTabStrip(
+                                tabs: tabs,
+                                current: currentTab,
+                                focus: $defaultFocusTarget,
+                                onSelect: { selectedTab = $0 }
+                            ) {
+                                if currentTab == .episodes, let seasonNumberLabel {
+                                    Text(seasonNumberLabel)
+                                        .font(LuneFont.meta)
+                                        .foregroundStyle(LuneColor.inkSecondary)
+                                        .luneTabular()
+                                }
                             }
-                        }
-                        .padding(.top, DetailPageMetrics.tabStripTopPadding)
+                            .padding(.top, DetailPageMetrics.tabStripTopPadding)
 
-                        tabPanel(currentTab, item: item)
-                            // Rails are horizontal scroll views, which take any height offered:
-                            // held to their own height, they sit under the tabs instead of
-                            // centring in the panel's minimum height.
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 28)
-                            .frame(
-                                maxWidth: .infinity,
-                                minHeight: DetailPageMetrics.panelMinHeight,
-                                alignment: .topLeading
-                            )
-                            .focusSection()
+                            tabPanel(currentTab, item: item)
+                                // Rails are horizontal scroll views, which take any height offered:
+                                // held to their own height, the panel measures what it shows.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 20)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .focusSection()
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            tabsSectionHeight = height
+                        }
+
+                        DetailPageEndMarker()
                     }
                 }
-                .padding(.bottom, 96)
+                // No padding past the foot: the page ends at `DetailPageEndMarker`, so focus moving into
+                // the panel has nowhere further to scroll it.
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .contentMargins(.all, 0, for: .scrollContent)
             .ignoresSafeArea(edges: [.top, .horizontal])
-            .detailPageScrolling(focus: defaultFocusTarget, proxy: proxy, reduceMotion: reduceMotion)
+            .detailPageScrolling(
+                focus: defaultFocusTarget,
+                sectionHeight: tabsSectionHeight,
+                proxy: proxy,
+                reduceMotion: reduceMotion
+            )
             .onChange(of: defaultFocusTarget) { _, newFocus in
                 // Focus selects the tab, as in the player's info panel.
                 if case .tab(let tab) = newFocus, tab != selectedTab {

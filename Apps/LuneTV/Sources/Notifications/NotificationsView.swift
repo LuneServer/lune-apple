@@ -113,7 +113,7 @@ struct NotificationsView: View {
                         LuneGlassPill("\(NotificationsFormat.badgeLabel(for: notifications.unreadCount)) Unread")
                     }
                     if !pendingInvites.isEmpty {
-                        LuneGlassPill(pendingInvites.count == 1 ? "1 Invite" : "\(pendingInvites.count) Invites")
+                        LuneGlassPill(pendingInvites.count == 1 ? "1 invite" : "\(pendingInvites.count) invites")
                     }
                 }
             }

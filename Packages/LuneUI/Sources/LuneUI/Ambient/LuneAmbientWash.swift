@@ -271,6 +271,46 @@ enum LuneAmbientRenderer {
                 options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
             )
         }
+        if recipe.isDark {
+            capBrightness(bitmap, canvas: canvas, rect: outRect)
+        }
         return bitmap.makeImage()
+    }
+
+    /// Dark only: the veil alone keeps a film's room dark, but very bright artwork (pastel anime,
+    /// snow, daylight) still lit the room a light lavender on a TV, and white type over it lost
+    /// its contrast. If the room's bright end (95th-percentile luma) is above
+    /// `LuneAmbient.darkLumaCap`, the whole room is dimmed toward the canvas until it fits, so it
+    /// keeps its colour and shape but never its glare.
+    private static func capBrightness(_ bitmap: CGContext, canvas: CGColor, rect: CGRect) {
+        guard let data = bitmap.data else { return }
+        let width = bitmap.width
+        let height = bitmap.height
+        let rowBytes = bitmap.bytesPerRow
+        let pixels = data.bindMemory(to: UInt8.self, capacity: rowBytes * height)
+
+        var histogram = [Int](repeating: 0, count: 256)
+        for y in 0..<height {
+            let row = pixels + y * rowBytes
+            for x in 0..<width {
+                let px = row + x * 4
+                let luma = 0.2126 * Double(px[0]) + 0.7152 * Double(px[1]) + 0.0722 * Double(px[2])
+                histogram[min(255, Int(luma))] += 1
+            }
+        }
+        let target = Int(Double(width * height) * 0.95)
+        var seen = 0
+        var p95 = 0
+        for (level, count) in histogram.enumerated() {
+            seen += count
+            if seen >= target { p95 = level; break }
+        }
+
+        let bright = Double(p95) / 255
+        let cap = LuneAmbient.darkLumaCap
+        guard bright > cap else { return }
+        // Canvas at alpha `a` over the room scales it toward the (near-black) canvas by `1 − a`.
+        bitmap.setFillColor(canvas.copy(alpha: 1 - cap / bright) ?? canvas)
+        bitmap.fill(rect)
     }
 }

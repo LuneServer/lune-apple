@@ -552,7 +552,7 @@ struct HomeView: View {
             var subtitleParts: [String] = []
             if let year = series.year, year > 0 { subtitleParts.append(String(year)) }
             if series.seasonCount > 0 {
-                subtitleParts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+                subtitleParts.append(series.seasonCount == 1 ? "1 season" : "\(series.seasonCount) seasons")
             }
 
             var pills: [String] = []
