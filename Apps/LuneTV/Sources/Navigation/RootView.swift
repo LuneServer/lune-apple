@@ -136,6 +136,8 @@ private struct SignedInShellView: View {
     @State private var profileTabAvatar: UIImage?
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @FocusState private var isHomeContentFocused: Bool
+    /// The screen-lit room behind every tab: screens publish their picture into it.
+    @State private var ambient = LuneAmbientFocus()
 
     #if DEBUG
     @State private var didApplyDebugLibraryTab = false
@@ -250,7 +252,7 @@ private struct SignedInShellView: View {
             Button("Rejoin") {
                 rejoinTogether(pending)
             }
-            Button("Leave Room", role: .destructive) {
+            Button("Leave room", role: .destructive) {
                 Task { await together.declineRejoin(pending) }
             }
         } message: { pending in
@@ -364,6 +366,12 @@ private struct SignedInShellView: View {
             onSettings: { router.showSettings = true },
             onProfile: { router.showProfileSwitcher = true }
         ))
+        // One wash behind the whole TabView, so the sidebar glass takes its colour too. Covers
+        // (Settings, the player) sit outside it: playback is always cinema-dark.
+        .background {
+            LuneAmbientWash(focus: ambient)
+        }
+        .environment(ambient)
         .task {
             // Land launch focus on the hero's Play/Resume CTA instead of the sidebar.
             // One run loop after the shell appears, so the hero button exists.
@@ -434,7 +442,7 @@ private struct SignedInShellView: View {
                 }
 
                 if session.collectionsEnabled {
-                    Tab("Collections", systemImage: "square.grid.2x2", value: AppTab.collections) {
+                    Tab("Collections", systemImage: LuneShellFormat.collectionsIcon, value: AppTab.collections) {
                         LuneTabNavigationStack(
                             isHomeTab: false,
                             resetToken: tabResetTokens[.collections, default: 0],
@@ -825,7 +833,7 @@ private struct NeedsSetupView: View {
                 LuneLockup(markSize: 64, showTagline: true, layout: .stacked)
                     .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     HStack(spacing: 56) {
                         if let qrImage = QRCodeGenerator.makeImage(from: setupURLString, size: 260) {
                             Image(uiImage: qrImage)
@@ -837,10 +845,9 @@ private struct NeedsSetupView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            LuneTelemetryPill("INITIAL SETUP REQUIRED", systemImage: "sparkles")
-
-                            Text("Finish Server Setup in a Browser")
-                                .font(.system(size: 38, weight: .semibold))
+                            Text("Finish server setup in a browser")
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("This Lune server hasn't created its administrator account yet. Open the address below on your phone or computer to complete setup.")
@@ -852,14 +859,14 @@ private struct NeedsSetupView: View {
                             if !setupURLString.isEmpty {
                                 Text(setupURLString)
                                     .font(.system(size: 24, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.ink)
                                     .padding(.top, 4)
                             }
 
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "Check Again",
+                                        isChecking ? "Checking…" : "Check again",
                                         systemImage: "arrow.clockwise"
                                     ) {
                                         Task {
@@ -870,7 +877,7 @@ private struct NeedsSetupView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack") {
+                                    LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                         Task {
                                             await session.signOut(disconnectServer: true)
                                         }
@@ -907,7 +914,7 @@ private struct TOTPEnrollmentNoticeView: View {
                 LuneLockup(markSize: 64, showTagline: false, layout: .horizontal)
                     .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     HStack(spacing: 56) {
                         if let qrImage = QRCodeGenerator.makeImage(from: webURLString, size: 260) {
                             Image(uiImage: qrImage)
@@ -919,10 +926,9 @@ private struct TOTPEnrollmentNoticeView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            LuneTelemetryPill("TWO-FACTOR AUTH REQUIRED", systemImage: "lock.shield")
-
                             Text("Enable 2FA for \(user.displayName)")
-                                .font(.system(size: 38, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("Your server administrator requires two-factor authentication before signing in on Apple TV. Scan the QR code or open Lune in a browser to enroll your authenticator app.")
@@ -934,7 +940,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             if !webURLString.isEmpty {
                                 Text(webURLString)
                                     .font(.system(size: 24, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .foregroundStyle(LuneColor.ink)
                             }
 
                             if let errorMessage {
@@ -946,7 +952,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "I've Enrolled 2FA",
+                                        isChecking ? "Checking…" : "I've enrolled 2FA",
                                         systemImage: "checkmark.shield"
                                     ) {
                                         Task {
@@ -962,7 +968,7 @@ private struct TOTPEnrollmentNoticeView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") {
+                                    LuneSecondaryGlassButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
                                         Task {
                                             await session.signOut()
                                         }

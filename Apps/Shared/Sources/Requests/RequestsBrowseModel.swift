@@ -20,9 +20,9 @@ enum RequestsSectionTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .trending: return "Trending"
         case .movies: return "Movies"
-        case .tv: return "TV Shows"
+        case .tv: return "TV shows"
         case .anime: return "Anime"
-        case .myRequests: return "My Requests"
+        case .myRequests: return "My requests"
         case .allRequests: return "All Requests"
         }
     }
@@ -43,8 +43,8 @@ enum DiscoverSortOption: String, CaseIterable, Sendable, Hashable {
 
     var label: String {
         switch self {
-        case .popularity: return "Most Popular"
-        case .rating: return "Top Rated"
+        case .popularity: return "Most popular"
+        case .rating: return "Top rated"
         case .newest: return "Newest"
         case .upcoming: return "Upcoming"
         }
@@ -210,12 +210,12 @@ enum RequestsFormat {
     /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
     static func typeBadges(for item: AnnotatedDiscoverItem) -> [LunePosterBadgeItem] {
         if item.isAnime {
-            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: "sparkles")]
+            return [LunePosterBadgeItem(id: "type-anime", text: "Anime", style: .standard, systemImage: LuneShellFormat.animeIcon)]
         }
         if item.mediaType == "tv" {
-            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: "tv")]
+            return [LunePosterBadgeItem(id: "type-series", text: "Series", style: .standard, systemImage: LuneShellFormat.showsIcon)]
         }
-        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: "film")]
+        return [LunePosterBadgeItem(id: "type-movie", text: "Movie", style: .standard, systemImage: LuneShellFormat.moviesIcon)]
     }
 
     /// Top-right rating badge using the effective rating rule, matching lune-web.
@@ -235,7 +235,8 @@ enum RequestsFormat {
     static func statusLabel(for status: String) -> String {
         switch status.lowercased() {
         case "available": return "Available"
-        case "approved", "processing": return "Approved"
+        case "approved": return "Approved"
+        case "processing": return "Processing"
         case "declined": return "Declined"
         default: return "Requested"
         }
@@ -244,13 +245,17 @@ enum RequestsFormat {
     static func statusBadge(for status: String) -> LunePosterBadgeItem {
         switch status.lowercased() {
         case "available":
-            return LunePosterBadgeItem(text: "AVAILABLE", style: .standard)
-        case "approved", "processing":
-            return LunePosterBadgeItem(text: "APPROVED", style: .telemetry)
+            return LunePosterBadgeItem(text: "Available", style: .standard)
+        case "processing":
+            // The downloader is working on it right now: the one live request state, so the one
+            // in Lunar Blue (lune-web shows it as "Processing" with a blue spinner).
+            return LunePosterBadgeItem(text: "Processing", style: .live)
+        case "approved":
+            return LunePosterBadgeItem(text: "Approved", style: .standard)
         case "declined":
-            return LunePosterBadgeItem(text: "DECLINED", style: .standard)
+            return LunePosterBadgeItem(text: "Declined", style: .standard)
         default:
-            return LunePosterBadgeItem(text: "REQUESTED", style: .telemetry)
+            return LunePosterBadgeItem(text: "Requested", style: .standard)
         }
     }
 
@@ -268,9 +273,9 @@ enum RequestsFormat {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// "ANIME" / "TV SERIES" / "MOVIE" eyebrow on the request sheet.
-    static func typeEyebrow(for item: AnnotatedDiscoverItem) -> String {
-        item.isAnime ? "ANIME" : (item.mediaType == "tv" ? "TV SERIES" : "MOVIE")
+    /// `Anime`, `TV series` or `Movie`, for the meta line (never an uppercase kicker).
+    static func typeLabel(for item: AnnotatedDiscoverItem) -> String {
+        item.isAnime ? "Anime" : (item.mediaType == "tv" ? "TV series" : "Movie")
     }
 
     /// Where "Open in Library" goes for a title the server already has.
@@ -407,10 +412,10 @@ final class RequestsBrowseModel {
     /// Empty-state wording for the Discover grid.
     var discoverEmptyState: (title: String, message: String) {
         if hideInLibrary && !discoverItems.isEmpty {
-            return ("Everything Here is in Your Library", "Turn off \"Not in Library\" to see all matching titles.")
+            return ("Everything here is in your library", "Turn off \"Not in Library\" to see all matching titles.")
         }
         return (
-            "No Titles Found",
+            "No titles found",
             filters.hasActiveFilters
                 ? "Try adjusting or clearing your active filters."
                 : "Try another category or search for a different title."
@@ -418,7 +423,7 @@ final class RequestsBrowseModel {
     }
 
     var requestsEmptyTitle: String {
-        activeTab == .allRequests ? "No Requests Yet" : "You Haven't Requested Anything Yet"
+        activeTab == .allRequests ? "No requests yet" : "You haven't requested anything yet"
     }
 
     private func discoverQuery(tab: String, page: Int) -> DiscoverQuery {

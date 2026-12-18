@@ -54,11 +54,12 @@ struct ServerConnectView: View {
                 LuneLockup(markSize: 76, showTagline: true, layout: .stacked)
                     .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Connect to Lune")
-                                .font(.system(size: 36, weight: .semibold))
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text("Enter your server's domain or local network address.")
@@ -69,9 +70,8 @@ struct ServerConnectView: View {
 
                         VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
                             HStack(alignment: .firstTextBaseline) {
-                                Text("SERVER ADDRESS")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .tracking(1.2)
+                                Text("Server address")
+                                    .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(isAddressFocused ? LuneColor.ink : LuneColor.inkMuted)
 
                                 Spacer()
@@ -83,8 +83,8 @@ struct ServerConnectView: View {
                                             : "Press Select to edit",
                                         systemImage: "keyboard"
                                     )
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(LuneColor.telemetry)
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundStyle(LuneColor.inkSecondary)
                                     .transition(.opacity)
                                 }
                             }

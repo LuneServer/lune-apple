@@ -2,8 +2,13 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// Full-bleed TV / Anime Series Detail screen with atmospheric backdrop, Liquid Glass action bar,
-/// season picker, horizontal 16:9 episode shelf, clickable genres/studios, cast shelf, and similar titles.
+/// TV / Anime series page: one big picture, then tabs (lune-brand Detail archetype).
+///
+/// The hero is the full-bleed backdrop with the title sized by its length, a meta line, a
+/// three-line synopsis and at most four labelled pills (Play / Resume, Watch Together, Watchlist,
+/// More). Below it, one tabbed panel instead of stacked shelves: Episodes (with a season menu at the
+/// right of the tabs), Cast & crew, More like this and Details, with empty tabs left out.
+/// Focusing an episode previews it in the hero.
 public struct SeriesDetailView: View {
     public let libraryID: String
     public let seriesTitle: String
@@ -11,6 +16,7 @@ public struct SeriesDetailView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(WatchTogetherCoordinator.self) private var together
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var detail: SeriesDetailDTO?
     @State private var similar: SimilarItemsResponse?
@@ -25,10 +31,11 @@ public struct SeriesDetailView: View {
     @State private var isMutating = false
     @State private var isStartingTogether = false
     @State private var togetherError: String?
-
-    private enum DetailFocusTarget: Hashable {
-        case play
-    }
+    @State private var selectedTab: DetailTab?
+    /// Height of the tab strip and its panel, for where the page rests while focus is in the tabs.
+    @State private var tabsSectionHeight: CGFloat = 0
+    /// The hero backdrop on screen (a previewed episode's or the series'), which lights the room.
+    @State private var shownBackdrop: String?
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
     @Namespace private var actionNamespace
@@ -65,6 +72,11 @@ public struct SeriesDetailView: View {
             ?? detail.seasons.first?.episodes.first
     }
 
+    /// The hero's picture: the previewed episode's still, else the series' backdrop.
+    private var heroBackdropPath: String? {
+        featuredEpisode?.item.backdropURL ?? detail?.backdropURL ?? detail?.posterURL
+    }
+
     private var featuredEpisode: SeriesEpisodeDTO? {
         guard let featuredEpisodeID else { return nil }
         if let match = selectedSeason?.episodes.first(where: { $0.item.id == featuredEpisodeID }) {
@@ -81,6 +93,11 @@ public struct SeriesDetailView: View {
 
     private var heroEpisode: SeriesEpisodeDTO? {
         featuredEpisode ?? primaryEpisode
+    }
+
+    private var heroEpisodeInProgress: Bool {
+        guard let progress = heroEpisode?.progress else { return false }
+        return progress.positionMS > 0 && !progress.completed
     }
 
     private var primaryPlayTitle: String {
@@ -107,9 +124,18 @@ public struct SeriesDetailView: View {
         return season.episodes.allSatisfy { $0.progress?.completed == true }
     }
 
+    private func availableTabs(_ detail: SeriesDetailDTO) -> [DetailTab] {
+        DetailTab.available(
+            episodes: !detail.seasons.isEmpty,
+            cast: !detail.cast.isEmpty,
+            similar: similar.map { !$0.series.isEmpty || !$0.items.isEmpty } ?? false,
+            details: !detail.genres.isEmpty || !detail.studios.isEmpty
+        )
+    }
+
     public var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if let detail {
                 detailContent(detail)
@@ -126,6 +152,13 @@ public struct SeriesDetailView: View {
                 errorState
             }
         }
+        // The hero picture on screen, including a previewed episode's, as it appears, so the room
+        // changes with it; the series' backdrop until the hero has shown one.
+        .luneAmbientSource(
+            shownBackdrop ?? detail.flatMap { $0.backdropURL ?? $0.posterURL },
+            upcoming: heroBackdropPath,
+            immediate: true
+        )
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: focusedEpisodeID) {
@@ -141,134 +174,159 @@ public struct SeriesDetailView: View {
     }
 
     private func detailContent(_ detail: SeriesDetailDTO) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 56) {
-                heroHeader(detail)
+        let tabs = availableTabs(detail)
+        let currentTab = DetailTab.resolved(selectedTab, in: tabs)
 
-                if !detail.seasons.isEmpty {
-                    seasonAndEpisodesSection(detail)
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    heroHeader(detail)
+                        .id(DetailScrollAnchor.top)
+
+                    if let currentTab {
+                        DetailTabsScrollMarker()
+
+                        VStack(alignment: .leading, spacing: 0) {
+                            DetailTabStrip(
+                                tabs: tabs,
+                                current: currentTab,
+                                focus: $defaultFocusTarget,
+                                onSelect: { selectedTab = $0 }
+                            )
+                            .padding(.top, DetailPageMetrics.tabStripTopPadding)
+
+                            tabPanel(currentTab, detail: detail)
+                                // Rails are horizontal scroll views, which take any height offered:
+                                // held to their own height, the panel measures what it shows.
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 20)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .focusSection()
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            tabsSectionHeight = height
+                        }
+
+                        DetailPageEndMarker()
+                    }
                 }
-
-                if !detail.genres.isEmpty || !detail.studios.isEmpty {
-                    genresAndStudiosSection(detail)
-                }
-
-                if !detail.cast.isEmpty {
-                    CastShelfView(people: detail.cast)
-                }
-
-                if let similar, (!similar.series.isEmpty || !similar.items.isEmpty) {
-                    similarShelf(similar)
+                // No padding past the foot: the page ends at `DetailPageEndMarker`, so focus moving into
+                // the panel has nowhere further to scroll it.
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .contentMargins(.all, 0, for: .scrollContent)
+            .ignoresSafeArea(edges: [.top, .horizontal])
+            .detailPageScrolling(
+                focus: defaultFocusTarget,
+                sectionHeight: tabsSectionHeight,
+                proxy: proxy,
+                reduceMotion: reduceMotion
+            )
+            .onChange(of: defaultFocusTarget) { _, newFocus in
+                // Focus selects the tab, as in the player's info panel.
+                if case .tab(let tab) = newFocus, tab != selectedTab {
+                    selectedTab = tab
                 }
             }
-            .padding(.bottom, 96)
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .contentMargins(.all, 0, for: .scrollContent)
-        .ignoresSafeArea(edges: [.top, .horizontal])
     }
+
+    // MARK: - Hero
 
     private func heroHeader(_ detail: SeriesDetailDTO) -> some View {
         let preview = featuredEpisode
-        let eyebrowText: String = {
-            if let preview {
-                let code = DetailFormatting.episodeCode(
-                    season: preview.item.seasonNumber,
-                    episode: preview.item.episodeNumber,
-                    absolute: preview.item.absoluteEpisodeNumber
-                )
-                return [code, detail.title].compactMap { $0 }.joined(separator: " · ")
-            }
-            return detail.libraryKind == "anime" ? "ANIME SERIES" : "SERIES"
-        }()
+        // While an episode is previewed its title takes the heading, so the line above says which
+        // series and episode it is. The series itself needs no label: no kicker above headings.
+        let episodeContext: String? = preview.map { preview in
+            let code = DetailFormatting.episodeCode(
+                season: preview.item.seasonNumber,
+                episode: preview.item.episodeNumber,
+                absolute: preview.item.absoluteEpisodeNumber
+            )
+            return [code, detail.title].compactMap { $0 }.joined(separator: " · ")
+        }
         let displayTitle = preview?.item.title ?? detail.title
         let displayOriginalTitle = preview == nil ? detail.originalTitle : preview?.item.originalTitle
         let displayOverview = (preview?.item.overview?.isEmpty == false)
             ? preview?.item.overview
             : detail.overview
-        let backdropPath = preview?.item.backdropURL ?? detail.backdropURL ?? detail.posterURL
+        let backdropPath = heroBackdropPath
 
-        return HStack(alignment: .bottom, spacing: 48) {
-            LuneArtworkImage(path: detail.posterURL, alignment: .top, fallbackMarkSize: 56)
-                .frame(width: 260, height: 390)
-                .clipShape(RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: LuneRadius.md, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
-
-            VStack(alignment: .leading, spacing: 18) {
-                // Eyebrow
-                Text(eyebrowText)
-                    .font(LuneFont.pill)
-                    .tracking(preview == nil ? 1.6 : 0.6)
+        return VStack(alignment: .leading, spacing: 20) {
+            if let episodeContext {
+                Text(episodeContext)
+                    .font(LuneFont.meta)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .luneTabular()
                     .lineLimit(1)
+            }
 
-                // Title + optional originalTitle
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(displayTitle)
-                        .font(LuneFont.heroTitle)
-                        .tracking(LuneFont.Tracking.heroTitle)
-                        .foregroundStyle(LuneColor.ink)
-                        .lineLimit(2)
+            // Title + optional originalTitle
+            VStack(alignment: .leading, spacing: 6) {
+                Text(displayTitle)
+                    .luneDetailTitle(displayTitle)
+                    .foregroundStyle(LuneColor.ink)
+                    .lineLimit(2)
 
-                    if let original = displayOriginalTitle,
-                       !original.isEmpty,
-                       original.caseInsensitiveCompare(displayTitle) != .orderedSame {
-                        Text(original)
-                            .font(.system(size: 24, weight: .regular))
-                            .foregroundStyle(LuneColor.inkSecondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                // Tabular metadata strip
-                if let preview {
-                    episodeMetadataStrip(preview.item)
-                } else {
-                    metadataStrip(detail)
-                }
-
-                // 3-line inline expandable Liquid Glass synopsis
-                if let overview = displayOverview, !overview.isEmpty {
-                    ExpandableSynopsisButton(text: overview)
-                }
-
-                // Liquid Glass Action Bar
-                actionBar(detail)
-                    .padding(.top, 8)
-
-                if let togetherError {
-                    Text(togetherError)
-                        .font(.system(size: 21, weight: .medium))
-                        .foregroundStyle(LuneColor.danger)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let original = displayOriginalTitle,
+                   !original.isEmpty,
+                   original.caseInsensitiveCompare(displayTitle) != .orderedSame {
+                    Text(original)
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(LuneColor.inkSecondary)
+                        .lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Meta line with quiet rating and tech chips
+            if let preview {
+                episodeMetadataStrip(preview.item)
+            } else {
+                metadataStrip(detail)
+            }
+
+            // Three lines; Select expands it in place.
+            if let overview = displayOverview, !overview.isEmpty {
+                ExpandableSynopsisButton(text: overview)
+            }
+
+            actionBar(detail)
+                .padding(.top, 12)
+
+            if let togetherError {
+                Text(togetherError)
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(LuneColor.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(.horizontal, 80)
-        .padding(.bottom, 40)
+        .frame(maxWidth: DetailPageMetrics.heroCopyMaxWidth, alignment: .leading)
+        .padding(.horizontal, DetailPageMetrics.gutter)
+        .padding(.bottom, 24)
         .padding(.top, 180)
-        .frame(maxWidth: .infinity, minHeight: 760, alignment: .bottomLeading)
+        .frame(maxWidth: .infinity, minHeight: DetailPageMetrics.heroMinHeight, alignment: .bottomLeading)
         .background(alignment: .top) {
             LuneArtworkImage(
                 path: backdropPath,
                 contentMode: .fill,
                 alignment: .top,
-                fallbackMarkSize: 80
+                fallbackMarkSize: 80,
+                onShown: { shownBackdrop = $0 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
+            .luneFadesIntoRoom()
         }
         .clipped()
-        // Artwork stays dark in Light mode too (lune-web's dark header band).
-        .luneCinemaBand()
+        // Artwork stays dark in Light mode too (lune-web's dark header band); in Dark its foot
+        // dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .focusSection()
+        // Coming back up from the tabs always lands on Play, which also scrolls the hero back in.
+        .defaultFocus($defaultFocusTarget, .play, priority: .userInitiated)
     }
 
     private func episodeMetadataStrip(_ item: MediaItemSummaryDTO) -> some View {
@@ -306,7 +364,7 @@ public struct SeriesDetailView: View {
             }
 
             if item.dualAudio == true {
-                LuneTelemetryPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }
@@ -328,29 +386,38 @@ public struct SeriesDetailView: View {
                 LuneGlassPill(contentRating)
             }
 
-            LuneMetaLine([detail.year.flatMap { $0 > 0 ? String($0) : nil }] + seasonEpisodeSummary(detail))
-
-            if detail.episodeCount > 0 {
-                LuneGlassPill("\(detail.watchedCount)/\(detail.episodeCount) Watched")
-            }
+            // The watched count reads as part of the line, not as one more chip.
+            LuneMetaLine(
+                [detail.year.flatMap { $0 > 0 ? String($0) : nil }]
+                    + seasonEpisodeSummary(detail)
+                    + [detail.episodeCount > 0 && detail.watchedCount > 0 ? "\(detail.watchedCount)/\(detail.episodeCount) watched" : nil]
+            )
 
             if detail.dualAudio == true {
-                LuneTelemetryPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }
 
     private func seasonEpisodeSummary(_ detail: SeriesDetailDTO) -> [String?] {
-        let sLabel = detail.seasonCount == 1 ? "1 Season" : "\(detail.seasonCount) Seasons"
-        let eLabel = detail.episodeCount == 1 ? "1 Episode" : "\(detail.episodeCount) Episodes"
+        let sLabel = detail.seasonCount == 1 ? "1 season" : "\(detail.seasonCount) seasons"
+        let eLabel = detail.episodeCount == 1 ? "1 episode" : "\(detail.episodeCount) episodes"
         return [detail.seasonCount > 0 ? sLabel : nil, detail.episodeCount > 0 ? eLabel : nil]
     }
 
+    // MARK: - Action Row
+
+    /// At most four labelled pills: Play / Resume, Watch Together, Watchlist, More. Everything else
+    /// (Start Over, Favourite, Mark Series Watched) lives in More.
     private func actionBar(_ detail: SeriesDetailDTO) -> some View {
         GlassEffectContainer(spacing: 20) {
             HStack(spacing: 20) {
                 if let ep = heroEpisode {
-                    LunePrimaryButton(primaryPlayTitle, systemImage: "play.fill") {
+                    LunePrimaryButton(
+                        primaryPlayTitle,
+                        systemImage: "play.fill",
+                        progress: DetailFacts.resumeFraction(ep.progress, fallbackDurationMS: ep.item.durationMS)
+                    ) {
                         let startMS = (ep.progress?.completed == true) ? 0 : ep.progress?.positionMS
                         router.play(
                             itemID: ep.item.id,
@@ -362,51 +429,74 @@ public struct SeriesDetailView: View {
                     .glassEffectID("series-play", in: actionNamespace)
 
                     if session.systemInfo?.watchTogetherEnabled == true {
-                        LuneIconGlassButton(
+                        LuneSecondaryGlassButton(
+                            "Watch Together",
                             systemImage: isStartingTogether ? "ellipsis" : "person.2",
-                            accessibilityLabel: "Watch Together"
+                            minHeight: 60
                         ) {
                             startWatchTogether(detail: detail, episode: ep)
                         }
                         .disabled(isStartingTogether)
+                        .focused($defaultFocusTarget, equals: .together)
                         .glassEffectID("series-together", in: actionNamespace)
                     }
                 }
 
                 if detail.representativeItemID != nil {
-                    LuneIconGlassButton(
+                    LuneSecondaryGlassButton(
+                        "Watchlist",
                         systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
-                        accessibilityLabel: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
-                        tintColor: inWatchlist ? LuneColor.tone.opacity(0.18) : nil,
-                        foregroundColor: inWatchlist ? LuneColor.inkStrong : LuneColor.ink
+                        isActive: inWatchlist,
+                        minHeight: 60
                     ) {
                         Task { await toggleWatchlist(detail) }
                     }
+                    .accessibilityLabel(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist")
+                    .focused($defaultFocusTarget, equals: .watchlist)
                     .glassEffectID("series-watchlist", in: actionNamespace)
-
-                    LuneIconGlassButton(
-                        systemImage: isFavorite ? "heart.fill" : "heart",
-                        accessibilityLabel: isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                        tintColor: isFavorite ? LuneColor.danger.opacity(0.24) : nil,
-                        foregroundColor: isFavorite ? LuneColor.danger : LuneColor.ink
-                    ) {
-                        Task { await toggleFavorite(detail) }
-                    }
-                    .glassEffectID("series-favorite", in: actionNamespace)
                 }
 
-                LuneIconGlassButton(
-                    systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle",
-                    accessibilityLabel: allWatched ? "Mark Series Unwatched" : "Mark Series Watched",
-                    tintColor: allWatched ? LuneColor.tone.opacity(0.18) : nil,
-                    foregroundColor: allWatched ? LuneColor.inkStrong : LuneColor.ink
-                ) {
-                    Task { await toggleSeriesWatched(detail, seasonNumber: nil, completed: !allWatched) }
-                }
-                .glassEffectID("series-watched", in: actionNamespace)
+                moreMenu(detail)
+                    .focused($defaultFocusTarget, equals: .more)
+                    .glassEffectID("series-more", in: actionNamespace)
             }
         }
-        .disabled(isMutating)
+    }
+
+    private func moreMenu(_ detail: SeriesDetailDTO) -> some View {
+        LuneGlassMenu("More", systemImage: "ellipsis", minHeight: 60) {
+            if let ep = heroEpisode, heroEpisodeInProgress {
+                Button {
+                    router.play(
+                        itemID: ep.item.id,
+                        title: "\(detail.title) · \(ep.item.title)",
+                        startPositionMs: 0
+                    )
+                } label: {
+                    Label("Start over", systemImage: "arrow.counterclockwise")
+                }
+            }
+
+            if detail.representativeItemID != nil {
+                Button {
+                    Task { await toggleFavorite(detail) }
+                } label: {
+                    Label(
+                        isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                        systemImage: isFavorite ? "heart.fill" : "heart"
+                    )
+                }
+            }
+
+            Button {
+                Task { await toggleSeriesWatched(detail, seasonNumber: nil, completed: !allWatched) }
+            } label: {
+                Label(
+                    allWatched ? "Mark series unwatched" : "Mark series watched",
+                    systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle"
+                )
+            }
+        }
     }
 
     private func startWatchTogether(detail: SeriesDetailDTO, episode: SeriesEpisodeDTO) {
@@ -429,193 +519,189 @@ public struct SeriesDetailView: View {
         }
     }
 
-    private func seasonAndEpisodesSection(_ detail: SeriesDetailDTO) -> some View {
-        VStack(alignment: .leading, spacing: 28) {
-            // Season picker + Mark Season Watched
-            ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 22) {
-                    HStack(spacing: 22) {
-                        ForEach(detail.seasons) { season in
-                            let label = season.isSpecials ? "Specials" : "Season \(season.seasonNumber)"
-                            let isSelected = selectedSeason?.seasonNumber == season.seasonNumber
-                            LuneSecondaryGlassButton(label, isActive: isSelected) {
-                                selectedSeasonNumber = season.seasonNumber
-                                focusedEpisodeID = nil
-                                featuredEpisodeID = nil
-                            }
-                        }
+    // MARK: - Tabs
 
-                        if let currentSeason = selectedSeason {
-                            LuneSecondaryGlassButton(
-                                selectedSeasonAllWatched ? "Mark Season Unwatched" : "Mark Season Watched",
-                                systemImage: selectedSeasonAllWatched ? "checkmark.circle.fill" : "checkmark.circle"
-                            ) {
-                                Task {
-                                    await toggleSeriesWatched(
-                                        detail,
-                                        seasonNumber: currentSeason.seasonNumber,
-                                        completed: !selectedSeasonAllWatched
-                                    )
-                                }
-                            }
-                            .padding(.leading, 12)
-                        }
+    @ViewBuilder
+    private func tabPanel(_ tab: DetailTab, detail: SeriesDetailDTO) -> some View {
+        switch tab {
+        case .episodes:
+            // The season picker heads the Episodes panel, in its own focus section: beside the tabs
+            // it sat past Cast & crew, and swiping right towards it selected another tab, which
+            // removed it.
+            VStack(alignment: .leading, spacing: 8) {
+                seasonMenu(detail)
+                    .padding(.horizontal, DetailPageMetrics.gutter)
+                    .focusSection()
+                episodesPanel(detail)
+            }
+        case .cast:
+            CastShelfView(title: nil, people: detail.cast)
+        case .similar:
+            if let similar {
+                similarShelf(similar)
+            }
+        case .details:
+            DetailLinkPillsRow(genres: detail.genres, studios: detail.studios)
+        case .chapters:
+            EmptyView()
+        }
+    }
+
+    private func seasonName(_ season: SeriesSeasonDTO) -> String {
+        season.isSpecials ? "Specials" : "Season \(season.seasonNumber)"
+    }
+
+    /// Season picker heading the Episodes panel: the seasons, then Mark Season Watched for the one shown.
+    private func seasonMenu(_ detail: SeriesDetailDTO) -> some View {
+        LuneGlassMenu(selectedSeason.map(seasonName) ?? "Season", showChevron: true) {
+            ForEach(detail.seasons) { season in
+                Button {
+                    selectedSeasonNumber = season.seasonNumber
+                    focusedEpisodeID = nil
+                    featuredEpisodeID = nil
+                } label: {
+                    if season.seasonNumber == selectedSeason?.seasonNumber {
+                        Label(seasonName(season), systemImage: "checkmark")
+                    } else {
+                        Text(seasonName(season))
                     }
-                    .padding(.horizontal, 80)
-                    .padding(.vertical, 14)
                 }
             }
-            .scrollClipDisabled()
-            .focusSection()
 
-            // Horizontal 16:9 Episodes shelf
             if let currentSeason = selectedSeason {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 36) {
-                        ForEach(currentSeason.episodes) { episode in
-                            DetailEpisodeNavCard(
-                                episode: episode,
-                                fallbackBackdropPath: detail.backdropURL ?? detail.posterURL,
-                                isCurrentEpisode: featuredEpisode?.item.id == episode.item.id,
-                                onPlay: {
-                                    let startMS = (episode.progress?.completed == true) ? 0 : episode.progress?.positionMS
-                                    router.play(
-                                        itemID: episode.item.id,
-                                        title: "\(detail.title) · \(episode.item.title)",
-                                        startPositionMs: startMS
-                                    )
-                                },
-                                onStartOver: {
-                                    router.play(
-                                        itemID: episode.item.id,
-                                        title: "\(detail.title) · \(episode.item.title)",
-                                        startPositionMs: 0
-                                    )
-                                },
-                                onToggleWatched: {
-                                    Task { await toggleEpisodeWatched(episode) }
-                                },
-                                onFocusChange: { focused in
-                                    if focused {
-                                        focusedEpisodeID = episode.item.id
-                                    } else if focusedEpisodeID == episode.item.id {
-                                        focusedEpisodeID = nil
-                                    }
-                                }
-                            )
-                        }
+                Divider()
+                Button {
+                    Task {
+                        await toggleSeriesWatched(
+                            detail,
+                            seasonNumber: currentSeason.seasonNumber,
+                            completed: !selectedSeasonAllWatched
+                        )
                     }
-                    .padding(.horizontal, 80)
-                    .padding(.vertical, 20)
+                } label: {
+                    Label(
+                        selectedSeasonAllWatched ? "Mark season unwatched" : "Mark season watched",
+                        systemImage: selectedSeasonAllWatched ? "checkmark.circle.fill" : "checkmark.circle"
+                    )
                 }
-                .scrollClipDisabled()
-                .focusSection()
             }
         }
     }
 
-    private func genresAndStudiosSection(_ detail: SeriesDetailDTO) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Genres & Studios")
-                .font(LuneFont.sectionTitle)
-                .tracking(LuneFont.Tracking.sectionTitle)
-                .foregroundStyle(LuneColor.ink)
-                .padding(.horizontal, 80)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                GlassEffectContainer(spacing: 22) {
-                    HStack(spacing: 22) {
-                        ForEach(detail.genres, id: \.self) { genre in
-                            DiscoverGlassPillLink(kind: .genre, value: genre)
-                        }
-                        ForEach(detail.studios, id: \.self) { studio in
-                            DiscoverGlassPillLink(kind: .studio, value: studio, systemImage: "building.2")
-                        }
-                    }
-                    .padding(.horizontal, 80)
-                    .padding(.vertical, 14)
-                }
-            }
-            .scrollClipDisabled()
-        }
-        .focusSection()
-    }
-
-    private func similarShelf(_ similar: SimilarItemsResponse) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("More Like This")
-                .font(LuneFont.sectionTitle)
-                .tracking(LuneFont.Tracking.sectionTitle)
-                .foregroundStyle(LuneColor.ink)
-                .padding(.horizontal, 80)
-
+    /// The selected season's episodes as 16:9 cards: progress on the still, watched ones dimmed, the
+    /// next one tagged "Up next". Focusing a card previews it in the hero.
+    @ViewBuilder
+    private func episodesPanel(_ detail: SeriesDetailDTO) -> some View {
+        if let currentSeason = selectedSeason {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 36) {
-                    ForEach(similar.series) { show in
-                        let score = LuneShellFormat.posterRating(
-                            rating: show.rating,
-                            ratingVotes: show.ratingVotes,
-                            externalRatings: show.externalRatings,
-                            activeSources: session.activeRatingSources,
-                            isEpisode: false
-                        )
-                        let badges = LunePosterBadgeItem.build(
-                            enabledBadges: enabledPosterBadges,
-                            resolution: DetailFormatting.resolutionLabel(width: show.videoWidth, height: show.videoHeight),
-                            hdrFormat: DetailFormatting.hdrLabel(show.videoHDR),
-                            isDualAudio: show.dualAudio == true,
-                            seasonCount: show.seasonCount,
-                            rating: score
-                        )
-                        let subtitle = [
-                            show.year.map(String.init),
-                            show.episodeCount > 0 ? "\(show.episodeCount) eps" : nil
-                        ].compactMap { $0 }.joined(separator: " · ")
-
-                        DetailPosterNavCard(
-                            destination: .series(libraryID: show.libraryID, title: show.title),
-                            title: show.title,
-                            subtitle: subtitle.isEmpty ? nil : subtitle,
-                            artworkPath: show.posterURL,
-                            badges: badges
-                        )
-                    }
-
-                    ForEach(similar.items) { item in
-                        let score = LuneShellFormat.posterRating(
-                            rating: item.rating,
-                            ratingVotes: item.ratingVotes,
-                            externalRatings: item.externalRatings,
-                            activeSources: session.activeRatingSources,
-                            isEpisode: item.kind == "episode"
-                        )
-                        let badges = LunePosterBadgeItem.build(
-                            enabledBadges: enabledPosterBadges,
-                            resolution: DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight),
-                            hdrFormat: DetailFormatting.hdrLabel(item.videoHDR),
-                            isDualAudio: item.dualAudio == true,
-                            rating: score
-                        )
-                        let subtitle = [
-                            item.year.map(String.init),
-                            DetailFormatting.durationLabel(ms: item.durationMS)
-                        ].compactMap { $0 }.joined(separator: " · ")
-
-                        DetailPosterNavCard(
-                            destination: .item(id: item.id),
-                            title: item.title,
-                            subtitle: subtitle.isEmpty ? nil : subtitle,
-                            artworkPath: item.posterURL,
-                            badges: badges
+                    ForEach(currentSeason.episodes) { episode in
+                        DetailEpisodeNavCard(
+                            episode: episode,
+                            fallbackBackdropPath: detail.backdropURL ?? detail.posterURL,
+                            isCurrentEpisode: false,
+                            onPlay: {
+                                let startMS = (episode.progress?.completed == true) ? 0 : episode.progress?.positionMS
+                                router.play(
+                                    itemID: episode.item.id,
+                                    title: "\(detail.title) · \(episode.item.title)",
+                                    startPositionMs: startMS
+                                )
+                            },
+                            onStartOver: {
+                                router.play(
+                                    itemID: episode.item.id,
+                                    title: "\(detail.title) · \(episode.item.title)",
+                                    startPositionMs: 0
+                                )
+                            },
+                            onToggleWatched: {
+                                Task { await toggleEpisodeWatched(episode) }
+                            },
+                            onFocusChange: { focused in
+                                if focused {
+                                    focusedEpisodeID = episode.item.id
+                                } else if focusedEpisodeID == episode.item.id {
+                                    focusedEpisodeID = nil
+                                }
+                            },
+                            tag: episode.item.id == detail.nextUp?.id ? "Up next" : nil
                         )
                     }
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, DetailPageMetrics.gutter)
                 .padding(.vertical, 20)
             }
             .scrollClipDisabled()
         }
-        .focusSection()
+    }
+
+    private func similarShelf(_ similar: SimilarItemsResponse) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 36) {
+                ForEach(similar.series) { show in
+                    let score = LuneShellFormat.posterRating(
+                        rating: show.rating,
+                        ratingVotes: show.ratingVotes,
+                        externalRatings: show.externalRatings,
+                        activeSources: session.activeRatingSources,
+                        isEpisode: false
+                    )
+                    let badges = LunePosterBadgeItem.build(
+                        enabledBadges: enabledPosterBadges,
+                        resolution: DetailFormatting.resolutionLabel(width: show.videoWidth, height: show.videoHeight),
+                        hdrFormat: DetailFormatting.hdrLabel(show.videoHDR),
+                        isDualAudio: show.dualAudio == true,
+                        seasonCount: show.seasonCount,
+                        rating: score
+                    )
+                    let subtitle = [
+                        show.year.map(String.init),
+                        show.episodeCount > 0 ? "\(show.episodeCount) eps" : nil
+                    ].compactMap { $0 }.joined(separator: " · ")
+
+                    DetailPosterNavCard(
+                        destination: .series(libraryID: show.libraryID, title: show.title),
+                        title: show.title,
+                        subtitle: subtitle.isEmpty ? nil : subtitle,
+                        artworkPath: show.posterURL,
+                        badges: badges
+                    )
+                }
+
+                ForEach(similar.items) { item in
+                    let score = LuneShellFormat.posterRating(
+                        rating: item.rating,
+                        ratingVotes: item.ratingVotes,
+                        externalRatings: item.externalRatings,
+                        activeSources: session.activeRatingSources,
+                        isEpisode: item.kind == "episode"
+                    )
+                    let badges = LunePosterBadgeItem.build(
+                        enabledBadges: enabledPosterBadges,
+                        resolution: DetailFormatting.resolutionLabel(width: item.videoWidth, height: item.videoHeight),
+                        hdrFormat: DetailFormatting.hdrLabel(item.videoHDR),
+                        isDualAudio: item.dualAudio == true,
+                        rating: score
+                    )
+                    let subtitle = [
+                        item.year.map(String.init),
+                        DetailFormatting.durationLabel(ms: item.durationMS)
+                    ].compactMap { $0 }.joined(separator: " · ")
+
+                    DetailPosterNavCard(
+                        destination: .item(id: item.id),
+                        title: item.title,
+                        subtitle: subtitle.isEmpty ? nil : subtitle,
+                        artworkPath: item.posterURL,
+                        badges: badges
+                    )
+                }
+            }
+            .padding(.horizontal, DetailPageMetrics.gutter)
+            .padding(.vertical, 20)
+        }
+        .scrollClipDisabled()
     }
 
     private var loadingState: some View {
@@ -629,7 +715,8 @@ public struct SeriesDetailView: View {
     }
 
     private var errorState: some View {
-        LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 40) {
+        // On the canvas, content is an opaque surface; glass is for controls over pictures.
+        LuneSurfaceCard(padding: 40) {
             VStack(spacing: 20) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))
@@ -684,6 +771,7 @@ public struct SeriesDetailView: View {
 
     private func toggleWatchlist(_ detail: SeriesDetailDTO) async {
         guard let repID = detail.representativeItemID else { return }
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let target = !inWatchlist
@@ -700,6 +788,7 @@ public struct SeriesDetailView: View {
 
     private func toggleFavorite(_ detail: SeriesDetailDTO) async {
         guard let repID = detail.representativeItemID else { return }
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let target = !isFavorite
@@ -715,6 +804,7 @@ public struct SeriesDetailView: View {
     }
 
     private func toggleSeriesWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         do {
@@ -730,6 +820,7 @@ public struct SeriesDetailView: View {
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
+        guard !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
         let isWatched = episode.progress?.completed == true

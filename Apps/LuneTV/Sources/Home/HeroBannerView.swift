@@ -4,7 +4,8 @@ import LuneUI
 
 /// View model for the full-bleed Home Hero Banner.
 struct HeroBannerContent: Sendable, Hashable {
-    let eyebrow: String
+    /// Why this title is here (`Continue watching`, `Next up`, `New in Movies`): leads the meta line.
+    let reason: String
     let title: String
     let subtitleParts: [String]
     let ratingBadges: [LuneRatingBadgeItem]
@@ -17,10 +18,12 @@ struct HeroBannerContent: Sendable, Hashable {
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
     let detailDestination: AppDestination
+    /// Watched fraction (0–1) drawn inside the Resume pill; nil when nothing is in progress.
+    var resumeProgress: Double? = nil
 }
 
-/// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, telemetry eyebrow,
-/// tabular metadata strip, and Liquid Glass CTAs — sized so the first Continue Watching
+/// Full-bleed `552pt` atmospheric Home Hero with `LuneHeroScrim`, a reason-first tabular
+/// metadata strip, and Liquid Glass CTAs — sized so the first Continue Watching
 /// shelf sits cleanly below it at scroll offset 0.
 struct HeroBannerView: View {
     static let height: CGFloat = 552
@@ -28,6 +31,9 @@ struct HeroBannerView: View {
     let content: HeroBannerContent
     var primaryFocus: FocusState<Bool>.Binding
     var onFocusChange: ((Bool) -> Void)? = nil
+    /// The backdrop now on screen, as its cross-fade starts: Home lights the room from it, so the
+    /// room changes with the picture.
+    var onBackdropShown: ((String) -> Void)? = nil
     let onPrimaryAction: () -> Void
     let onDetailsAction: () -> Void
 
@@ -45,12 +51,14 @@ struct HeroBannerView: View {
                 path: content.backdropPath,
                 contentMode: .fill,
                 alignment: .top,
-                fallbackMarkSize: 96
+                fallbackMarkSize: 96,
+                onShown: { onBackdropShown?($0) }
             )
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
             .clipped()
             .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true))
+            .luneFadesIntoRoom()
 
             lockup
                 .padding(.horizontal, 80)
@@ -58,8 +66,9 @@ struct HeroBannerView: View {
                 .padding(.bottom, 32)
         }
         .frame(height: Self.height)
-        // Artwork stays dark in Light mode too (lune-web's dark hero band).
-        .luneCinemaBand()
+        // Artwork stays dark in Light mode too (lune-web's dark hero band); in Dark its foot
+        // dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .focusSection()
         .onChange(of: hasFocus, initial: true) { _, focused in
             onFocusChange?(focused)
@@ -69,11 +78,6 @@ struct HeroBannerView: View {
     // Left-aligned editorial lockup
     private var lockup: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(content.eyebrow.uppercased())
-                .font(.system(size: 18, weight: .semibold))
-                .tracking(1.6)
-                .foregroundStyle(LuneColor.inkSecondary)
-
             Text(content.title)
                 .font(LuneFont.heroTitle)
                 .tracking(LuneFont.Tracking.heroTitle)
@@ -81,8 +85,11 @@ struct HeroBannerView: View {
                 .lineLimit(2)
                 .frame(maxWidth: 1020, alignment: .leading)
 
-            // Tabular metadata strip + ratings + technical pills
+            // Reason-first tabular meta line ("Continue watching · S01E02 · 22m left"), then
+            // ratings and technical pills (lune-web's stage order).
             HStack(spacing: 12) {
+                LuneMetaLine(reason: content.reason, content.subtitleParts)
+
                 if !content.ratingBadges.isEmpty {
                     LuneRatingBadgesView(items: content.ratingBadges)
                 }
@@ -91,14 +98,12 @@ struct HeroBannerView: View {
                     LuneGlassPill(contentRating)
                 }
 
-                LuneMetaLine(content.subtitleParts)
-
                 ForEach(content.technicalPills, id: \.self) { pill in
                     LuneGlassPill(pill)
                 }
 
                 if content.isDualAudio {
-                    LuneTelemetryPill("DUAL AUDIO")
+                    LuneGlassPill("Dual audio")
                 }
             }
 
@@ -113,7 +118,11 @@ struct HeroBannerView: View {
 
             GlassEffectContainer(spacing: 20) {
                 HStack(spacing: 20) {
-                    LunePrimaryButton(content.primaryLabel, systemImage: content.primarySystemImage) {
+                    LunePrimaryButton(
+                        content.primaryLabel,
+                        systemImage: content.primarySystemImage,
+                        progress: content.resumeProgress
+                    ) {
                         onPrimaryAction()
                     }
                     .focused(primaryFocus)

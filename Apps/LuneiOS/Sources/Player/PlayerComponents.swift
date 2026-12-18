@@ -31,7 +31,7 @@ struct PlayerSkipPill: View {
                     .buttonStyle(LunePrimaryCTAStyle())
 
                     if isCountingDown {
-                        Button("Keep Watching", action: onKeepWatching)
+                        Button("Keep watching", action: onKeepWatching)
                             .font(.footnote.weight(.semibold))
                             .buttonStyle(.glass)
                     }
@@ -70,15 +70,16 @@ struct PlayerUpNextOverlay: View {
 
     private var shownSeconds: Int? { displayedSeconds ?? countdown }
 
-    private var eyebrow: String {
+    /// Sentence-case context line above the title (never an uppercase kicker).
+    private var contextLabel: String {
         if let code = DetailFormatting.episodeCode(
             season: next.seasonNumber,
             episode: next.episodeNumber,
             absolute: next.absoluteEpisodeNumber
         ) {
-            return "UP NEXT · \(code)"
+            return "Up next · \(code)"
         }
-        return "UP NEXT"
+        return "Up next"
     }
 
     private var metadata: String? {
@@ -99,10 +100,9 @@ struct PlayerUpNextOverlay: View {
         VStack(alignment: .leading, spacing: isRegular ? 10 : 6) {
             Spacer(minLength: 0)
 
-            Text(eyebrow)
-                .font(.caption.weight(.bold))
-                .tracking(1.0)
-                .foregroundStyle(.white.opacity(0.7))
+            Text(contextLabel)
+                .font(LuneFont.meta)
+                .foregroundStyle(.white.opacity(0.8))
                 .luneTabular()
 
             Text(next.title)
@@ -129,13 +129,13 @@ struct PlayerUpNextOverlay: View {
             HStack(spacing: 12) {
                 Button(action: onPlayNext) {
                     UpNextPlayNextLabel(
-                        title: shownSeconds.map { "Play Next in \($0)" } ?? "Play Next",
+                        title: shownSeconds.map { "Play next in \($0)" } ?? "Play next",
                         progress: progress
                     )
                 }
                 .buttonStyle(.plain)
 
-                Button(phase == .credits ? "Watch Credits" : "Cancel", action: onDismiss)
+                Button(phase == .credits ? "Watch credits" : "Cancel", action: onDismiss)
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.glass)
                     .controlSize(.large)
@@ -171,7 +171,7 @@ private struct UpNextPlayNextLabel: View {
     var body: some View {
         Label(title, systemImage: "play.fill")
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(LuneColor.onAccent)
             .luneTabular()
             .padding(.horizontal, 22)
             .frame(minHeight: 48)
@@ -179,7 +179,7 @@ private struct UpNextPlayNextLabel: View {
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Rectangle()
-                        .fill(Color.black.opacity(0.12))
+                        .fill(LuneColor.onAccent.opacity(0.12))
                         .frame(width: proxy.size.width * progress)
                         .animation(.linear(duration: 0.95), value: progress)
                 }
@@ -295,7 +295,7 @@ struct PlayerSubtitleStyleMenu: View {
                 onSelect(next)
             }
         } label: {
-            Label("Subtitle Style", systemImage: "textformat.size")
+            Label("Subtitle style", systemImage: "textformat.size")
         }
     }
 }

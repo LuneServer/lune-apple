@@ -24,7 +24,7 @@ struct LibrariesHomeView: View {
                         }
                     }
                     if session.collectionsEnabled {
-                        row("Collections", systemImage: "square.grid.2x2") { navigate(.collections) }
+                        row("Collections", systemImage: LuneShellFormat.collectionsIcon) { navigate(.collections) }
                     }
                 }
             }
@@ -82,10 +82,10 @@ struct MyListView: View {
                 LoadingStateView()
             } else if let errorMessage, watchlistItems.isEmpty && favoriteItems.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load My List",
+                    title: "Couldn't load My List",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await loadLists() }
                 }
@@ -102,7 +102,7 @@ struct MyListView: View {
 
                         if currentItems.isEmpty {
                             MessageStateView(
-                                title: activeTab == .watchlist ? "Your Watchlist is Empty" : "No Favorites Yet",
+                                title: activeTab == .watchlist ? "Your Watchlist is empty" : "No Favorites yet",
                                 message: activeTab == .watchlist
                                     ? "Add films and shows to your watchlist from their detail page."
                                     : "Favorite titles from their detail page to keep them here.",
@@ -133,7 +133,9 @@ struct MyListView: View {
                 .refreshable { await loadLists() }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first poster on the list.
+        .luneAmbientSource(currentItems.first?.posterURL)
         .navigationTitle("My List")
         .toolbar {
             if sizeClass == .regular {

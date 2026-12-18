@@ -33,7 +33,7 @@ struct SearchView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if trimmedQuery.isEmpty {
                 emptyQueryView
@@ -48,7 +48,7 @@ struct SearchView: View {
             } else if let errorMessage, seriesResults.isEmpty && itemResults.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Search Failed")
+                    Text("Search failed")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
@@ -91,7 +91,7 @@ struct SearchView: View {
 
                         if !itemResults.isEmpty {
                             MediaShelfView(
-                                title: "Movies & Episodes",
+                                title: "Movies & episodes",
                                 subtitle: "\(itemResults.count)",
                                 itemSpacing: 36
                             ) {
@@ -114,6 +114,8 @@ struct SearchView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused result; before that, the first one.
+        .luneAmbientSource(trimmedQuery.isEmpty ? nil : (seriesResults.first?.posterURL ?? itemResults.first?.posterURL), followsFocus: true)
         .searchable(text: $query, prompt: "Search")
         .task {
             await loadSuggestedGenres()
@@ -126,16 +128,10 @@ struct SearchView: View {
     private var emptyQueryView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 36) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("BROWSE BY GENRE")
-                        .font(.system(size: 16, weight: .semibold))
-                        .tracking(1.4)
-                        .foregroundStyle(LuneColor.inkSecondary)
-
-                    Text("Explore Your Library")
-                        .font(LuneFont.sectionTitle)
-                        .foregroundStyle(LuneColor.ink)
-                }
+                Text("Browse by genre")
+                    .font(LuneFont.sectionTitle)
+                    .tracking(LuneFont.Tracking.sectionTitle)
+                    .foregroundStyle(LuneColor.ink)
 
                 if suggestedGenres.isEmpty {
                     Text("Type or dictate a title above to search across all your libraries.")

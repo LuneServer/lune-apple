@@ -117,7 +117,9 @@ enum NotificationsFormat {
         }
     }
 
-    /// Adaptive semantic icon color for the notification's kind and severity.
+    /// Adaptive semantic icon color for the notification's kind and severity. Info is neutral: a
+    /// notification is a record of something that happened, not live activity (only the unread
+    /// badge is Lunar Blue).
     static func iconColor(for item: UserNotificationDTO) -> Color {
         if item.kind == "security.ip_banned" {
             return LuneColor.warning
@@ -127,14 +129,14 @@ enum NotificationsFormat {
             case .success: return LuneColor.healthy
             case .warning: return LuneColor.warning
             case .error: return LuneColor.danger
-            case .info: return LuneColor.telemetry
+            case .info: return LuneColor.inkSecondary
             }
         }
         switch item.severity {
         case .error: return LuneColor.danger
         case .warning: return LuneColor.warning
         case .success: return LuneColor.healthy
-        case .info: return LuneColor.telemetry
+        case .info: return LuneColor.inkSecondary
         }
     }
 

@@ -87,6 +87,8 @@ public struct LuneBackdropCard: View {
             .frame(width: width, alignment: .leading)
         }
         .frame(width: width, alignment: .leading)
+        // Lights the room while focused, on screens whose wash follows focus.
+        .luneAmbientFocusSource(artworkPath, isFocused: isFocused)
     }
 
     @ViewBuilder
@@ -99,7 +101,7 @@ public struct LuneBackdropCard: View {
                 // Subtle bottom scrim for progress bar contrast
                 if clampedProgress != nil {
                     LinearGradient(
-                        colors: [.clear, Color.black.opacity(0.58)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.58)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -134,6 +136,10 @@ public struct LuneBackdropCard: View {
         .onChange(of: isFocused) { _, focused in
             onFocusChange?(focused)
         }
+        // The title and subtitle sit under the artwork, outside the button: name it here, or
+        // VoiceOver reads only the overlay badges.
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(accessibilityValueText))
 
         #if os(tvOS)
         button
@@ -146,6 +152,12 @@ public struct LuneBackdropCard: View {
         #endif
     }
 
+    private var accessibilityValueText: String {
+        [trailingBadge, combinedSubtitle, isWatched ? "Watched" : nil]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: ", ")
+    }
+
     private var watchedPill: some View {
         HStack(spacing: 5) {
             Image(systemName: "checkmark")
@@ -156,7 +168,7 @@ public struct LuneBackdropCard: View {
         .foregroundStyle(LuneColor.onMedia)
         .padding(.horizontal, 10)
         .frame(height: LunePosterBadge.height)
-        .background(Color.black.opacity(0.62), in: Capsule())
+        .background(LuneColor.scrimInk.opacity(0.62), in: Capsule())
         .glassEffect(.clear, in: Capsule())
         .overlay(
             Capsule()

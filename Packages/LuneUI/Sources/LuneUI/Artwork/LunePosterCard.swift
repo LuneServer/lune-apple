@@ -70,6 +70,8 @@ public struct LunePosterCard: View {
             .frame(width: width, alignment: .leading)
         }
         .frame(width: width, alignment: .leading)
+        // Lights the room while focused, on screens whose wash follows focus.
+        .luneAmbientFocusSource(artworkPath, isFocused: isFocused)
     }
 
     @ViewBuilder
@@ -99,7 +101,7 @@ public struct LunePosterCard: View {
                 // Subtle bottom scrim for progress bar contrast
                 if clampedProgress != nil {
                     LinearGradient(
-                        colors: [.clear, Color.black.opacity(0.55)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.55)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -116,6 +118,12 @@ public struct LunePosterCard: View {
             .clipped()
         }
         .focused($isFocused)
+        // The title and subtitle sit under the artwork, outside the button: name it here, or
+        // VoiceOver reads only the overlay badges.
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text([subtitle, isWatched ? "Watched" : nil]
+            .compactMap { $0?.isEmpty == false ? $0 : nil }
+            .joined(separator: ", ")))
 
         #if os(tvOS)
         button
@@ -153,7 +161,7 @@ public struct LunePosterWatchedBadge: View {
             .font(.system(size: LunePosterBadge.checkSize, weight: .bold))
             .foregroundStyle(LuneColor.onMedia)
             .frame(width: LunePosterBadge.height, height: LunePosterBadge.height)
-            .background(Color.black.opacity(0.62), in: Circle())
+            .background(LuneColor.scrimInk.opacity(0.62), in: Circle())
             .glassEffect(.clear, in: Circle())
             .overlay(
                 Circle()

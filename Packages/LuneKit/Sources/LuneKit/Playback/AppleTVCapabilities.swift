@@ -18,8 +18,8 @@ public enum PlayerEnginePreference: String, CaseIterable, Sendable, Identifiable
 
     public var displayName: String {
         switch self {
-        case .aether: return "AetherEngine (Recommended)"
-        case .native: return "Apple Native Player"
+        case .aether: return "AetherEngine (recommended)"
+        case .native: return "Apple native player"
         }
     }
 

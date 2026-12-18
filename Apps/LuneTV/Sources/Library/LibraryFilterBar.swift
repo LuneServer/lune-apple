@@ -2,214 +2,60 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// Scrollable Liquid Glass filter bar rendered at the top of Library browse scroll content
-/// so it scrolls away cleanly as the user browses down through the grid.
+/// The library's filter row, at the top of the wall's scroll content so it scrolls away with it.
+/// At most three kinds of choice: Shuffle, one Filters menu (sort, rating, year, score, watched,
+/// favorites and the anime scope) and the genre chips. Genres come last because the row can run
+/// past the screen edge; Shuffle and Filters stay put at the left.
 struct LibraryFilterBar: View {
     let libraryKind: String
     let facets: LibraryFacets
     let ratingSource: RatingSource
     @Binding var state: LibraryFilterState
+    var canShuffle: Bool = false
+    var onShuffle: () -> Void = {}
 
-    private var isAnime: Bool {
-        libraryKind.lowercased() == "anime"
-    }
+    @FocusState private var isShuffleFocused: Bool
 
-    private var decades: [Int] {
-        Array(Set(facets.years.map { ($0 / 10) * 10 })).sorted(by: >)
-    }
-
-    private var showDecades: Bool {
-        facets.years.count > 6 && decades.count > 1
-    }
-
-    private var yearLabel: String {
-        if let year = state.year {
-            return String(year)
-        }
-        if let decade = state.decade {
-            return "\(decade)s"
-        }
-        return "Year"
+    private var filtersTitle: String {
+        let count = state.menuFilterCount
+        return count > 0 ? "Filters · \(count)" : "Filters"
     }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 22) {
-                // Sort picker
-                FilterMenuPill(
-                    title: state.sort.label,
-                    dialogTitle: "Sort By",
-                    systemImage: "arrow.up.arrow.down",
-                    isActive: false
+            HStack(spacing: 18) {
+                LuneGlassMenu(
+                    filtersTitle,
+                    systemImage: "line.3.horizontal.decrease",
+                    isActive: state.menuFilterCount > 0
                 ) {
-                    ForEach(LibrarySortOption.allCases, id: \.self) { option in
-                        Button {
-                            state.sort = option
-                        } label: {
-                            if state.sort == option {
-                                Label(option.label, systemImage: "checkmark")
-                            } else {
-                                Text(option.label)
-                            }
-                        }
-                    }
+                    LibraryFilterMenuContent(
+                        libraryKind: libraryKind,
+                        facets: facets,
+                        ratingSource: ratingSource,
+                        filter: $state
+                    )
                 }
 
-                // Anime All | Series | Films pills
-                if isAnime {
-                    ForEach(AnimeScopeFilter.allCases, id: \.self) { scope in
-                        LuneSecondaryGlassButton(
-                            scope.label,
-                            isActive: state.animeScope == scope && scope != .all
-                        ) {
-                            state.animeScope = scope
-                        }
-                    }
+                // After Filters, so arriving in a library never lands on a random-title action.
+                Button(action: onShuffle) {
+                    LuneGlassMenuLabel("Shuffle", systemImage: "shuffle", isFocused: isShuffleFocused)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .luneGlassControl(in: Capsule(), isFocused: isShuffleFocused)
                 }
+                .buttonStyle(LuneNoPlatterButtonStyle())
+                .focused($isShuffleFocused)
+                .disabled(!canShuffle)
 
-                // Genre picker
                 if !facets.genres.isEmpty {
-                    FilterMenuPill(
-                        title: state.genre ?? "Genre",
-                        dialogTitle: "Genre",
-                        systemImage: "tag",
-                        isActive: state.genre != nil
-                    ) {
-                        Button("All Genres") { state.genre = nil }
-                        ForEach(facets.genres, id: \.self) { genre in
-                            Button {
-                                state.genre = genre
-                            } label: {
-                                if state.genre == genre {
-                                    Label(genre, systemImage: "checkmark")
-                                } else {
-                                    Text(genre)
-                                }
-                            }
-                        }
-                    }
-                }
+                    Capsule()
+                        .fill(LuneColor.tone.opacity(0.18))
+                        .frame(width: 2, height: 32)
+                        .padding(.horizontal, 6)
+                        .accessibilityHidden(true)
 
-                // Content Rating picker
-                if !facets.contentRatings.isEmpty {
-                    FilterMenuPill(
-                        title: state.contentRating ?? "Rating",
-                        dialogTitle: "Content Rating",
-                        systemImage: "shield",
-                        isActive: state.contentRating != nil
-                    ) {
-                        Button("All Ratings") { state.contentRating = nil }
-                        ForEach(facets.contentRatings, id: \.self) { rating in
-                            Button {
-                                state.contentRating = rating
-                            } label: {
-                                if state.contentRating == rating {
-                                    Label(rating, systemImage: "checkmark")
-                                } else {
-                                    Text(rating)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Year / Decade picker
-                if !facets.years.isEmpty {
-                    FilterMenuPill(
-                        title: yearLabel,
-                        dialogTitle: "Year",
-                        systemImage: "calendar",
-                        isActive: state.year != nil || state.decade != nil
-                    ) {
-                        Button("All Years") {
-                            state.year = nil
-                            state.decade = nil
-                        }
-                        if showDecades {
-                            ForEach(decades, id: \.self) { decade in
-                                Button {
-                                    state.decade = decade
-                                    state.year = nil
-                                } label: {
-                                    let label = "\(decade)s"
-                                    if state.decade == decade && state.year == nil {
-                                        Label(label, systemImage: "checkmark")
-                                    } else {
-                                        Text(label)
-                                    }
-                                }
-                            }
-                        }
-                        ForEach(facets.years, id: \.self) { year in
-                            Button {
-                                state.year = year
-                                state.decade = nil
-                            } label: {
-                                if state.year == year {
-                                    Label(String(year), systemImage: "checkmark")
-                                } else {
-                                    Text(String(year))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Minimum score picker (the user's primary rating source)
-                FilterMenuPill(
-                    title: state.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
-                    dialogTitle: "Minimum Score",
-                    systemImage: "star",
-                    isActive: state.minRating != nil
-                ) {
-                    Button("Any Score") { state.minRating = nil }
-                    ForEach([7, 8, 9], id: \.self) { minimum in
-                        Button {
-                            state.minRating = minimum
-                        } label: {
-                            if state.minRating == minimum {
-                                Label(ratingSource.minimumScoreLabel(minimum), systemImage: "checkmark")
-                            } else {
-                                Text(ratingSource.minimumScoreLabel(minimum))
-                            }
-                        }
-                    }
-                }
-
-                // Watched Status picker
-                FilterMenuPill(
-                    title: state.watched.label,
-                    dialogTitle: "Watched Status",
-                    systemImage: "eye",
-                    isActive: state.watched != .all
-                ) {
-                    ForEach(LibraryWatchedFilter.allCases, id: \.self) { option in
-                        Button {
-                            state.watched = option
-                        } label: {
-                            let label = option == .all ? "All" : option.label
-                            if state.watched == option {
-                                Label(label, systemImage: "checkmark")
-                            } else {
-                                Text(label)
-                            }
-                        }
-                    }
-                }
-
-                // Favorites quick toggle
-                LuneSecondaryGlassButton(
-                    "Favorites",
-                    systemImage: state.onlyFavorites ? "heart.fill" : "heart",
-                    isActive: state.onlyFavorites
-                ) {
-                    state.onlyFavorites.toggle()
-                }
-
-                if state.hasActiveFilters {
-                    LuneSecondaryGlassButton("Clear", systemImage: "xmark") {
-                        state.resetFilters()
-                    }
+                    LibraryGenreChips(genres: facets.genres, selection: $state.genre)
                 }
             }
             .padding(.horizontal, LuneSpacing.tabRootGridInset) // aligned with the poster grid

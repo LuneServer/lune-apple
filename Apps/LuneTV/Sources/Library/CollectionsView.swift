@@ -31,7 +31,7 @@ struct CollectionsView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if isLoading && collections.isEmpty {
                 ProgressView()
@@ -39,24 +39,24 @@ struct CollectionsView: View {
             } else if let errorMessage, collections.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load Collections")
+                    Text("Couldn't load collections")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await reload() }
                     }
                 }
                 .padding(60)
             } else if collections.isEmpty {
                 VStack(spacing: 20) {
-                    Image(systemName: "square.grid.2x2")
+                    Image(systemName: LuneShellFormat.collectionsIcon)
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
-                    Text("No Collections Yet")
+                    Text("No collections yet")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("Collections created in Lune will appear here.")
@@ -73,7 +73,7 @@ struct CollectionsView: View {
                             ForEach(Array(collections.enumerated()), id: \.element.id) { index, collection in
                                 LunePosterCard(
                                     title: collection.name,
-                                    subtitle: collection.itemCount == 1 ? "1 Title" : "\(collection.itemCount) Titles",
+                                    subtitle: collection.itemCount == 1 ? "1 title" : "\(collection.itemCount) titles",
                                     artworkPath: collection.posterURL ?? collection.backdropURL,
                                     badges: []
                                 ) {
@@ -105,6 +105,8 @@ struct CollectionsView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused collection; before that, the first one.
+        .luneAmbientSource(collections.first.flatMap { $0.posterURL ?? $0.backdropURL }, followsFocus: true)
         .task(id: router.libraryRefreshEpoch) {
             await reload()
         }

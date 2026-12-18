@@ -18,7 +18,7 @@ private enum PreferenceLanguage {
 
     /// Unset audio plays the track the file marks as default.
     static func audioLabel(_ code: String?) -> String {
-        guard let code, !code.isEmpty else { return "File's Default Track" }
+        guard let code, !code.isEmpty else { return "File's default track" }
         return name(code)
     }
 
@@ -39,9 +39,9 @@ private enum AutoSkipSetting: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .intro: return "Skip Intro"
-        case .recap: return "Skip Recap"
-        case .credits: return "Skip Credits"
+        case .intro: return "Skip intro"
+        case .recap: return "Skip recap"
+        case .credits: return "Skip credits"
         }
     }
 
@@ -50,7 +50,7 @@ private enum AutoSkipSetting: String, CaseIterable, Identifiable {
         case .intro, .recap:
             return "After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; press Menu to keep watching. Applies on every device you use."
         case .credits:
-            return "Episodes only: skips end credits and next-episode previews, and goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically."
+            return "Episodes only: skips end credits and next-episode previews, and goes straight to the next episode when Autoplay next episode is on. Movie credits are never skipped automatically."
         }
     }
 }
@@ -272,7 +272,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Top Shelf Style",
+                    "Top Shelf style",
                     isPresented: $showTopShelfStyleDialog,
                     titleVisibility: .visible
                 ) {
@@ -284,14 +284,14 @@ struct SettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Choose how Continue Watching appears on the Apple TV Home Screen when Lune is in the top row.")
+                    Text("Choose how Continue watching appears on the Apple TV Home Screen when Lune is in the top row.")
                 }
             }
 
             Section {
                 SettingsSectionHeader("Notifications")
                 Toggle(
-                    "In-App Notifications",
+                    "In-app notifications",
                     isOn: Binding(
                         get: { prefs.isNotificationsEnabled },
                         set: { newValue in
@@ -311,14 +311,14 @@ struct SettingsView: View {
                     showEngineDialog = true
                 } label: {
                     HStack {
-                        Text("Player Engine")
+                        Text("Player engine")
                         Spacer()
                         Text(playerEngine.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Player Engine",
+                    "Player engine",
                     isPresented: $showEngineDialog,
                     titleVisibility: .visible
                 ) {
@@ -333,7 +333,7 @@ struct SettingsView: View {
 
                 if playerEngine == .aether {
                     Toggle(
-                        "Lossless Audio",
+                        "Lossless audio",
                         isOn: Binding(
                             get: { losslessAudio },
                             set: { newValue in
@@ -354,14 +354,14 @@ struct SettingsView: View {
                     showAudioLanguageDialog = true
                 } label: {
                     HStack {
-                        Text("Audio Language")
+                        Text("Audio language")
                         Spacer()
                         Text(PreferenceLanguage.audioLabel(prefs.audioLanguage))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Audio Language",
+                    "Audio language",
                     isPresented: $showAudioLanguageDialog,
                     titleVisibility: .visible
                 ) {
@@ -384,14 +384,14 @@ struct SettingsView: View {
                     showSubtitleLanguageDialog = true
                 } label: {
                     HStack {
-                        Text("Subtitle Language")
+                        Text("Subtitle language")
                         Spacer()
                         Text(PreferenceLanguage.subtitleLabel(prefs.subtitleLanguage))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Language",
+                    "Subtitle language",
                     isPresented: $showSubtitleLanguageDialog,
                     titleVisibility: .visible
                 ) {
@@ -410,14 +410,14 @@ struct SettingsView: View {
                     showAnimePresetDialog = true
                 } label: {
                     HStack {
-                        Text("Anime Audio & Subtitles")
+                        Text("Anime audio & subtitles")
                         Spacer()
                         Text(prefs.animeAudio.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Anime Audio & Subtitles",
+                    "Anime audio & subtitles",
                     isPresented: $showAnimePresetDialog,
                     titleVisibility: .visible
                 ) {
@@ -430,7 +430,7 @@ struct SettingsView: View {
                 }
 
                 Toggle(
-                    "Always Show Subtitles",
+                    "Always show subtitles",
                     isOn: Binding(
                         get: { prefs.subtitlesEnabled },
                         set: { newValue in
@@ -441,7 +441,7 @@ struct SettingsView: View {
                 )
 
                 Toggle(
-                    "Autoplay Next Episode",
+                    "Autoplay next episode",
                     isOn: Binding(
                         get: { prefs.autoplayNext },
                         set: { newValue in
@@ -452,7 +452,7 @@ struct SettingsView: View {
                 )
 
                 Toggle(
-                    "Combine Next Up",
+                    "Combine Next up",
                     isOn: Binding(
                         get: { prefs.combineNextUp },
                         set: { newValue in
@@ -462,12 +462,12 @@ struct SettingsView: View {
                     )
                 )
                 SettingsSectionFooter(
-                    "When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles."
+                    "When Always show subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime audio & subtitles."
                 )
             }
 
             Section {
-                SettingsSectionHeader("Subtitle Style")
+                SettingsSectionHeader("Subtitle style")
                 SubtitleStylePreviewRow(style: prefs.effectiveSubtitleStyle)
 
                 Button {
@@ -481,7 +481,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Size",
+                    "Subtitle size",
                     isPresented: $showSubtitleSizeDialog,
                     titleVisibility: .visible
                 ) {
@@ -504,7 +504,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Colour",
+                    "Subtitle colour",
                     isPresented: $showSubtitleColorDialog,
                     titleVisibility: .visible
                 ) {
@@ -536,7 +536,7 @@ struct SettingsView: View {
             }
 
             Section {
-                SettingsSectionHeader("Skip Intros & Credits")
+                SettingsSectionHeader("Skip intros & credits")
                 ForEach(AutoSkipSetting.allCases) { setting in
                     Button {
                         autoSkipDialog = setting
@@ -590,12 +590,12 @@ struct SettingsView: View {
                 // Explains the TMDB fallback (same wording as lune-web). Only while it can apply:
                 // some source active and TMDB not among them. Names the source filters use.
                 if let primary = tmdbFallbackNoteSource {
-                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
+                    SettingsSectionFooter("New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top rated use \(primary.displayName) only.")
                 }
             }
 
             Section {
-                SettingsSectionHeader("Poster Badges")
+                SettingsSectionHeader("Poster badges")
                 ForEach(PosterBadge.allCases, id: \.self) { badge in
                     Toggle(
                         LuneShellFormat.badgeDisplayName(badge),
@@ -618,7 +618,7 @@ struct SettingsView: View {
                         showWatchTogetherJoin = true
                     } label: {
                         HStack {
-                            Text("Join a Room")
+                            Text("Join a room")
                             Spacer()
                             if !together.invites.isEmpty {
                                 Label(
@@ -627,7 +627,7 @@ struct SettingsView: View {
                                 )
                                 .foregroundStyle(LuneColor.telemetry)
                             } else {
-                                Label("Enter Code", systemImage: "person.2")
+                                Label("Enter code", systemImage: "person.2")
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -637,14 +637,14 @@ struct SettingsView: View {
                         showWatchTogetherPolicyDialog = true
                     } label: {
                         HStack {
-                            Text("Who Can Invite You")
+                            Text("Who can invite you")
                             Spacer()
                             Text(watchTogetherPolicyLabel(watchTogetherPolicy ?? .everyone))
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .confirmationDialog(
-                        "Who Can Invite You",
+                        "Who can invite you",
                         isPresented: $showWatchTogetherPolicyDialog,
                         titleVisibility: .visible
                     ) {
@@ -666,7 +666,7 @@ struct SettingsView: View {
                         showWatchTogetherPeople = true
                     } label: {
                         HStack {
-                            Text("People & Groups")
+                            Text("People & groups")
                             Spacer()
                             Text("Manage")
                                 .foregroundStyle(.secondary)
@@ -683,7 +683,7 @@ struct SettingsView: View {
                     router.showProfileSwitcher = true
                 } label: {
                     HStack {
-                        Text("Switch Profile")
+                        Text("Switch profile")
                         Spacer()
                         Label((session.currentUser ?? user).displayName, systemImage: "person.2")
                             .foregroundStyle(.secondary)
@@ -696,7 +696,7 @@ struct SettingsView: View {
                     let activeUser = session.currentUser ?? user
                     let activeIcon = activeUser.avatarIcon
                     HStack {
-                        Text("Profile Avatar")
+                        Text("Profile avatar")
                         Spacer()
                         HStack(spacing: 12) {
                             ProfileAvatarCircle(
@@ -727,7 +727,7 @@ struct SettingsView: View {
                     .accessibilityHint("Paired as \(device.label)")
                 }
 
-                Button("Switch Server") {
+                Button("Switch server") {
                     Task {
                         await session.signOut(disconnectServer: true)
                     }
@@ -736,7 +736,7 @@ struct SettingsView: View {
                 Button {
                     showForgetServerDialog = true
                 } label: {
-                    Text("Forget This Server")
+                    Text("Forget this server")
                         .fontWeight(isForgetServerFocused ? .semibold : .regular)
                         .foregroundStyle(isForgetServerFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }
@@ -746,7 +746,7 @@ struct SettingsView: View {
                     isPresented: $showForgetServerDialog,
                     titleVisibility: .visible
                 ) {
-                    Button("Forget Server", role: .destructive) {
+                    Button("Forget server", role: .destructive) {
                         Task { await session.forgetServer() }
                     }
                     Button("Cancel", role: .cancel) {}
@@ -761,7 +761,7 @@ struct SettingsView: View {
                         await session.signOut(disconnectServer: false)
                     }
                 } label: {
-                    Text("Sign Out")
+                    Text("Sign out")
                         .fontWeight(isSignOutFocused ? .semibold : .regular)
                         .foregroundStyle(isSignOutFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }
@@ -981,9 +981,9 @@ struct SettingsSectionHeader: View {
     }
 
     var body: some View {
+        // Sentence case, never an uppercase eyebrow (lune-brand v3).
         Text(title)
-            .textCase(.uppercase)
-            .font(.system(size: 26, weight: .medium))
+            .font(.system(size: 26, weight: .semibold))
             .foregroundStyle(LuneColor.inkSecondary)
             .padding(.bottom, LuneSpacing.formSectionHeaderBottom)
             // Sit on the bottom edge of the (minimum-height) row, just above the rows it labels.

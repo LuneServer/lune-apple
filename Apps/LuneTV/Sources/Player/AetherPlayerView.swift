@@ -17,6 +17,8 @@ struct AetherPlayerView: View {
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @Environment(\.luneArtworkProvider) private var artworkProvider
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @State private var engine: AetherEngine?
     @State private var initError: String?
@@ -74,6 +76,14 @@ struct AetherPlayerView: View {
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
 
+    // Pause synopsis: paused with the controls idle, they give way to the title and synopsis.
+    @State private var showPauseSynopsis = false
+    /// Bumped on every remote interaction, so the idle countdown starts over.
+    @State private var pauseIdleGeneration = 0
+    /// Input arriving just after a press dismissed the synopsis belongs to that press (a swipe
+    /// delivers a pan and then a move), so it is swallowed rather than acted on.
+    @State private var pauseSynopsisDismissedAt: Date = .distantPast
+
     // Watch Together: while in a room, the room (not this player) decides when to play and where.
     @State private var togetherSync = AetherTogetherSync()
     @State private var showTogetherPanel = false
@@ -123,7 +133,7 @@ struct AetherPlayerView: View {
             switch self {
             case .info: return "Info"
             case .chapters: return "Chapters"
-            case .mediaInfo: return "Media Info"
+            case .mediaInfo: return "Media info"
             }
         }
     }
@@ -254,6 +264,50 @@ struct AetherPlayerView: View {
 
     private var isScrubbing: Bool { scrubTarget != nil }
 
+    // MARK: Pause synopsis
+
+    private var pauseSynopsis: PlayerPauseSynopsis? {
+        PlayerPauseSynopsis(
+            detail: itemDetail,
+            fallbackTitle: activeTitle,
+            positionSeconds: currentTime,
+            durationSeconds: effectiveDuration
+        )
+    }
+
+    /// Settled on a paused frame with nothing else on screen that wants the remote. The synopsis
+    /// may show (or keep showing) only while this holds.
+    private var isPauseSynopsisAllowed: Bool {
+        isUserPaused
+            && playerState == .paused
+            && !isBuffering
+            && !isScrubbing
+            && pendingSeekTarget == nil
+            && !showInfoPanel
+            && !showTogetherPanel
+            && !isInTogetherLobby
+            && !isUpNextVisible
+            // A Skip pill takes focus when the HUD hides; leave it the moment.
+            && activeSkipSegment == nil
+            && !hasBlockingPlaybackError
+            // VoiceOver users keep their controls.
+            && !voiceOverEnabled
+            && pauseSynopsis != nil
+    }
+
+    /// The idle countdown runs while the HUD rests on the scrubber (not in a track menu or on a
+    /// button), and starts over whenever the viewer does anything.
+    private var pauseSynopsisIdleKey: PlayerPauseSynopsis.IdleKey {
+        PlayerPauseSynopsis.IdleKey(
+            isArmed: isPauseSynopsisAllowed && isHUDVisible && hudFocus == .timeline && !showPauseSynopsis,
+            generation: pauseIdleGeneration
+        )
+    }
+
+    private var isPauseSynopsisVisible: Bool {
+        showPauseSynopsis && isPauseSynopsisAllowed && !isHUDVisible
+    }
+
     /// Content badges for the focused scrubber: resolution, dynamic range and audio format.
     private var formatPills: [String] {
         var pills: [String] = []
@@ -314,6 +368,7 @@ struct AetherPlayerView: View {
                     .focused($hudFocus, equals: .surface)
                     .focusEffectDisabled()
                     .onTapGesture {
+                        // Also the click that dismisses the pause synopsis: it only shows the HUD.
                         showHUDTemporarily()
                     }
 
@@ -352,7 +407,7 @@ struct AetherPlayerView: View {
                                     Text("Press Menu to keep watching")
                                         .font(.system(size: 22, weight: .medium))
                                         .foregroundStyle(LuneColor.accent.opacity(0.75))
-                                        .shadow(color: .black.opacity(0.6), radius: 6)
+                                        .shadow(color: LuneColor.scrimInk.opacity(0.6), radius: 6)
                                         .transition(.opacity)
                                 }
                             }
@@ -366,6 +421,12 @@ struct AetherPlayerView: View {
                 // Liquid Glass Transport HUD (hidden while the Watch Together lobby is showing)
                 if isHUDVisible && !isInTogetherLobby {
                     hudOverlay(engine: engine)
+                        .transition(.opacity)
+                }
+
+                // Paused with the HUD idle: title, meta line and synopsis over a Scrim Ink fade.
+                if isPauseSynopsisVisible, let pauseSynopsis {
+                    PlayerPauseSynopsisView(synopsis: pauseSynopsis)
                         .transition(.opacity)
                 }
 
@@ -413,7 +474,7 @@ struct AetherPlayerView: View {
                 statusOverlay(engine: engine)
             } else if let initError {
                 errorRecoveryCard(
-                    title: "Player Initialization Error",
+                    title: "Player initialization error",
                     message: initError,
                     canRetry: false
                 )
@@ -426,7 +487,7 @@ struct AetherPlayerView: View {
             if isInTogetherLobby,
                didRevealTogetherLobby || isTogetherLobbyMediaReady,
                !hasBlockingPlaybackError {
-                Color.black.opacity(0.60)
+                LuneColor.scrimInk.opacity(0.60)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -555,9 +616,27 @@ struct AetherPlayerView: View {
                 break
             }
         }
+        .task(id: pauseSynopsisIdleKey) {
+            await runPauseSynopsisIdle()
+        }
+        .onChange(of: isPauseSynopsisAllowed) { _, allowed in
+            // Playback resumed (the room, a seek) or something else took the screen: drop the
+            // synopsis, and bring the controls back if the frame is still paused.
+            guard !allowed, showPauseSynopsis else { return }
+            showPauseSynopsis = false
+            if playerState == .paused && !isUpNextVisible && !isInTogetherLobby {
+                withAnimation(LuneMotion.ui) { isHUDVisible = true }
+            }
+        }
         .onPlayPauseCommand {
             // Up Next has no transport controls; its buttons take select.
             if isUpNextVisible { return }
+            // Play/Pause on the pause synopsis brings the controls back and resumes (through the
+            // room when in one): it is a play button, not just a wake-up press.
+            if consumeInputForPauseSynopsis() {
+                togglePlayPause()
+                return
+            }
             if isScrubbing {
                 commitScrub()
             } else {
@@ -728,21 +807,13 @@ struct AetherPlayerView: View {
         ZStack {
             // Subtle cinema edge scrims so HUD text stays AAA-legible over bright frames
             VStack(spacing: 0) {
-                LinearGradient(
-                    colors: [Color.black.opacity(0.6), Color.clear],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 180)
+                PlayerScrim.fade(to: 0.6, from: .bottom, to: .top)
+                    .frame(height: 180)
 
                 Spacer()
 
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(showInfoPanel ? 0.92 : 0.84)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: showInfoPanel ? 760 : 420)
+                PlayerScrim.fade(to: showInfoPanel ? 0.92 : 0.84, from: .top, to: .bottom)
+                    .frame(height: showInfoPanel ? 760 : 420)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -753,6 +824,14 @@ struct AetherPlayerView: View {
                 // Title (left) + transport actions (right), above the scrubber like AVKit
                 HStack(alignment: .bottom, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
+                        Text(activeTitle ?? itemDetail?.title ?? "")
+                            .font(LuneFont.overlayTitle)
+                            .tracking(LuneFont.Tracking.overlayTitle)
+                            .foregroundStyle(LuneColor.ink)
+                            .lineLimit(1)
+
+                        // Which series and episode, as a sentence-case meta line under the title
+                        // (no uppercase kicker above it).
                         if let detail = itemDetail,
                            detail.kind == "episode",
                            let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
@@ -761,17 +840,12 @@ struct AetherPlayerView: View {
                                 episode: detail.episodeNumber,
                                 absolute: detail.absoluteEpisodeNumber
                             )
-                            Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
-                                .font(LuneFont.pill)
-                                .tracking(1.4)
-                                .foregroundStyle(LuneColor.accent.opacity(0.7))
+                            Text([seriesTitle, code].compactMap { $0 }.joined(separator: " · "))
+                                .font(LuneFont.meta)
+                                .foregroundStyle(LuneColor.accent.opacity(0.8))
                                 .luneTabular()
+                                .lineLimit(1)
                         }
-
-                        Text(activeTitle ?? itemDetail?.title ?? "")
-                            .font(.system(size: 38, weight: .semibold))
-                            .foregroundStyle(LuneColor.ink)
-                            .lineLimit(1)
 
                         // AVKit-style content badges (4K, Dolby Vision, Atmos…), shown only
                         // while the scrubber is focused, like the native transport bar.
@@ -791,23 +865,23 @@ struct AetherPlayerView: View {
 
                     Spacer(minLength: 24)
 
+                    // Skip is the primary in its moment (One White Pill): the primary button,
+                    // white under focus, like the floating Skip pill and Up Next's Play next.
                     if let segment = activeSkipSegment {
-                        LuneSecondaryGlassButton(skipPillLabel, systemImage: "forward.end.fill", minHeight: 60) {
+                        LunePrimaryButton(skipPillLabel, systemImage: "forward.end.fill") {
                             performSkip(segment)
                         }
                         .luneTabular()
                     }
 
                     if let membership = together.activeSession {
-                        LuneSecondaryGlassButton(
-                            "Together · \(membership.room.members.count)",
-                            systemImage: "person.2.fill",
-                            isActive: showTogetherPanel,
-                            minHeight: 60
+                        PlayerTogetherButton(
+                            memberCount: membership.room.members.count,
+                            isLive: membership.room.state != .lobby,
+                            isActive: showTogetherPanel
                         ) {
                             toggleTogetherPanel()
                         }
-                        .luneTabular()
                     }
 
                     if !audioTracks.isEmpty {
@@ -1032,13 +1106,13 @@ struct AetherPlayerView: View {
     private func statusOverlay(engine: AetherEngine) -> some View {
         if stoppedByAdmin {
             errorRecoveryCard(
-                title: "Playback Stopped",
+                title: "Playback stopped",
                 message: "This stream was stopped by a server administrator.",
                 canRetry: false
             )
         } else if case .error(let message) = playerState {
             errorRecoveryCard(
-                title: "Playback Error",
+                title: "Playback error",
                 message: message,
                 canRetry: true
             )
@@ -1208,6 +1282,11 @@ struct AetherPlayerView: View {
     }
 
     private func handleRemoteMove(_ direction: MoveCommandDirection) {
+        // The move that trails the swipe which just dismissed the synopsis.
+        if isInPauseSynopsisSwipeTail { return }
+        // On the pause synopsis a click or swipe only brings the controls back.
+        if consumeInputForPauseSynopsis() { return }
+        pauseIdleGeneration &+= 1
         // On the Up Next screen, left/right move between its buttons (the focus engine does
         // that) rather than skipping, and the HUD stays hidden.
         if isUpNextVisible || upNextFocus != nil {
@@ -1305,6 +1384,12 @@ struct AetherPlayerView: View {
         switch phase {
         case .began(let horizontal):
             isRemotePanning = true
+            if consumeInputForPauseSynopsis(armsSwipeTail: true) {
+                // This swipe dismissed the synopsis: it must not also scrub.
+                panIsScrubbing = false
+                return
+            }
+            pauseIdleGeneration &+= 1
             panIsScrubbing = horizontal
                 && engine != nil
                 && isUserPaused
@@ -1368,6 +1453,8 @@ struct AetherPlayerView: View {
     }
 
     private func handleExitCommand() {
+        // Menu on the pause synopsis brings the controls back rather than closing the player.
+        if consumeInputForPauseSynopsis() { return }
         if showTogetherPanel {
             withAnimation(.easeOut(duration: 0.25)) { showTogetherPanel = false }
             return
@@ -1436,6 +1523,10 @@ struct AetherPlayerView: View {
 
     private func showHUDTemporarily() {
         guard !isUpNextVisible else { return }
+        if showPauseSynopsis {
+            dismissPauseSynopsis()
+            return
+        }
         withAnimation(.easeOut(duration: 0.2)) {
             isHUDVisible = true
         }
@@ -1444,6 +1535,7 @@ struct AetherPlayerView: View {
 
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
+        pauseIdleGeneration &+= 1
         guard playerState == .playing, !showInfoPanel, !showTogetherPanel else { return }
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(4.5))
@@ -1454,6 +1546,46 @@ struct AetherPlayerView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Pause Synopsis
+
+    /// The armed idle countdown: once the paused controls have sat untouched for the delay, they
+    /// fade out and the synopsis settles in. Re-created (so restarted) on every interaction.
+    private func runPauseSynopsisIdle() async {
+        guard pauseSynopsisIdleKey.isArmed else { return }
+        try? await Task.sleep(for: PlayerPauseSynopsis.idleDelay)
+        guard !Task.isCancelled, pauseSynopsisIdleKey.isArmed else { return }
+        withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
+            showPauseSynopsis = true
+            isHUDVisible = false
+        }
+    }
+
+    /// Brings the controls back from the synopsis, focus on the scrubber; the idle countdown
+    /// starts again from there.
+    private func dismissPauseSynopsis(armsSwipeTail: Bool = false) {
+        if armsSwipeTail { pauseSynopsisDismissedAt = .now }
+        pauseIdleGeneration &+= 1
+        withAnimation(LuneMotion.ui) {
+            showPauseSynopsis = false
+            isHUDVisible = true
+        }
+    }
+
+    /// Call first in every remote handler. True when the input was spent dismissing the pause
+    /// synopsis; the caller then does nothing else with it (Play/Pause also resumes). A swipe
+    /// passes `armsSwipeTail`, because it delivers a pan and then a move: the trailing move is
+    /// dropped by `isInPauseSynopsisSwipeTail`, and nothing else is.
+    private func consumeInputForPauseSynopsis(armsSwipeTail: Bool = false) -> Bool {
+        guard showPauseSynopsis else { return false }
+        dismissPauseSynopsis(armsSwipeTail: armsSwipeTail)
+        return true
+    }
+
+    /// The 0.4s after a swipe dismissed the synopsis, while its trailing move arrives.
+    private var isInPauseSynopsisSwipeTail: Bool {
+        Date.now.timeIntervalSince(pauseSynopsisDismissedAt) < 0.4
     }
 
     // MARK: - Playback Lifecycle

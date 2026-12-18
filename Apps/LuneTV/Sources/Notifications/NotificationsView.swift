@@ -50,11 +50,11 @@ struct NotificationsView: View {
             }
         }
         .confirmationDialog(
-            "Clear All Notifications?",
+            "Clear all notifications?",
             isPresented: $showClearAllConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Clear All", role: .destructive) {
+            Button("Clear all", role: .destructive) {
                 Task { await notifications.clearAll() }
             }
             Button("Cancel", role: .cancel) {}
@@ -113,7 +113,7 @@ struct NotificationsView: View {
                         LuneGlassPill("\(NotificationsFormat.badgeLabel(for: notifications.unreadCount)) Unread")
                     }
                     if !pendingInvites.isEmpty {
-                        LuneGlassPill(pendingInvites.count == 1 ? "1 Invite" : "\(pendingInvites.count) Invites")
+                        LuneGlassPill(pendingInvites.count == 1 ? "1 invite" : "\(pendingInvites.count) invites")
                     }
                 }
             }
@@ -204,14 +204,14 @@ struct NotificationsView: View {
                         Button {
                             Task { await notifications.markAllRead() }
                         } label: {
-                            Label("Mark All as Read", systemImage: "checkmark.circle")
+                            Label("Mark all as read", systemImage: "checkmark.circle")
                         }
                     }
 
                     Button {
                         showClearAllConfirmation = true
                     } label: {
-                        Label("Clear All", systemImage: "trash")
+                        Label("Clear all", systemImage: "trash")
                             .fontWeight(isClearAllFocused ? .semibold : .regular)
                             .foregroundStyle(isClearAllFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                     }
@@ -356,7 +356,7 @@ private struct NotificationFormRow: View {
         .contextMenu {
             if !item.read {
                 Button(action: onMarkRead) {
-                    Label("Mark as Read", systemImage: "checkmark.circle")
+                    Label("Mark as read", systemImage: "checkmark.circle")
                 }
             }
             Button(role: .destructive, action: onDismiss) {

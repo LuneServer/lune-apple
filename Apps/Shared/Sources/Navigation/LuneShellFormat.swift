@@ -4,14 +4,21 @@ import LuneUI
 
 /// Shared formatting and presentation helpers for the Lune tvOS and iOS app shells.
 enum LuneShellFormat {
+    /// Brand icon semantics (lune-brand v3): Movies is a clapperboard, TV a television, Anime a
+    /// flower (never sparkles), Collections stacked cards.
+    static let moviesIcon = "movieclapper"
+    static let showsIcon = "tv"
+    static let animeIcon = "camera.macro"
+    static let collectionsIcon = "rectangle.stack"
+
     static func libraryIcon(for kind: String) -> String {
         switch kind.lowercased() {
         case "movies":
-            return "film"
+            return moviesIcon
         case "shows":
-            return "tv"
+            return showsIcon
         case "anime":
-            return "sparkles"
+            return animeIcon
         case "music":
             return "music.note"
         default:
@@ -121,7 +128,7 @@ enum LuneShellFormat {
 
     /// Recently Added subtitle for a batch of new episodes of a series.
     static func newEpisodesSubtitle(count: Int) -> String {
-        count == 1 ? "1 New Episode" : "\(count) New Episodes"
+        count == 1 ? "1 new episode" : "\(count) new episodes"
     }
 
     static func cardSubtitle(for series: SeriesSummaryDTO) -> String? {
@@ -130,9 +137,9 @@ enum LuneShellFormat {
             parts.append(String(year))
         }
         if series.seasonCount > 1 {
-            parts.append("\(series.seasonCount) Seasons")
+            parts.append("\(series.seasonCount) seasons")
         } else if series.episodeCount > 0 {
-            parts.append(series.episodeCount == 1 ? "1 Episode" : "\(series.episodeCount) Episodes")
+            parts.append(series.episodeCount == 1 ? "1 episode" : "\(series.episodeCount) episodes")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -208,8 +215,8 @@ enum LuneShellFormat {
         switch badge {
         case .resolution: return "Resolution (4K / 1080p)"
         case .hdr: return "HDR / Dolby Vision"
-        case .dualAudio: return "Dual Audio"
-        case .seasons: return "Season Count"
+        case .dualAudio: return "Dual audio"
+        case .seasons: return "Season count"
         case .rating: return "Rating"
         }
     }

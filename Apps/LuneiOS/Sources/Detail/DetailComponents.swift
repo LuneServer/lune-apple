@@ -4,9 +4,11 @@ import LuneUI
 
 // MARK: - Hero Band
 
-/// Artwork band at the top of item / series pages. Like every artwork band it stays dark in Light
-/// mode (`.luneCinemaBand()`): the artwork fades into the dark canvas, and the title, metadata and
-/// actions sit on that dark ground. The page below it follows the app appearance.
+/// Artwork band at the top of item / series pages: the one big picture of the lune-brand Detail
+/// archetype. Like every artwork band it stays dark in Light mode (`.luneCinemaBand()`): the
+/// artwork fades into the dark canvas, and the title, metadata and actions sit on that dark ground.
+/// The page below it follows the app appearance. On iPad the artwork extends under the floating
+/// sidebar (`backgroundExtensionEffect`).
 struct DetailHeroBand<Content: View>: View {
     let artworkPath: String?
     let fallbackTitle: String
@@ -35,7 +37,7 @@ struct DetailHeroBand<Content: View>: View {
                 .overlay {
                     LinearGradient(
                         stops: [
-                            .init(color: .black.opacity(0.35), location: 0),
+                            .init(color: LuneColor.scrimInk.opacity(0.35), location: 0),
                             .init(color: .clear, location: 0.22),
                             .init(color: .clear, location: 0.5),
                             .init(color: LuneColor.canvas, location: 1),
@@ -45,6 +47,9 @@ struct DetailHeroBand<Content: View>: View {
                     )
                     .allowsHitTesting(false)
                 }
+                // Mirrors the artwork into the leading safe area, under the iPad sidebar.
+                .backgroundExtensionEffect()
+                .luneFadesIntoRoom()
 
             VStack(alignment: .leading, spacing: 14) {
                 content()
@@ -54,11 +59,13 @@ struct DetailHeroBand<Content: View>: View {
             .padding(.top, layout.isRegular ? -96 : -56)
             .padding(.bottom, 24)
         }
-        .luneCinemaBand()
+        // In Dark the band has no floor of its own: its copy sits on the room.
+        .luneCinemaBand(opensIntoRoom: true)
     }
 }
 
-/// Hero title with an optional original-language title underneath.
+/// Hero title with an optional original-language title underneath. Bold, tightly tracked and
+/// sized by the title's length (`luneDetailTitle`), following Dynamic Type.
 struct DetailTitle: View {
     let title: String
     var originalTitle: String?
@@ -66,8 +73,7 @@ struct DetailTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(LuneFont.heroTitle)
-                .tracking(LuneFont.Tracking.heroTitle)
+                .luneDetailTitle(title)
                 .foregroundStyle(LuneColor.ink)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
@@ -79,29 +85,6 @@ struct DetailTitle: View {
                     .lineLimit(1)
             }
         }
-    }
-}
-
-/// Square glass icon button for the detail action row (watchlist, favorite, watched…).
-struct DetailIconButton: View {
-    let systemImage: String
-    let accessibilityLabel: String
-    var isActive = false
-    var activeColor: Color?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(isActive ? (activeColor ?? LuneColor.inkStrong) : LuneColor.ink)
-                .frame(width: 24, height: 24)
-                .padding(4)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(accessibilityLabel)
     }
 }
 
@@ -182,7 +165,7 @@ struct ChapterCard: View {
                         .foregroundStyle(LuneColor.onMedia)
                         .padding(.horizontal, 6)
                         .frame(height: LunePosterBadge.height)
-                        .background(Color.black.opacity(0.58), in: Capsule())
+                        .background(LuneColor.scrimInk.opacity(0.58), in: Capsule())
                         .padding(LunePosterBadge.inset)
                 }
             }
@@ -214,20 +197,28 @@ struct ChapterCard: View {
 
 struct CastShelf: View {
     let people: [CreditPersonDTO]
+    /// False inside the title pages' Cast & crew tab, whose label already names it.
+    var showsTitle = true
 
     @Environment(\.luneNavigate) private var navigate
 
     var body: some View {
-        DetailSection(title: "Cast & Crew") {
-            DetailShelf(spacing: 14) {
-                ForEach(Array(people.enumerated()), id: \.offset) { _, person in
-                    Button {
-                        navigate(.discover(kind: .person, value: person.name))
-                    } label: {
-                        CastPortrait(person: person)
-                    }
-                    .buttonStyle(.plain)
+        if showsTitle {
+            DetailSection(title: "Cast & crew") { shelf }
+        } else {
+            shelf
+        }
+    }
+
+    private var shelf: some View {
+        DetailShelf(spacing: 14) {
+            ForEach(Array(people.enumerated()), id: \.offset) { _, person in
+                Button {
+                    navigate(.discover(kind: .person, value: person.name))
+                } label: {
+                    CastPortrait(person: person)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -277,6 +268,122 @@ private struct CastPortrait: View {
     }
 }
 
+// MARK: - Tabs
+
+/// The title page's tab switch: a segmented control when every label fits, otherwise (an iPhone
+/// with four or five tabs) a scrolling row of glass capsules with the current one filled.
+struct DetailTabPicker: View {
+    let tabs: [DetailTab]
+    @Binding var selection: DetailTab
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Picker("Sections", selection: $selection) {
+                ForEach(tabs) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(tabs) { tab in
+                            capsule(tab)
+                        }
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sections")
+    }
+
+    @ViewBuilder
+    private func capsule(_ tab: DetailTab) -> some View {
+        let isCurrent = tab == selection
+        let button = Button {
+            selection = tab
+        } label: {
+            Text(tab.title)
+                .font(.subheadline.weight(isCurrent ? .semibold : .medium))
+                .lineLimit(1)
+        }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+
+        if isCurrent {
+            // Solid ink on canvas colour, so the current tab reads in both themes.
+            button
+                .buttonStyle(.glassProminent)
+                .tint(LuneColor.ink)
+                .foregroundStyle(LuneColor.canvas)
+        } else {
+            button
+                .buttonStyle(.glass)
+                .foregroundStyle(LuneColor.ink)
+        }
+    }
+}
+
+/// Resume progress inside the white Play pill (lune-brand Primary button): a 3pt pill-ink track
+/// along the pill's lower edge. Overlay it on the button label, bottom-aligned.
+struct DetailPillProgress: View {
+    let fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(LuneColor.onAccent.opacity(0.15))
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(LuneColor.onAccent.opacity(0.7))
+                        .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+                }
+            }
+            .frame(height: 3)
+            // The style pads the label by 10pt; this sits the track about 7pt above the pill's edge.
+            .offset(y: 3)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Label-over-value facts for the Details tab, in two columns on iPad and one on iPhone.
+struct DetailFactsList: View {
+    let facts: [DetailFact]
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        let layout = LuneLayout(sizeClass)
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: 28, alignment: .topLeading),
+                count: layout.isRegular ? 2 : 1
+            ),
+            alignment: .leading,
+            spacing: 16
+        ) {
+            ForEach(facts) { fact in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fact.label)
+                        .font(.footnote)
+                        .foregroundStyle(LuneColor.inkMuted)
+                    Text(fact.value)
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.ink)
+                        .luneTabular()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, layout.horizontalInset)
+    }
+}
+
 // MARK: - Pills
 
 /// Genres, studios and collections as glass pills that open Discover / the collection.
@@ -297,7 +404,7 @@ struct DetailPillLinks: View {
                 pill(studio, systemImage: "building.2") { navigate(.discover(kind: .studio, value: studio)) }
             }
             ForEach(collections) { collection in
-                pill(collection.name, systemImage: "square.grid.2x2") { navigate(.collection(id: collection.id)) }
+                pill(collection.name, systemImage: LuneShellFormat.collectionsIcon) { navigate(.collection(id: collection.id)) }
             }
         }
         .padding(.horizontal, LuneLayout(sizeClass).horizontalInset)
@@ -361,7 +468,7 @@ struct MediaInfoSheet: View {
             List {
                 MediaInfoSections(item: item, playbackPlan: playbackPlan)
             }
-            .navigationTitle("Media Info")
+            .navigationTitle("Media info")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -399,9 +506,9 @@ struct MediaInfoSections: View {
                     }
                     LabeledContent("Video", value: MediaStreamLabels.videoDelivery(plan))
                     LabeledContent("Audio", value: MediaStreamLabels.audioDelivery(plan))
-                    LabeledContent("Hardware Accel", value: MediaStreamLabels.hardwareAcceleration(plan))
+                    LabeledContent("Hardware accel", value: MediaStreamLabels.hardwareAcceleration(plan))
                 } header: {
-                    Text("Playback Session")
+                    Text("Playback session")
                 } footer: {
                     if !plan.reason.isEmpty { Text(plan.reason) }
                 }
@@ -424,15 +531,15 @@ struct MediaInfoSections: View {
                 }
             }
 
-            Section("File & Technical Specs") {
+            Section("File & technical specs") {
                 LabeledContent("Container", value: item.container?.uppercased() ?? "—")
                 LabeledContent("Resolution", value: resolutionText)
-                LabeledContent("Dynamic Range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
+                LabeledContent("Dynamic range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
                 LabeledContent("Bitrate", value: DetailFormatting.bitrateLabel(item.bitrate) ?? "—")
-                LabeledContent("File Size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
+                LabeledContent("File size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
                 LabeledContent("Duration", value: DetailFormatting.durationLabel(ms: item.durationMS) ?? "—")
                 if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
-                    LabeledContent("Release Group", value: releaseGroup)
+                    LabeledContent("Release group", value: releaseGroup)
                 }
                 if let tmdbID = item.tmdbID, !tmdbID.isEmpty {
                     LabeledContent("TMDB ID", value: tmdbID)
@@ -444,12 +551,12 @@ struct MediaInfoSections: View {
             .luneTabular()
 
             if !videoStreams.isEmpty {
-                Section("Video Streams") {
+                Section("Video streams") {
                     ForEach(videoStreams) { streamRow($0) }
                 }
             }
             if !audioStreams.isEmpty {
-                Section("Audio Streams") {
+                Section("Audio streams") {
                     ForEach(audioStreams) { streamRow($0) }
                 }
             }
@@ -481,7 +588,7 @@ struct MediaInfoSections: View {
             }
             Spacer(minLength: 0)
             if stream.isDefault == true { tag("Default") }
-            if stream.forced == true { tag("Forced", color: LuneColor.telemetry) }
+            if stream.forced == true { tag("Forced", color: LuneColor.inkSecondary) }
         }
         .luneTabular()
     }
@@ -500,7 +607,7 @@ struct MediaInfoSections: View {
             Spacer(minLength: 0)
             if let format = subtitle.format, !format.isEmpty { tag(format.uppercased()) }
             if let source = subtitle.source, !source.isEmpty { tag(source.capitalized) }
-            if subtitle.forced == true { tag("Forced", color: LuneColor.telemetry) }
+            if subtitle.forced == true { tag("Forced", color: LuneColor.inkSecondary) }
             if subtitle.requiresBurnIn == true { tag("Burn-in", color: LuneColor.warning) }
         }
     }

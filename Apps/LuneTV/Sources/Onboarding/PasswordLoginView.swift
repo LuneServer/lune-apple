@@ -32,16 +32,17 @@ struct PasswordLoginView: View {
                 HStack(spacing: 16) {
                     LuneLockup(markSize: 56, showTagline: false, layout: .horizontal)
                     if let serverHost = session.serverURL?.host {
-                        LuneGlassPill(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
+                        LuneChip(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
                     }
                 }
                 .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
+                LuneSurfaceCard(padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(requiresTOTP ? "Two-Factor Verification" : "Sign In to Lune")
-                                .font(.system(size: 36, weight: .semibold))
+                            Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
+                                .font(LuneFont.onboardingTitle)
+                                .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
                             Text(
@@ -66,7 +67,7 @@ struct PasswordLoginView: View {
                             VStack(alignment: .leading, spacing: LuneSpacing.fieldGroupGap) {
                                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
                                     fieldHeader(
-                                        "USERNAME",
+                                        "Username",
                                         isFocused: focusedField == .username,
                                         isEmpty: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     )
@@ -87,7 +88,7 @@ struct PasswordLoginView: View {
 
                                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
                                     fieldHeader(
-                                        "PASSWORD",
+                                        "Password",
                                         isFocused: focusedField == .password,
                                         isEmpty: password.isEmpty
                                     )
@@ -111,10 +112,9 @@ struct PasswordLoginView: View {
                         } else {
                             VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
                                 fieldHeader(
-                                    "AUTHENTICATOR OR RECOVERY CODE",
+                                    "Authenticator or recovery code",
                                     isFocused: focusedField == .totpCode,
-                                    isEmpty: totpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                    accentColor: LuneColor.telemetry
+                                    isEmpty: totpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 )
 
                                 TextField("123456", text: $totpCode)
@@ -151,7 +151,7 @@ struct PasswordLoginView: View {
                                 LunePrimaryButton(
                                     isSubmitting
                                         ? "Signing In…"
-                                        : (requiresTOTP ? "Verify & Sign In" : "Sign In"),
+                                        : (requiresTOTP ? "Verify & sign in" : "Sign in"),
                                     systemImage: isSubmitting ? nil : "arrow.right"
                                 ) {
                                     submit()
@@ -167,12 +167,12 @@ struct PasswordLoginView: View {
                                         focusedField = .username
                                     }
                                 } else {
-                                    LuneSecondaryGlassButton("Pair with QR Code", systemImage: "qrcode", minHeight: 60) {
+                                    LuneSecondaryGlassButton("Pair with QR code", systemImage: "qrcode", minHeight: 60) {
                                         onBackToPairing()
                                     }
                                 }
 
-                                LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack", minHeight: 60) {
+                                LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                     Task {
                                         await session.signOut(disconnectServer: true)
                                     }
@@ -204,14 +204,12 @@ struct PasswordLoginView: View {
     private func fieldHeader(
         _ title: String,
         isFocused: Bool,
-        isEmpty: Bool,
-        accentColor: Color? = nil
+        isEmpty: Bool
     ) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(isFocused ? (accentColor ?? LuneColor.ink) : (accentColor ?? LuneColor.inkMuted))
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(isFocused ? LuneColor.ink : LuneColor.inkMuted)
 
             Spacer()
 
@@ -220,8 +218,8 @@ struct PasswordLoginView: View {
                     isEmpty ? "Press Select to enter" : "Press Select to edit",
                     systemImage: "keyboard"
                 )
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(LuneColor.telemetry)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(LuneColor.inkSecondary)
                 .transition(.opacity)
             }
         }

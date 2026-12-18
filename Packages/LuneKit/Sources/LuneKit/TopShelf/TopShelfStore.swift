@@ -27,8 +27,8 @@ public enum TopShelfStyle: String, CaseIterable, Codable, Sendable, Identifiable
 
     public var displayName: String {
         switch self {
-        case .shelf: return "Continue Watching Shelf"
-        case .carousel: return "Full-Bleed Carousel"
+        case .shelf: return "Continue watching shelf"
+        case .carousel: return "Full-bleed carousel"
         }
     }
 
@@ -90,7 +90,7 @@ public struct TopShelfEntry: Codable, Hashable, Sendable, Identifiable {
     public let title: String
     /// Primary display title for full-bleed carousel (e.g. series name or movie title).
     public let carouselTitle: String?
-    /// Context eyebrow shown above the carousel title (e.g. `"Continue Watching · 42m left"`).
+    /// Context line above the carousel title, reason first in sentence case (e.g. `"Continue watching · 42m left"`).
     public let contextTitle: String?
     /// Synopsis shown in full-bleed carousel details.
     public let summary: String?
@@ -367,10 +367,11 @@ public struct TopShelfStore: Sendable {
         return item.title
     }
 
-    /// Formats the context eyebrow shown above the title in the full-bleed carousel.
+    /// Formats the context line above the title in the full-bleed carousel: the reason first, in
+    /// sentence case like Home's hero (`"Next up · S01E02 · The Arrival"`, `"Continue watching · 42m left"`).
     public static func buildContextTitle(for upNext: HomeUpNextItem) -> String {
         let item = upNext.item
-        var parts: [String] = [upNext.isNextUp ? "Next Up" : "Continue Watching"]
+        var parts: [String] = [upNext.isNextUp ? "Next up" : "Continue watching"]
 
         if item.kind == "episode" {
             if let code = episodeCode(
@@ -488,7 +489,7 @@ public struct TopShelfStore: Sendable {
                 }
                 sections.append(TopShelfSection(
                     id: "continue_watching",
-                    title: "Continue Watching",
+                    title: "Continue watching",
                     items: entries
                 ))
             }
@@ -504,7 +505,7 @@ public struct TopShelfStore: Sendable {
             if !resume.isEmpty {
                 sections.append(TopShelfSection(
                     id: "continue_watching",
-                    title: "Continue Watching",
+                    title: "Continue watching",
                     items: resume.map { mapEntry($0, prefix: "resume") }
                 ))
             }
@@ -520,7 +521,7 @@ public struct TopShelfStore: Sendable {
             if !nextUp.isEmpty {
                 sections.append(TopShelfSection(
                     id: "next_up",
-                    title: "Next Up",
+                    title: "Next up",
                     items: nextUp.map { mapEntry($0, prefix: "next") }
                 ))
             }

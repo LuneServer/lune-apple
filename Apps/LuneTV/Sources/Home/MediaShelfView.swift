@@ -2,7 +2,7 @@ import SwiftUI
 import LuneUI
 
 /// Reusable `.focusSection()` horizontal media shelf with `LuneFont.sectionTitle` header,
-/// optional `"See All"` Liquid Glass pill, and smooth `LazyHStack` scrolling.
+/// optional `"See all"` Liquid Glass pill, and smooth `LazyHStack` scrolling.
 struct MediaShelfView<Content: View>: View {
     let title: String
     let subtitle: String?
@@ -48,7 +48,7 @@ struct MediaShelfView<Content: View>: View {
                 Spacer(minLength: 0)
 
                 if let seeAllAction {
-                    LuneSecondaryGlassButton("See All", systemImage: "chevron.right") {
+                    LuneSecondaryGlassButton("See all", systemImage: "chevron.right") {
                         seeAllAction()
                     }
                 }

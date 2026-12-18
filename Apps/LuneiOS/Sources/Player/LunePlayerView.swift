@@ -21,6 +21,8 @@ struct LunePlayerView: View {
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @State private var engine: AetherEngine?
     @State private var initError: String?
@@ -72,6 +74,10 @@ struct LunePlayerView: View {
     @State private var upNextLayout = UpNextPictureLayout.standard
     /// An Audio & Subtitles or Quality menu is open: the HUD stays up under it.
     @State private var isMenuOpen = false
+    /// Paused with the controls idle, they give way to the title and synopsis.
+    @State private var showPauseSynopsis = false
+    /// Bumped on every interaction, so the pause synopsis's idle countdown starts over.
+    @State private var pauseIdleGeneration = 0
 
     private struct SkipFeedback: Equatable {
         let forward: Bool
@@ -165,6 +171,46 @@ struct LunePlayerView: View {
 
     private var isPlaying: Bool { playerState == .playing }
 
+    // MARK: Pause synopsis
+
+    private var pauseSynopsis: PlayerPauseSynopsis? {
+        PlayerPauseSynopsis(
+            detail: itemDetail,
+            fallbackTitle: activeTitle,
+            positionSeconds: currentTime,
+            durationSeconds: effectiveDuration
+        )
+    }
+
+    /// Settled on a paused frame with no menu, sheet, scrub or Up Next in play. The synopsis may
+    /// show (or keep showing) only while this holds.
+    private var isPauseSynopsisAllowed: Bool {
+        playerState == .paused
+            && !isBuffering
+            && scrubTarget == nil
+            && pendingSeekTarget == nil
+            && !isMenuOpen
+            && !showInfoSheet
+            && !isUpNextVisible
+            && activeSkipSegment == nil
+            && !stoppedByAdmin
+            && !pip.isActive
+            // VoiceOver users keep their controls.
+            && !voiceOverEnabled
+            && pauseSynopsis != nil
+    }
+
+    private var pauseSynopsisIdleKey: PlayerPauseSynopsis.IdleKey {
+        PlayerPauseSynopsis.IdleKey(
+            isArmed: isPauseSynopsisAllowed && isHUDVisible && !showPauseSynopsis,
+            generation: pauseIdleGeneration
+        )
+    }
+
+    private var isPauseSynopsisVisible: Bool {
+        showPauseSynopsis && isPauseSynopsisAllowed && !isHUDVisible
+    }
+
     private var formatPills: [String] {
         var pills: [String] = []
         if let resolution = DetailFormatting.resolutionLabel(width: itemDetail?.videoWidth, height: itemDetail?.videoHeight) {
@@ -223,6 +269,13 @@ struct LunePlayerView: View {
                         .transition(.opacity)
                 }
 
+                // Paused with the controls idle: title, meta line and synopsis over a Scrim Ink
+                // fade. It sits above the tap zones, so the tap that dismisses it does nothing else.
+                if isPauseSynopsisVisible, let pauseSynopsis {
+                    PlayerPauseSynopsisView(synopsis: pauseSynopsis, onDismiss: dismissPauseSynopsis)
+                        .transition(.opacity)
+                }
+
                 if let segment = activeSkipSegment {
                     skipPill(segment)
                 }
@@ -233,7 +286,7 @@ struct LunePlayerView: View {
 
                 statusOverlay
             } else if let initError {
-                errorCard(title: "Couldn't Start the Player", message: initError, canRetry: false)
+                errorCard(title: "Couldn't start the player", message: initError, canRetry: false)
             } else {
                 ProgressView()
                     .controlSize(.large)
@@ -293,6 +346,18 @@ struct LunePlayerView: View {
         .onChange(of: showInfoSheet) { _, isOpen in
             // Keep the HUD up while the sheet is open, so closing it lands back on the controls.
             if isOpen { hudHideTask?.cancel() }
+        }
+        .task(id: pauseSynopsisIdleKey) {
+            await runPauseSynopsisIdle()
+        }
+        .onChange(of: isPauseSynopsisAllowed) { _, allowed in
+            // Playback resumed (lock screen, PiP) or something else took the screen: drop the
+            // synopsis, and bring the controls back if the frame is still paused.
+            guard !allowed, showPauseSynopsis else { return }
+            showPauseSynopsis = false
+            if playerState == .paused && !isUpNextVisible {
+                withAnimation(LuneMotion.ui) { isHUDVisible = true }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             // Leaving the app (PiP or background audio keeps playing): save where we are.
@@ -412,10 +477,10 @@ struct LunePlayerView: View {
         ZStack {
             // Edge scrims keep the controls legible over bright frames.
             VStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
+                PlayerScrim.fade(to: 0.65, from: .bottom, to: .top)
                     .frame(height: 140)
                 Spacer()
-                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                PlayerScrim.fade(to: 0.75, from: .top, to: .bottom)
                     .frame(height: 200)
             }
             .ignoresSafeArea()
@@ -448,22 +513,23 @@ struct LunePlayerView: View {
             .accessibilityLabel("Close")
 
             VStack(alignment: .leading, spacing: 2) {
+                Text(itemDetail?.title ?? activeTitle ?? "")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                // Series and episode as a sentence-case line under the title, not a kicker above it.
                 if let detail = itemDetail, detail.kind == "episode", let seriesTitle = detail.seriesTitle, !seriesTitle.isEmpty {
                     let code = DetailFormatting.episodeCode(
                         season: detail.seasonNumber,
                         episode: detail.episodeNumber,
                         absolute: detail.absoluteEpisodeNumber
                     )
-                    Text([code, seriesTitle].compactMap { $0 }.joined(separator: " · ").uppercased())
-                        .font(.caption.weight(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(.white.opacity(0.7))
+                    Text([seriesTitle, code].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.75))
                         .luneTabular()
+                        .lineLimit(1)
                 }
-                Text(itemDetail?.title ?? activeTitle ?? "")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
                 if !formatPills.isEmpty {
                     Text(formatPills.joined(separator: " · "))
                         .font(.caption2.weight(.semibold))
@@ -554,7 +620,7 @@ struct LunePlayerView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
-        .accessibilityLabel("Audio & Subtitles")
+        .accessibilityLabel("Audio & subtitles")
     }
 
     /// Size and colour pickers plus Background / Outline toggles; applies at once and saves to
@@ -611,11 +677,11 @@ struct LunePlayerView: View {
     private var transportControls: some View {
         GlassEffectContainer(spacing: 28) {
             HStack(spacing: 28) {
-                transportButton("gobackward.10", size: 24, label: "Back 10 Seconds") { skip(by: -10) }
+                transportButton("gobackward.10", size: 24, label: "Back 10 seconds") { skip(by: -10) }
                 transportButton(isPlaying ? "pause.fill" : "play.fill", size: 34, label: isPlaying ? "Pause" : "Play") {
                     togglePlayPause()
                 }
-                transportButton("goforward.10", size: 24, label: "Forward 10 Seconds") { skip(by: 10) }
+                transportButton("goforward.10", size: 24, label: "Forward 10 seconds") { skip(by: 10) }
             }
         }
         .opacity(scrubTarget == nil ? 1 : 0)
@@ -695,9 +761,9 @@ struct LunePlayerView: View {
     @ViewBuilder
     private var statusOverlay: some View {
         if stoppedByAdmin {
-            errorCard(title: "Playback Stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
+            errorCard(title: "Playback stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
         } else if case .error(let message) = playerState {
-            errorCard(title: "Playback Error", message: message, canRetry: true)
+            errorCard(title: "Playback error", message: message, canRetry: true)
         } else if playerState == .loading || isBuffering || playerState == .idle {
             ProgressView()
                 .controlSize(.large)
@@ -777,17 +843,46 @@ struct LunePlayerView: View {
 
     private func showHUDTemporarily() {
         guard !isUpNextVisible else { return }
+        if showPauseSynopsis {
+            dismissPauseSynopsis()
+            return
+        }
         withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = true }
         scheduleHUDAutoHide()
     }
 
     private func scheduleHUDAutoHide() {
         hudHideTask?.cancel()
+        pauseIdleGeneration &+= 1
         guard isPlaying, scrubTarget == nil else { return }
         hudHideTask = Task {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled, isPlaying, scrubTarget == nil, !isMenuOpen, !showInfoSheet else { return }
             withAnimation(.easeOut(duration: 0.25)) { isHUDVisible = false }
+        }
+    }
+
+    // MARK: - Pause Synopsis
+
+    /// The armed idle countdown: once the paused controls have sat untouched for the delay, they
+    /// fade out and the synopsis settles in. Re-created (so restarted) on every interaction.
+    private func runPauseSynopsisIdle() async {
+        guard pauseSynopsisIdleKey.isArmed else { return }
+        try? await Task.sleep(for: PlayerPauseSynopsis.idleDelay)
+        guard !Task.isCancelled, pauseSynopsisIdleKey.isArmed else { return }
+        withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
+            showPauseSynopsis = true
+            isHUDVisible = false
+        }
+    }
+
+    /// Any tap or drag on the synopsis: the controls come back and the countdown starts over.
+    private func dismissPauseSynopsis() {
+        guard showPauseSynopsis else { return }
+        pauseIdleGeneration &+= 1
+        withAnimation(LuneMotion.ui) {
+            showPauseSynopsis = false
+            isHUDVisible = true
         }
     }
 
@@ -1233,7 +1328,7 @@ private struct ScrubPreview: View {
                 .luneTabular()
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(.black.opacity(0.6), in: Capsule())
+                .background(LuneColor.scrimInk.opacity(0.6), in: Capsule())
         }
         .frame(width: width)
         .allowsHitTesting(false)

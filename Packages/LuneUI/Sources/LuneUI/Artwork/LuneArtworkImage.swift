@@ -35,6 +35,9 @@ public struct LuneArtworkImage: View {
     /// unknown, so without this the RAM-cache lookup misses on frame one and the placeholder
     /// shows (then the art fades in over it) even for artwork that is already decoded.
     public let knownSize: CGSize?
+    /// Called with the path once its artwork is on screen (as its cross-fade starts), so the room
+    /// can change with the picture rather than ahead of it.
+    public let onShown: (@MainActor (String) -> Void)?
 
     @Environment(\.luneArtworkProvider) private var provider
     @Environment(\.luneArtworkFetcher) private var fetcher
@@ -48,7 +51,8 @@ public struct LuneArtworkImage: View {
         alignment: Alignment = .top,
         fallbackMonogram: String? = nil,
         fallbackMarkSize: CGFloat = 44,
-        knownSize: CGSize? = nil
+        knownSize: CGSize? = nil,
+        onShown: (@MainActor (String) -> Void)? = nil
     ) {
         self.path = path
         self.contentMode = contentMode
@@ -56,6 +60,7 @@ public struct LuneArtworkImage: View {
         self.fallbackMonogram = fallbackMonogram
         self.fallbackMarkSize = fallbackMarkSize
         self.knownSize = knownSize
+        self.onShown = onShown
     }
 
     private struct LoadKey: Hashable {
@@ -142,6 +147,9 @@ public struct LuneArtworkImage: View {
                 )
             }
         }
+        // Placeholder art is decoration: it stays in the tree under the loaded image, and its
+        // mark ("Lune") was being read as the name of every card.
+        .accessibilityHidden(true)
     }
 
     private func loadArtwork() async {
@@ -170,7 +178,10 @@ public struct LuneArtworkImage: View {
             return
         }
         // Same bitmap (e.g. a cache hit already drawn via `displayedImage`): nothing to animate.
-        if let loadedImage, loadedImage === decoded { return }
+        if let loadedImage, loadedImage === decoded {
+            onShown?(path)
+            return
+        }
 
         // A first image served straight from cache shows at once; a fade there would just
         // make cards blink as lazy stacks recycle them.
@@ -178,12 +189,13 @@ public struct LuneArtworkImage: View {
         if isInstantFirstLoad {
             loadedImage = decoded
         } else {
-            withAnimation(.easeOut(duration: 0.3)) { loadedImage = decoded }
+            withAnimation(LuneMotion.artworkSwap) { loadedImage = decoded }
         }
+        onShown?(path)
     }
 }
 
-private nonisolated func decodeFetched(
+nonisolated func decodeFetched(
     path: String,
     fetcher: ArtworkFetcher,
     pixelSize: CGSize,

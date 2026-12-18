@@ -34,7 +34,7 @@ struct MyListView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if isLoading && watchlistItems.isEmpty && favoriteItems.isEmpty {
                 ProgressView()
@@ -42,13 +42,13 @@ struct MyListView: View {
             } else if let errorMessage, watchlistItems.isEmpty && favoriteItems.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load My List")
+                    Text("Couldn't load My List")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await loadLists() }
                     }
                 }
@@ -57,7 +57,7 @@ struct MyListView: View {
                     Image(systemName: activeTab == .watchlist ? "bookmark" : "heart")
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
-                    Text(activeTab == .watchlist ? "Your Watchlist is Empty" : "No Favorites Yet")
+                    Text(activeTab == .watchlist ? "Your Watchlist is empty" : "No Favorites yet")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(
@@ -103,6 +103,8 @@ struct MyListView: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
+        // The room follows the focused poster; before that, the first one.
+        .luneAmbientSource(currentItems.first?.posterURL, followsFocus: true)
         .safeAreaBar(edge: .top) {
             HStack {
                 GlassEffectContainer(spacing: 22) {

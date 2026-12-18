@@ -37,7 +37,7 @@ struct CollectionDetailView: View {
 
     var body: some View {
         ZStack {
-            LuneColor.canvas.ignoresSafeArea()
+            LuneAmbientBackground().ignoresSafeArea()
 
             if let detail {
                 contentView(detail)
@@ -52,7 +52,7 @@ struct CollectionDetailView: View {
             } else {
                 VStack(spacing: 24) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load Collection")
+                    Text("Couldn't load collection")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     if let errorMessage {
@@ -63,10 +63,10 @@ struct CollectionDetailView: View {
                     }
                     GlassEffectContainer(spacing: 20) {
                         HStack(spacing: 20) {
-                            LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                            LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                                 Task { await loadCollection() }
                             }
-                            LuneSecondaryGlassButton("Go Back", systemImage: "chevron.left") {
+                            LuneSecondaryGlassButton("Go back", systemImage: "chevron.left") {
                                 dismiss()
                             }
                             .focused($isErrorBackFocused)
@@ -80,6 +80,7 @@ struct CollectionDetailView: View {
                 }
             }
         }
+        .luneAmbientSource(detail.flatMap { $0.backdropURL ?? $0.items.first?.backdropURL ?? $0.posterURL })
         .toolbar(.hidden, for: .tabBar)
         .toolbar(.hidden, for: .navigationBar)
         .onExitCommand {
@@ -107,7 +108,8 @@ struct CollectionDetailView: View {
                 .frame(height: max(headerHeight + safeAreaTop + 16, 1))
                 .clipped()
                 .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
-                .luneCinemaBand()
+                .luneFadesIntoRoom()
+                .luneCinemaBand(opensIntoRoom: true)
                 .offset(y: -scrollOffset)
                 .ignoresSafeArea()
             }
@@ -121,7 +123,7 @@ struct CollectionDetailView: View {
 
                     if detail.items.isEmpty {
                         VStack(spacing: 16) {
-                            Image(systemName: "film")
+                            Image(systemName: LuneShellFormat.collectionsIcon)
                                 .font(.system(size: 48, weight: .light))
                                 .foregroundStyle(LuneColor.inkMuted)
                             Text("This collection has no titles yet.")
@@ -159,7 +161,7 @@ struct CollectionDetailView: View {
 
     private func heroHeader(_ detail: CollectionDetailDTO) -> some View {
         let count = detail.items.isEmpty ? detail.itemCount : detail.items.count
-        let countLabel = count == 1 ? "1 Title" : "\(count) Titles"
+        let countLabel = count == 1 ? "1 title" : "\(count) titles"
 
         return HStack(alignment: .bottom, spacing: 44) {
             if let posterPath = detail.posterURL ?? detail.items.first?.posterURL {
@@ -174,11 +176,6 @@ struct CollectionDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 18) {
-                Text("COLLECTION")
-                    .font(LuneFont.pill)
-                    .tracking(1.6)
-                    .foregroundStyle(LuneColor.inkSecondary)
-
                 Text(detail.name)
                     .font(LuneFont.heroTitle)
                     .tracking(LuneFont.Tracking.heroTitle)

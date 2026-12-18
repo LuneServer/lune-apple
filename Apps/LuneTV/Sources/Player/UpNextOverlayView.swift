@@ -33,15 +33,16 @@ struct UpNextOverlayView: View {
     /// Watch credits (credits phase) or Cancel (after the end of the file).
     let onDismiss: () -> Void
 
-    private var eyebrowLabel: String {
+    /// Sentence-case context line above the title (never an uppercase kicker).
+    private var contextLabel: String {
         if let code = DetailFormatting.episodeCode(
             season: nextEpisode.seasonNumber,
             episode: nextEpisode.episodeNumber,
             absolute: nextEpisode.absoluteEpisodeNumber
         ) {
-            return "UP NEXT · \(code)"
+            return "Up next · \(code)"
         }
-        return "UP NEXT"
+        return "Up next"
     }
 
     private var metadataLabel: String? {
@@ -66,10 +67,9 @@ struct UpNextOverlayView: View {
             Spacer(minLength: 0)
 
             VStack(alignment: .leading, spacing: 16) {
-                Text(eyebrowLabel)
-                    .font(LuneFont.pill)
-                    .tracking(1.0)
-                    .foregroundStyle(LuneColor.accent.opacity(0.7))
+                Text(contextLabel)
+                    .font(LuneFont.meta)
+                    .foregroundStyle(LuneColor.accent.opacity(0.8))
                     .luneTabular()
 
                 Text(nextEpisode.title)
@@ -141,7 +141,7 @@ private struct UpNextPlayLabel: View {
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Rectangle()
-                        .fill(isFocused ? Color.black.opacity(0.12) : Color.white.opacity(0.14))
+                        .fill(isFocused ? LuneColor.onAccent.opacity(0.12) : Color.white.opacity(0.14))
                         .frame(width: proxy.size.width * progress)
                         .animation(.linear(duration: 0.95), value: progress)
                 }

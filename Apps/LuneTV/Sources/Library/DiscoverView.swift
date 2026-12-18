@@ -57,7 +57,7 @@ struct DiscoverView: View {
             } else if let errorMessage, entries.isEmpty {
                 VStack(spacing: 24) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load \(value)")
+                    Text("Couldn't load \(value)")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
@@ -66,10 +66,10 @@ struct DiscoverView: View {
                         .multilineTextAlignment(.center)
                     GlassEffectContainer(spacing: 20) {
                         HStack(spacing: 20) {
-                            LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                            LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                                 Task { await loadDiscover() }
                             }
-                            LuneSecondaryGlassButton("Go Back", systemImage: "chevron.left") {
+                            LuneSecondaryGlassButton("Go back", systemImage: "chevron.left") {
                                 dismiss()
                             }
                             .focused($isErrorBackFocused)
@@ -84,14 +84,14 @@ struct DiscoverView: View {
             } else if entries.isEmpty {
                 VStack(spacing: 24) {
                     LuneHorizonMark(size: 56)
-                    Text("No Titles Found")
+                    Text("No titles found")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("Nothing in your libraries matches \(kind.label.lowercased()) \"\(value)\".")
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
-                    LuneSecondaryGlassButton("Go Back", systemImage: "chevron.left") {
+                    LuneSecondaryGlassButton("Go back", systemImage: "chevron.left") {
                         dismiss()
                     }
                     .focused($isEmptyBackFocused)
@@ -106,15 +106,13 @@ struct DiscoverView: View {
                     VStack(alignment: .leading, spacing: 36) {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(kind.label.uppercased())
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .tracking(1.4)
-                                    .foregroundStyle(LuneColor.inkSecondary)
-
                                 Text(value)
                                     .font(LuneFont.heroTitle)
                                     .tracking(LuneFont.Tracking.heroTitle)
                                     .foregroundStyle(LuneColor.ink)
+
+                                // What kind of browse this is, under the title rather than as a kicker.
+                                LuneMetaLine([kind.label])
                             }
 
                             Spacer(minLength: 0)

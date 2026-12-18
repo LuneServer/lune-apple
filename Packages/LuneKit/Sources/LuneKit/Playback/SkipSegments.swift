@@ -120,7 +120,7 @@ public enum AutoSkipMode: String, Codable, Sendable, CaseIterable, Identifiable 
     public var displayName: String {
         switch self {
         case .off: return "Off"
-        case .countdown: return "After \(SkipSegmentTracker.countdownSeconds) Seconds"
+        case .countdown: return "After \(SkipSegmentTracker.countdownSeconds) seconds"
         case .instant: return "Instantly"
         }
     }

@@ -15,7 +15,6 @@ struct DevicePairingView: View {
     @State private var startError: String?
     @State private var expiresAt: Date?
     @State private var remainingSeconds: Int = 0
-    @State private var pulseOpacity: Double = 1.0
 
     private var verificationBaseURLString: String {
         session.pairingWebURL?.absoluteString
@@ -52,12 +51,12 @@ struct DevicePairingView: View {
                 HStack(spacing: 16) {
                     LuneLockup(markSize: 56, showTagline: false, layout: .horizontal)
                     if let serverHost = session.serverURL?.host {
-                        LuneGlassPill(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
+                        LuneChip(serverHost, systemImage: "server.rack", foregroundColor: LuneColor.inkSecondary)
                     }
                 }
                 .zIndex(1)
 
-                LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 52) {
+                LuneSurfaceCard(padding: 52) {
                     HStack(alignment: .center, spacing: 64) {
                         // Left column: High-contrast QR code
                         VStack(spacing: 18) {
@@ -85,10 +84,10 @@ struct DevicePairingView: View {
                         // Right column: Verification URL, huge tabular code, live status & actions
                         VStack(alignment: .leading, spacing: 22) {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("PAIR THIS APPLE TV")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .tracking(1.4)
-                                    .foregroundStyle(LuneColor.telemetry)
+                                Text("Pair this Apple TV")
+                                    .font(LuneFont.onboardingTitle)
+                                    .tracking(LuneFont.Tracking.onboardingTitle)
+                                    .foregroundStyle(LuneColor.ink)
 
                                 Text("Visit this address and enter the code:")
                                     .font(.system(size: 25, weight: .regular))
@@ -146,7 +145,7 @@ struct DevicePairingView: View {
                                 HStack(spacing: 18) {
                                     if pairing == nil || isExpired {
                                         LunePrimaryButton(
-                                            isStarting ? "Generating…" : "Generate New Code",
+                                            isStarting ? "Generating…" : "Generate new code",
                                             systemImage: "arrow.clockwise"
                                         ) {
                                             Task { await startPairing() }
@@ -155,7 +154,7 @@ struct DevicePairingView: View {
                                     }
 
                                     LuneSecondaryGlassButton(
-                                        "Sign in with Password",
+                                        "Sign in with password",
                                         systemImage: "key.fill",
                                         minHeight: 60
                                     ) {
@@ -163,7 +162,7 @@ struct DevicePairingView: View {
                                     }
 
                                     LuneSecondaryGlassButton(
-                                        "Switch Server",
+                                        "Switch server",
                                         systemImage: "server.rack",
                                         minHeight: 60
                                     ) {
@@ -192,25 +191,14 @@ struct DevicePairingView: View {
                 await startPairing()
             }
         }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                pulseOpacity = 0.35
-            }
-        }
     }
 
     @ViewBuilder
     private var statusRow: some View {
         if pairing != nil && !isExpired {
             HStack(spacing: 14) {
-                Circle()
-                    .fill(LuneColor.telemetry)
-                    .frame(width: 12, height: 12)
-                    .opacity(pulseOpacity)
-
-                Text("Waiting for approval…")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(LuneColor.telemetry)
+                // The one Lunar Blue on this screen: the live wait for the server's approval.
+                LuneStatusDot("Waiting for approval…", tone: .live)
 
                 if remainingSeconds > 0 {
                     Text("·")

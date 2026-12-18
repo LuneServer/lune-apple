@@ -29,18 +29,18 @@ struct CollectionsView: View {
                 LoadingStateView(message: "Loading collections…")
             } else if let errorMessage, collections.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load Collections",
+                    title: "Couldn't load collections",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await reload() }
                 }
             } else if collections.isEmpty {
                 MessageStateView(
-                    title: "No Collections Yet",
+                    title: "No collections yet",
                     message: "Collections appear once your server groups related films together.",
-                    systemImage: "square.grid.2x2"
+                    systemImage: LuneShellFormat.collectionsIcon
                 )
             } else {
                 ScrollView {
@@ -52,7 +52,7 @@ struct CollectionsView: View {
                             } label: {
                                 FlexiblePosterCard(
                                     title: collection.name,
-                                    subtitle: collection.itemCount == 1 ? "1 Title" : "\(collection.itemCount) Titles",
+                                    subtitle: collection.itemCount == 1 ? "1 title" : "\(collection.itemCount) titles",
                                     artworkPath: collection.posterURL
                                 )
                             }
@@ -76,7 +76,9 @@ struct CollectionsView: View {
                 .refreshable { await reload() }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first collection's picture.
+        .luneAmbientSource(collections.first.flatMap { $0.posterURL ?? $0.backdropURL })
         .navigationTitle("Collections")
         .toolbar {
             if sizeClass == .regular {
@@ -147,10 +149,10 @@ struct CollectionDetailView: View {
                 LoadingStateView(message: "Loading collection…")
             } else {
                 MessageStateView(
-                    title: "Couldn't Load Collection",
+                    title: "Couldn't load collection",
                     message: errorMessage ?? "Something went wrong.",
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await load() }
                 }
@@ -177,17 +179,16 @@ struct CollectionDetailView: View {
                         }
                         .clipped()
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.85)],
+                        colors: [.clear, LuneColor.scrimInk.opacity(0.85)],
                         startPoint: .center,
                         endPoint: .bottom
                     )
                     VStack(alignment: .leading, spacing: 6) {
-                        EyebrowText(text: "Collection")
                         Text(detail.name)
                             .font(LuneFont.heroTitle)
                             .tracking(LuneFont.Tracking.heroTitle)
                             .foregroundStyle(.white)
-                        Text(detail.itemCount == 1 ? "1 Title" : "\(detail.itemCount) Titles")
+                        Text(detail.itemCount == 1 ? "1 title" : "\(detail.itemCount) titles")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white.opacity(0.72))
                     }

@@ -14,7 +14,7 @@ struct UpNextBackdrop: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            LuneColor.scrimInk
             LuneArtworkImage(
                 path: nextEpisode.backdropURL ?? nextEpisode.posterURL,
                 contentMode: .fill,
@@ -23,8 +23,8 @@ struct UpNextBackdrop: View {
             )
             LinearGradient(
                 stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black.opacity(0.8), location: 0.35),
+                    .init(color: LuneColor.scrimInk, location: 0),
+                    .init(color: LuneColor.scrimInk.opacity(0.8), location: 0.35),
                     .init(color: .clear, location: 0.75),
                 ],
                 startPoint: .leading,
@@ -32,8 +32,8 @@ struct UpNextBackdrop: View {
             )
             LinearGradient(
                 stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black.opacity(0.3), location: 0.35),
+                    .init(color: LuneColor.scrimInk, location: 0),
+                    .init(color: LuneColor.scrimInk.opacity(0.3), location: 0.35),
                     .init(color: .clear, location: 0.6),
                 ],
                 startPoint: .bottom,

@@ -69,7 +69,7 @@ struct WatchTogetherPeopleView: View {
                 .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.2), lineWidth: 1.5))
 
             VStack(spacing: 10) {
-                Text("People & Groups")
+                Text("People & groups")
                     .font(.system(size: 40, weight: .semibold))
                     .foregroundStyle(LuneColor.ink)
                     .lineLimit(1)
@@ -83,8 +83,8 @@ struct WatchTogetherPeopleView: View {
 
             if data != nil {
                 HStack(spacing: 10) {
-                    LuneGlassPill(favouriteCount == 1 ? "1 Favourite" : "\(favouriteCount) Favourites")
-                    LuneGlassPill(groupCount == 1 ? "1 Group" : "\(groupCount) Groups")
+                    LuneGlassPill(favouriteCount == 1 ? "1 favourite" : "\(favouriteCount) favourites")
+                    LuneGlassPill(groupCount == 1 ? "1 group" : "\(groupCount) groups")
                 }
             }
 
@@ -118,7 +118,7 @@ struct WatchTogetherPeopleView: View {
         Form {
             if let data {
                 Section {
-                    SettingsSectionHeader("Add Favourite")
+                    SettingsSectionHeader("Add favourite")
 
                     TextField("Exact username", text: $usernameInput)
                         .textInputAutocapitalization(.never)
@@ -133,7 +133,7 @@ struct WatchTogetherPeopleView: View {
                         Task { await addPerson() }
                     } label: {
                         HStack {
-                            Label(isAddingPerson ? "Adding…" : "Add Favourite", systemImage: "person.badge.plus")
+                            Label(isAddingPerson ? "Adding…" : "Add favourite", systemImage: "person.badge.plus")
                             Spacer()
                             if isAddingPerson { ProgressView() }
                         }
@@ -175,13 +175,13 @@ struct WatchTogetherPeopleView: View {
                 }
 
                 Section {
-                    SettingsSectionHeader("Saved Groups")
+                    SettingsSectionHeader("Saved groups")
 
                     Button {
                         editingGroup = nil
                         showGroupEditor = true
                     } label: {
-                        Label("New Group", systemImage: "plus.circle.fill")
+                        Label("New group", systemImage: "plus.circle.fill")
                     }
                     .disabled(data.people.isEmpty)
 
@@ -324,7 +324,7 @@ private struct WatchTogetherGroupEditorView: View {
                 .background(Circle().fill(LuneColor.tone.opacity(0.12)))
                 .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.2), lineWidth: 1.5))
 
-            Text(trimmedName.isEmpty ? (existing == nil ? "New Group" : "Edit Group") : trimmedName)
+            Text(trimmedName.isEmpty ? (existing == nil ? "New group" : "Edit group") : trimmedName)
                 .font(.system(size: 40, weight: .semibold))
                 .foregroundStyle(trimmedName.isEmpty ? LuneColor.inkMuted : LuneColor.ink)
                 .lineLimit(1)
@@ -350,7 +350,7 @@ private struct WatchTogetherGroupEditorView: View {
     private var form: some View {
         Form {
             Section {
-                SettingsSectionHeader("Group Name")
+                SettingsSectionHeader("Group name")
 
                 TextField("e.g. Film Club", text: $name)
                     .autocorrectionDisabled()
@@ -381,7 +381,7 @@ private struct WatchTogetherGroupEditorView: View {
                             }
                             Spacer()
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selected ? LuneColor.telemetry : .secondary)
+                                .foregroundStyle(selected ? LuneColor.ink : .secondary)
                         }
                     }
                 }
@@ -392,7 +392,7 @@ private struct WatchTogetherGroupEditorView: View {
                     Task { await save() }
                 } label: {
                     HStack {
-                        Label(isBusy ? "Saving…" : (existing == nil ? "Create Group" : "Save Changes"), systemImage: "checkmark.circle.fill")
+                        Label(isBusy ? "Saving…" : (existing == nil ? "Create group" : "Save changes"), systemImage: "checkmark.circle.fill")
                         Spacer()
                         if isBusy { ProgressView() }
                     }
@@ -403,7 +403,7 @@ private struct WatchTogetherGroupEditorView: View {
                     Button(role: .destructive) {
                         Task { await deleteGroup() }
                     } label: {
-                        Label("Delete Group", systemImage: "trash")
+                        Label("Delete group", systemImage: "trash")
                     }
                     .disabled(isBusy)
                 }

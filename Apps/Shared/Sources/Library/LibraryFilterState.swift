@@ -10,7 +10,7 @@ enum LibrarySortOption: String, CaseIterable, Sendable, Hashable {
     var label: String {
         switch self {
         case .title: return "Title A–Z"
-        case .recent: return "Recently Added"
+        case .recent: return "Recently added"
         case .year: return "Year"
         case .rating: return "Rating"
         }
@@ -26,7 +26,7 @@ enum LibraryWatchedFilter: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .all: return "Watched"
         case .unwatched: return "Unwatched"
-        case .watched: return "Watched Only"
+        case .watched: return "Watched only"
         }
     }
 }
@@ -66,6 +66,35 @@ struct LibraryFilterState: Sendable, Hashable {
             || watched != .all
             || onlyFavorites
             || animeScope != .all
+    }
+
+    /// How many filters are set inside the Filters menu: everything except the genre, which has
+    /// its own chip row, and the sort, which only orders the wall. Pass `includesAnimeScope: false`
+    /// where the anime scope has its own control instead of a menu row (iOS).
+    func menuFilterCount(includesAnimeScope: Bool) -> Int {
+        [
+            contentRating != nil,
+            year != nil || decade != nil,
+            minRating != nil,
+            watched != .all,
+            onlyFavorites,
+            includesAnimeScope && animeScope != .all,
+        ].filter { $0 }.count
+    }
+
+    /// `menuFilterCount(includesAnimeScope: true)`: the tvOS menu, which holds the anime scope.
+    var menuFilterCount: Int { menuFilterCount(includesAnimeScope: true) }
+
+    /// Clears what the Filters menu controls, leaving the genre chip (and, where it has its own
+    /// control, the anime scope) as they are.
+    mutating func resetMenuFilters(includesAnimeScope: Bool) {
+        contentRating = nil
+        year = nil
+        decade = nil
+        minRating = nil
+        watched = .all
+        onlyFavorites = false
+        if includesAnimeScope { animeScope = .all }
     }
 
     mutating func resetFilters() {

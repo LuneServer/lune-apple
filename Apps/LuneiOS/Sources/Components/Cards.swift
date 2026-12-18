@@ -33,17 +33,30 @@ struct LuneLayout {
 /// contrast, as on tvOS and lune-web. Lunar Blue is never used for CTAs.
 struct LunePrimaryCTAStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        // The white pill on artwork and on the dark canvas; on the light canvas it is the accent
+        // pill in Daylight Ink (lune-brand v3), so it never sits white-on-white. Artwork bands
+        // resolve Dark (`luneCinemaBand`), so heroes keep the white pill in both themes.
+        let isDark = colorScheme == .dark
+        let ink = isDark ? LuneColor.onAccent : LuneColor.onInkStrong
+        let fill = isDark
+            ? (configuration.isPressed ? LuneColor.pillHover : LuneColor.accent)
+            : LuneColor.inkStrong
         configuration.label
             .font(.headline)
-            .foregroundStyle(LuneColor.onAccent)
+            .foregroundStyle(ink)
+            // A spinner in the pill ("Saving…", "Signing in…") takes the label colour, not the
+            // app tint, which is the pill's own fill.
+            .tint(ink)
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
-            .background(Capsule().fill(Color.white))
-            .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.45)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(fill))
+            .opacity(isEnabled ? (!isDark && configuration.isPressed ? 0.85 : 1) : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
@@ -183,7 +196,7 @@ struct BackdropCard: View {
     var eyebrow: String?
     let artworkPath: String?
     var progress: Double?
-    /// "42m left", "NEXT UP" or a runtime, on the artwork's bottom-right.
+    /// "42m left", "Up next" or a runtime, on the artwork's bottom-right.
     var trailingBadge: String?
     var isWatched = false
     var width: CGFloat
@@ -200,7 +213,7 @@ struct BackdropCard: View {
                 )
                 .frame(width: width, height: width * 9 / 16)
 
-                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                LinearGradient(colors: [.clear, LuneColor.scrimInk.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                     .allowsHitTesting(false)
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -221,7 +234,9 @@ struct BackdropCard: View {
                                 .luneTabular()
                                 .padding(.horizontal, 6)
                                 .frame(height: LunePosterBadge.height)
-                                .background(Color.black.opacity(0.58), in: Capsule())
+                                .background(LuneColor.scrimInk.opacity(0.58), in: Capsule())
+                                // A film's "1h left" is also its subtitle; VoiceOver says it once.
+                                .accessibilityHidden(trailingBadge == subtitle)
                         }
                     }
                     if let progress, progress > 0, progress < 1 {
@@ -283,7 +298,7 @@ struct CardProgressBar: View {
 // MARK: - Shelf
 
 /// Titled horizontal row ("Continue Watching", "Recently Added in Movies") with an optional
-/// "See All" that pushes the full grid.
+/// "See all" that pushes the full grid.
 struct MediaShelf<Content: View>: View {
     let title: String
     var seeAllAction: (() -> Void)?

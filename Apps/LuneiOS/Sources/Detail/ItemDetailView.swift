@@ -2,9 +2,11 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// Film / episode page: cinema-dark hero band (title, metadata row, Play / Resume, Start Over,
-/// library toggles, audio & subtitle picker, versions), then Chapters, More from Season, Cast,
-/// Genres & Studios, Collections and More Like This. Same data rules as the tvOS page.
+/// Film / episode page: one big picture, then tabs (lune-brand Detail archetype). The cinema-dark
+/// hero holds the title, metadata row, a three-line synopsis and three actions: Play / Resume,
+/// Watchlist and More (Start Over, Version, Favourite, Mark watched, Audio & Subtitles, Media
+/// Info). Below it, one tabbed panel: Episodes, Chapters, Cast & crew, More like this and Details,
+/// with empty tabs left out. Same data rules as the tvOS page.
 struct ItemDetailView: View {
     let itemID: String
 
@@ -32,6 +34,7 @@ struct ItemDetailView: View {
     @State private var selectedAudioIndex: Int?
     @State private var selectedSubtitleIndex: Int?
     @State private var showMediaInfo = false
+    @State private var selectedTab: DetailTab?
 
     init(itemID: String) {
         self.itemID = itemID
@@ -58,16 +61,17 @@ struct ItemDetailView: View {
                 LoadingStateView(message: "Loading details…")
             } else {
                 MessageStateView(
-                    title: "Couldn't Load Title",
+                    title: "Couldn't load title",
                     message: errorMessage ?? "Something went wrong.",
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await loadData() }
                 }
             }
         }
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        .luneAmbientSource(item.flatMap { $0.backdropURL ?? $0.posterURL })
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showMediaInfo) {
@@ -83,61 +87,44 @@ struct ItemDetailView: View {
 
     // MARK: - Layout
 
+    private func availableTabs(_ item: MediaItemDetailDTO) -> [DetailTab] {
+        DetailTab.available(
+            episodes: !seasonEpisodes.isEmpty,
+            chapters: !item.chapters.isEmpty,
+            cast: !item.cast.isEmpty,
+            similar: similar.map { !$0.series.isEmpty || !$0.items.isEmpty } ?? false,
+            // Always has the file's technical facts.
+            details: true
+        )
+    }
+
     private func content(_ item: MediaItemDetailDTO) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.sectionSpacing) {
+        let tabs = availableTabs(item)
+        let currentTab = DetailTab.resolved(selectedTab, in: tabs)
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 hero(item)
 
-                if !item.chapters.isEmpty {
-                    DetailSection(title: "Chapters") {
-                        DetailShelf {
-                            ForEach(item.chapters) { chapter in
-                                Button {
-                                    launchPlayback(item, startPositionMS: chapter.startMS)
-                                } label: {
-                                    ChapterCard(
-                                        chapter: chapter,
-                                        fallbackArtwork: item.backdropURL,
-                                        width: layout.isRegular ? 260 : 200
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                if let currentTab {
+                    VStack(alignment: .leading, spacing: 20) {
+                        HStack(spacing: 12) {
+                            DetailTabPicker(
+                                tabs: tabs,
+                                selection: Binding(get: { currentTab }, set: { selectedTab = $0 })
+                            )
+                            Spacer(minLength: 0)
+                            if currentTab == .episodes, layout.isRegular, let seasonLabel {
+                                Text(seasonLabel)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(LuneColor.inkSecondary)
                             }
                         }
+                        .padding(.horizontal, layout.horizontalInset)
+
+                        tabPanel(currentTab, item: item)
                     }
-                }
-
-                if !seasonEpisodes.isEmpty {
-                    seasonShelf(item)
-                }
-
-                if !item.cast.isEmpty {
-                    CastShelf(people: item.cast)
-                }
-
-                if !item.genres.isEmpty || !item.studios.isEmpty {
-                    DetailSection(title: "Genres & Studios") {
-                        DetailPillLinks(genres: item.genres, studios: item.studios)
-                    }
-                }
-
-                if session.collectionsEnabled && !item.collections.isEmpty {
-                    DetailSection(title: "Collections") {
-                        DetailPillLinks(collections: item.collections)
-                    }
-                }
-
-                if let similar, !similar.series.isEmpty || !similar.items.isEmpty {
-                    DetailSection(title: "More Like This") {
-                        DetailShelf {
-                            ForEach(similar.series) { series in
-                                SeriesPosterButton(series: series, width: layout.posterWidth)
-                            }
-                            ForEach(similar.items) { similarItem in
-                                ItemPosterButton(item: similarItem, width: layout.posterWidth)
-                            }
-                        }
-                    }
+                    .padding(.top, 8)
                 }
             }
             .padding(.bottom, 40)
@@ -145,9 +132,57 @@ struct ItemDetailView: View {
         .ignoresSafeArea(edges: .top)
     }
 
+    @ViewBuilder
+    private func tabPanel(_ tab: DetailTab, item: MediaItemDetailDTO) -> some View {
+        switch tab {
+        case .episodes:
+            seasonShelf(item)
+        case .chapters:
+            DetailShelf {
+                ForEach(item.chapters) { chapter in
+                    Button {
+                        launchPlayback(item, startPositionMS: chapter.startMS)
+                    } label: {
+                        ChapterCard(
+                            chapter: chapter,
+                            fallbackArtwork: item.backdropURL,
+                            width: layout.isRegular ? 260 : 200
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case .cast:
+            CastShelf(people: item.cast, showsTitle: false)
+        case .similar:
+            if let similar {
+                DetailShelf {
+                    ForEach(similar.series) { series in
+                        SeriesPosterButton(series: series, width: layout.posterWidth)
+                    }
+                    ForEach(similar.items) { similarItem in
+                        ItemPosterButton(item: similarItem, width: layout.posterWidth)
+                    }
+                }
+            }
+        case .details:
+            VStack(alignment: .leading, spacing: 24) {
+                if !item.genres.isEmpty || !item.studios.isEmpty
+                    || (session.collectionsEnabled && !item.collections.isEmpty) {
+                    DetailPillLinks(
+                        genres: item.genres,
+                        studios: item.studios,
+                        collections: session.collectionsEnabled ? item.collections : []
+                    )
+                }
+                DetailFactsList(facts: DetailFacts.facts(for: item))
+            }
+        }
+    }
+
     private func hero(_ item: MediaItemDetailDTO) -> some View {
         DetailHeroBand(artworkPath: item.backdropURL ?? item.posterURL, fallbackTitle: item.title) {
-            eyebrow(item)
+            seriesBreadcrumb(item)
 
             DetailTitle(title: item.title, originalTitle: item.originalTitle)
 
@@ -179,16 +214,19 @@ struct ItemDetailView: View {
                 isDualAudio: item.dualAudio == true
             )
 
-            actions(item)
-
             if let overview = item.overview, !overview.isEmpty {
-                ExpandableSynopsis(text: overview, lineLimit: 4)
+                ExpandableSynopsis(text: overview, lineLimit: 3)
             }
+
+            actions(item)
+                .padding(.top, 4)
         }
     }
 
+    /// An episode links back to its series above the title (navigation, not a kicker). A film
+    /// gets nothing there: no uppercase eyebrow above headings.
     @ViewBuilder
-    private func eyebrow(_ item: MediaItemDetailDTO) -> some View {
+    private func seriesBreadcrumb(_ item: MediaItemDetailDTO) -> some View {
         if item.kind == "episode", let seriesTitle = item.seriesTitle, !seriesTitle.isEmpty {
             let code = DetailFormatting.episodeCode(
                 season: item.seasonNumber,
@@ -208,85 +246,97 @@ struct ItemDetailView: View {
                 }
                 .font(LuneFont.pill)
                 .foregroundStyle(LuneColor.ink)
+                // A line of meta text, tappable across the 44pt minimum.
+                .luneHitTarget(drawnHeight: 20)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the series")
-        } else {
-            EyebrowText(text: item.kind == "movie" ? "Movie" : item.kind)
         }
     }
 
+    /// Play / Resume (progress inside the white pill), Watchlist and More: everything else
+    /// (Start Over, Version, Favourite, Mark watched, Audio & Subtitles, Media Info) is in More.
     private func actions(_ item: MediaItemDetailDTO) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 Button {
                     launchPlayback(item, startPositionMS: isInProgress ? item.progress?.positionMS : 0)
                 } label: {
                     Label(primaryPlayTitle, systemImage: "play.fill")
                         .luneTabular()
+                        .lineLimit(1)
                         .frame(maxWidth: layout.isRegular ? nil : .infinity)
                         .frame(minWidth: layout.isRegular ? 180 : 0)
+                        .overlay(alignment: .bottom) {
+                            if let fraction = DetailFacts.resumeFraction(item.progress, fallbackDurationMS: item.durationMS) {
+                                DetailPillProgress(fraction: fraction)
+                            }
+                        }
                 }
                 .buttonStyle(LunePrimaryCTAStyle())
 
-                if isInProgress {
-                    Button {
-                        launchPlayback(item, startPositionMS: 0)
-                    } label: {
-                        Label("Start Over", systemImage: "arrow.counterclockwise")
-                            .labelStyle(.iconOnly)
-                            .font(.body.weight(.semibold))
-                            .frame(width: 24, height: 24)
-                            .padding(4)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Start Over")
+                Button {
+                    Task { await toggleWatchlist() }
+                } label: {
+                    Label("Watchlist", systemImage: inWatchlist ? "bookmark.fill" : "bookmark")
+                        .font(.headline)
+                        .foregroundStyle(inWatchlist ? LuneColor.inkStrong : LuneColor.ink)
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .accessibilityLabel(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist")
+
+                moreMenu(item)
             }
-
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    DetailIconButton(
-                        systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
-                        accessibilityLabel: inWatchlist ? "Remove from Watchlist" : "Add to Watchlist",
-                        isActive: inWatchlist
-                    ) {
-                        Task { await toggleWatchlist() }
-                    }
-
-                    DetailIconButton(
-                        systemImage: isFavorite ? "heart.fill" : "heart",
-                        accessibilityLabel: isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                        isActive: isFavorite,
-                        activeColor: LuneColor.danger
-                    ) {
-                        Task { await toggleFavorite() }
-                    }
-
-                    DetailIconButton(
-                        systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle",
-                        accessibilityLabel: isWatched ? "Mark Unwatched" : "Mark Watched",
-                        isActive: isWatched
-                    ) {
-                        Task { await toggleWatched(item) }
-                    }
-
-                    if !item.audioTracks.isEmpty || !item.subtitles.isEmpty {
-                        tracksMenu(item)
-                    }
-
-                    if item.versions.count >= 2 {
-                        versionsMenu(item)
-                    }
-
-                    DetailIconButton(systemImage: "info.circle", accessibilityLabel: "Media Info") {
-                        showMediaInfo = true
-                    }
-                }
-            }
-            .disabled(isMutating)
         }
+        .disabled(isMutating)
+    }
+
+    private func moreMenu(_ item: MediaItemDetailDTO) -> some View {
+        Menu {
+            if isInProgress {
+                Button("Start over", systemImage: "arrow.counterclockwise") {
+                    launchPlayback(item, startPositionMS: 0)
+                }
+            }
+
+            if item.versions.count >= 2 {
+                versionsMenu(item)
+            }
+
+            Button(
+                isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                systemImage: isFavorite ? "heart.fill" : "heart"
+            ) {
+                Task { await toggleFavorite() }
+            }
+
+            Button(
+                isWatched ? "Mark unwatched" : "Mark watched",
+                systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
+            ) {
+                Task { await toggleWatched(item) }
+            }
+
+            if !item.audioTracks.isEmpty || !item.subtitles.isEmpty {
+                tracksMenu(item)
+            }
+
+            Button("Media info", systemImage: "info.circle") {
+                showMediaInfo = true
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .font(.headline)
+                .foregroundStyle(LuneColor.ink)
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .accessibilityLabel("More")
     }
 
     private func tracksMenu(_ item: MediaItemDetailDTO) -> some View {
@@ -313,16 +363,9 @@ struct ItemDetailView: View {
                 .pickerStyle(.menu)
             }
         } label: {
-            Image(systemName: selectedSubtitleIndex == nil ? "captions.bubble" : "captions.bubble.fill")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(LuneColor.ink)
-                .frame(width: 24, height: 24)
-                .padding(4)
+            Label("Audio & subtitles", systemImage: selectedSubtitleIndex == nil ? "captions.bubble" : "captions.bubble.fill")
         }
         .menuActionDismissBehavior(.disabled)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel("Audio & Subtitles")
     }
 
     private func versionsMenu(_ item: MediaItemDetailDTO) -> some View {
@@ -340,70 +383,62 @@ struct ItemDetailView: View {
                 }
             }
         } label: {
-            Image(systemName: "square.stack.3d.up")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(LuneColor.ink)
-                .frame(width: 24, height: 24)
-                .padding(4)
+            Label("Versions", systemImage: "square.stack.3d.up")
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .accessibilityLabel("Versions")
     }
 
+    /// The episode's season. Tapping another episode swaps this page to it.
     private func seasonShelf(_ item: MediaItemDetailDTO) -> some View {
-        DetailSection(title: seasonLabel ?? "More from Season") {
-            ScrollViewReader { proxy in
-                DetailShelf {
-                    ForEach(seasonEpisodes) { episode in
-                        let isCurrent = episode.item.id == item.id
-                        Button {
-                            if isCurrent {
-                                launchPlayback(item, startPositionMS: item.progress?.completed == true ? 0 : item.progress?.positionMS)
-                            } else {
-                                currentItemID = episode.item.id
-                            }
-                        } label: {
-                            BackdropCard(
-                                title: episode.item.title,
-                                subtitle: DetailFormatting.durationLabel(ms: episode.item.durationMS),
-                                eyebrow: DetailFormatting.episodeCode(
-                                    season: episode.item.seasonNumber,
-                                    episode: episode.item.episodeNumber,
-                                    absolute: episode.item.absoluteEpisodeNumber
-                                ),
-                                artworkPath: episode.item.backdropURL ?? episode.item.posterURL ?? item.backdropURL,
-                                progress: episodeProgress(episode),
-                                trailingBadge: isCurrent ? "Viewing" : nil,
-                                isWatched: episode.progress?.completed == true,
-                                width: layout.isRegular ? 300 : 230
-                            )
+        ScrollViewReader { proxy in
+            DetailShelf {
+                ForEach(seasonEpisodes) { episode in
+                    let isCurrent = episode.item.id == item.id
+                    Button {
+                        if isCurrent {
+                            launchPlayback(item, startPositionMS: item.progress?.completed == true ? 0 : item.progress?.positionMS)
+                        } else {
+                            currentItemID = episode.item.id
                         }
-                        .buttonStyle(.plain)
-                        .id(episode.item.id)
-                        .contextMenu {
-                            Button("Play", systemImage: "play.fill") {
-                                let start = episode.progress?.completed == true ? 0 : episode.progress?.positionMS
-                                router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: start)
-                            }
-                            Button("Play from Beginning", systemImage: "arrow.counterclockwise") {
-                                router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: 0)
-                            }
-                            Button(
-                                episode.progress?.completed == true ? "Mark Unwatched" : "Mark Watched",
-                                systemImage: episode.progress?.completed == true ? "circle" : "checkmark.circle"
-                            ) {
-                                Task { await toggleEpisodeWatched(episode) }
-                            }
+                    } label: {
+                        BackdropCard(
+                            title: episode.item.title,
+                            subtitle: DetailFormatting.durationLabel(ms: episode.item.durationMS),
+                            eyebrow: DetailFormatting.episodeCode(
+                                season: episode.item.seasonNumber,
+                                episode: episode.item.episodeNumber,
+                                absolute: episode.item.absoluteEpisodeNumber
+                            ),
+                            artworkPath: episode.item.backdropURL ?? episode.item.posterURL ?? item.backdropURL,
+                            progress: episodeProgress(episode),
+                            trailingBadge: isCurrent ? "Viewing" : nil,
+                            isWatched: episode.progress?.completed == true,
+                            width: layout.isRegular ? 300 : 230
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .id(episode.item.id)
+                    .contextMenu {
+                        Button("Play", systemImage: "play.fill") {
+                            let start = episode.progress?.completed == true ? 0 : episode.progress?.positionMS
+                            router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: start)
+                        }
+                        Button("Play from the beginning", systemImage: "arrow.counterclockwise") {
+                            router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: 0)
+                        }
+                        Button(
+                            episode.progress?.completed == true ? "Mark unwatched" : "Mark watched",
+                            systemImage: episode.progress?.completed == true ? "circle" : "checkmark.circle"
+                        ) {
+                            Task { await toggleEpisodeWatched(episode) }
                         }
                     }
                 }
-                .task(id: loadedSeasonKey) {
-                    // Open on the episode being viewed (e.g. E10 from Recently Added), once per
-                    // season load, after the lazy shelf has laid out; in-shelf taps don't re-scroll.
-                    await Task.yield()
-                    proxy.scrollTo(item.id, anchor: .leading)
-                }
+            }
+            .task(id: loadedSeasonKey) {
+                // Open on the episode being viewed (e.g. E10 from Recently Added), once per
+                // season load, after the lazy shelf has laid out; in-shelf taps don't re-scroll.
+                await Task.yield()
+                proxy.scrollTo(item.id, anchor: .leading)
             }
         }
     }
@@ -487,7 +522,7 @@ struct ItemDetailView: View {
                     if let seriesDetail,
                        let season = seriesDetail.seasons.first(where: { $0.seasonNumber == targetSeason }) {
                         seasonEpisodes = season.episodes
-                        seasonLabel = season.isSpecials ? "More from Specials" : "More from Season \(season.seasonNumber)"
+                        seasonLabel = season.isSpecials ? "Specials" : "Season \(season.seasonNumber)"
                         loadedSeasonKey = seasonKey
                     }
                     return

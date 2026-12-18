@@ -110,7 +110,7 @@ public struct MediaInfoSheet: View {
             fileOverviewSection
 
             if !videoStreams.isEmpty {
-                streamsSection(title: "Video Streams", streams: videoStreams)
+                streamsSection(title: "Video streams", streams: videoStreams)
             }
         }
     }
@@ -118,7 +118,7 @@ public struct MediaInfoSheet: View {
     private var rightColumn: some View {
         VStack(alignment: .leading, spacing: 20) {
             if !audioStreams.isEmpty {
-                streamsSection(title: "Audio Streams", streams: audioStreams)
+                streamsSection(title: "Audio streams", streams: audioStreams)
             }
 
             if !subtitleStreams.isEmpty || !item.subtitles.isEmpty {
@@ -130,15 +130,15 @@ public struct MediaInfoSheet: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("MEDIA INFO")
-                    .font(LuneFont.pill)
-                    .tracking(1.4)
-                    .foregroundStyle(LuneColor.inkSecondary)
-
-                Text(item.title)
+                // Heading first, the title under it: no uppercase kicker (lune-brand v3).
+                Text("Media info")
                     .font(LuneFont.sectionTitle)
                     .tracking(LuneFont.Tracking.sectionTitle)
                     .foregroundStyle(LuneColor.ink)
+
+                Text(item.title)
+                    .font(LuneFont.pill)
+                    .foregroundStyle(LuneColor.inkSecondary)
                     .lineLimit(1)
             }
 
@@ -156,7 +156,7 @@ public struct MediaInfoSheet: View {
         LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    Text("Playback Session")
+                    Text("Playback session")
                         .font(LuneFont.cardTitle)
                         .foregroundStyle(LuneColor.ink)
 
@@ -180,7 +180,7 @@ public struct MediaInfoSheet: View {
                 ) {
                     metricCell(label: "Video", value: MediaStreamLabels.videoDelivery(plan))
                     metricCell(label: "Audio", value: MediaStreamLabels.audioDelivery(plan))
-                    metricCell(label: "Hardware Accel", value: MediaStreamLabels.hardwareAcceleration(plan))
+                    metricCell(label: "Hardware accel", value: MediaStreamLabels.hardwareAcceleration(plan))
                 }
 
                 if !plan.reason.isEmpty {
@@ -196,7 +196,7 @@ public struct MediaInfoSheet: View {
     private var fileOverviewSection: some View {
         LuneGlassCard(cornerRadius: LuneRadius.lg, padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("File & Technical Specs")
+                Text("File & technical specs")
                     .font(LuneFont.cardTitle)
                     .foregroundStyle(LuneColor.ink)
 
@@ -212,13 +212,13 @@ public struct MediaInfoSheet: View {
                 ) {
                     metricCell(label: "Container", value: item.container?.uppercased() ?? "—")
                     metricCell(label: "Resolution", value: resolutionText)
-                    metricCell(label: "Dynamic Range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
+                    metricCell(label: "Dynamic range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
                     metricCell(label: "Bitrate", value: DetailFormatting.bitrateLabel(item.bitrate) ?? "—")
-                    metricCell(label: "File Size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
+                    metricCell(label: "File size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
                     metricCell(label: "Duration", value: DetailFormatting.durationLabel(ms: item.durationMS) ?? "—")
 
                     if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
-                        metricCell(label: "Release Group", value: releaseGroup)
+                        metricCell(label: "Release group", value: releaseGroup)
                     }
                     if let tmdbID = item.tmdbID, !tmdbID.isEmpty {
                         metricCell(label: "TMDB ID", value: tmdbID)
@@ -272,7 +272,7 @@ public struct MediaInfoSheet: View {
                                 LuneGlassPill("Default")
                             }
                             if stream.forced == true {
-                                LuneTelemetryPill("Forced")
+                                LuneGlassPill("Forced")
                             }
                         }
                     }
@@ -314,7 +314,7 @@ public struct MediaInfoSheet: View {
                                     LuneGlassPill(source.capitalized, foregroundColor: LuneColor.inkSecondary)
                                 }
                                 if sub.forced == true {
-                                    LuneTelemetryPill("Forced")
+                                    LuneGlassPill("Forced")
                                 }
                                 if sub.requiresBurnIn == true {
                                     LuneGlassPill("Burn-in", foregroundColor: LuneColor.warning)

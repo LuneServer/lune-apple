@@ -98,7 +98,7 @@ func subtitleStyleMenu(current: SubtitleStyle, onSelect: @escaping @MainActor (S
         pick(color.displayName, selected: current.color == color) { $0.color = color }
     }
     return UIMenu(
-        title: "Subtitle Style",
+        title: "Subtitle style",
         image: UIImage(systemName: "textformat.size"),
         children: [
             UIMenu(title: "Size", subtitle: current.size.displayName, children: sizes),

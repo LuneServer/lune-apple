@@ -72,7 +72,7 @@ private struct WatchTogetherRoomDetails: View {
                 Text(TogetherCode.format(room.code))
                     .font(.system(size: 62, weight: .bold))
                     .tracking(8)
-                    .foregroundStyle(LuneColor.telemetry)
+                    .foregroundStyle(LuneColor.ink)
                     .luneTabular()
                     .padding(.top, 4)
                 Text(room.locked
@@ -84,7 +84,7 @@ private struct WatchTogetherRoomDetails: View {
                     .padding(.top, 6)
 
                 // MARK: Invite People
-                sectionHeader("Invite People")
+                sectionHeader("Invite people")
                 if canInvite {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 14) {
@@ -271,7 +271,7 @@ private struct WatchTogetherRoomDetails: View {
 
             HStack(spacing: 16) {
                 LuneSecondaryGlassButton(
-                    room.state == .lobby ? "Back to Lobby" : "Close",
+                    room.state == .lobby ? "Back to lobby" : "Close",
                     systemImage: room.state == .lobby ? "chevron.left" : "xmark",
                     minHeight: 60,
                     action: onClose
@@ -280,7 +280,7 @@ private struct WatchTogetherRoomDetails: View {
                 Spacer(minLength: 8)
 
                 LuneSecondaryGlassButton(
-                    "Leave Room",
+                    "Leave room",
                     systemImage: "rectangle.portrait.and.arrow.right",
                     minHeight: 60,
                     action: onLeave

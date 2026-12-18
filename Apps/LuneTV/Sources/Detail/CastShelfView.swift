@@ -3,14 +3,15 @@ import LuneKit
 import LuneUI
 
 /// Horizontal `.focusSection()` shelf of circular Cast & Crew portraits (`180×180pt`).
-/// Clicking any person navigates to local Discover filtered by `.person`.
+/// Clicking any person navigates to local Discover filtered by `.person`. A nil `title` drops the
+/// heading (the title pages' Cast & crew tab already names it).
 public struct CastShelfView: View {
-    public let title: String
+    public let title: String?
     public let people: [CreditPersonDTO]
     public let portraitSize: CGFloat
 
     public init(
-        title: String = "Cast & Crew",
+        title: String? = "Cast & crew",
         people: [CreditPersonDTO],
         portraitSize: CGFloat = 180
     ) {
@@ -22,11 +23,13 @@ public struct CastShelfView: View {
     public var body: some View {
         if !people.isEmpty {
             VStack(alignment: .leading, spacing: 24) {
-                Text(title)
-                    .font(LuneFont.sectionTitle)
-                    .tracking(LuneFont.Tracking.sectionTitle)
-                    .foregroundStyle(LuneColor.ink)
-                    .padding(.horizontal, 80)
+                if let title {
+                    Text(title)
+                        .font(LuneFont.sectionTitle)
+                        .tracking(LuneFont.Tracking.sectionTitle)
+                        .foregroundStyle(LuneColor.ink)
+                        .padding(.horizontal, 80)
+                }
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 36) {
@@ -75,6 +78,8 @@ private struct CastPortraitLink: View {
             .buttonStyle(.card)
             .buttonBorderShape(.circle)
             .focused($isFocused)
+            .accessibilityLabel(Text(person.name))
+            .accessibilityValue(cardAccessibilityValue(person.role))
 
             VStack(spacing: 3) {
                 Text(person.name)
@@ -160,6 +165,8 @@ struct DetailPosterNavCard: View {
             .buttonStyle(.card)
             .buttonBorderShape(.roundedRectangle(radius: LuneRadius.md))
             .focused($isFocused)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(cardAccessibilityValue(subtitle, isWatched ? "Watched" : nil))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -186,6 +193,8 @@ struct DetailPosterNavCard: View {
 /// 16:9 Episode card visually matching `LuneBackdropCard`, supporting context menu
 /// actions without nested buttons on tvOS. Navigates via `NavigationLink` by default,
 /// or invokes `onSelect` as a `Button` when used for in-place episode switching.
+///
+/// A watched episode's still is dimmed; `tag` ("Up next") marks the series' next episode.
 struct DetailEpisodeNavCard: View {
     let episode: SeriesEpisodeDTO
     let fallbackBackdropPath: String?
@@ -195,6 +204,8 @@ struct DetailEpisodeNavCard: View {
     let onToggleWatched: () -> Void
     var onSelect: (() -> Void)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
+    /// Top-left tag on the still ("Up next"); "Current" takes the spot on the episode being viewed.
+    var tag: String? = nil
 
     @FocusState private var isFocused: Bool
 
@@ -234,24 +245,26 @@ struct DetailEpisodeNavCard: View {
                 .buttonStyle(.card)
                 .buttonBorderShape(.roundedRectangle(radius: LuneRadius.lg))
                 .focused($isFocused)
+                .accessibilityLabel(Text(episode.item.title))
+                .accessibilityValue(cardAccessibilityValue(combinedSubtitle, isWatched ? "Watched" : nil))
                 .onChange(of: isFocused) { _, focused in
                     onFocusChange?(focused)
                 }
                 .contextMenu {
                     Button(action: onPlay) {
                         Label(
-                            progressFraction != nil ? "Resume Episode" : "Play Episode",
+                            progressFraction != nil ? "Resume episode" : "Play episode",
                             systemImage: "play.fill"
                         )
                     }
                     if progressFraction != nil {
                         Button(action: onStartOver) {
-                            Label("Start Over", systemImage: "arrow.counterclockwise")
+                            Label("Start over", systemImage: "arrow.counterclockwise")
                         }
                     }
                     Button(action: onToggleWatched) {
                         Label(
-                            isWatched ? "Mark Unwatched" : "Mark Watched",
+                            isWatched ? "Mark unwatched" : "Mark watched",
                             systemImage: isWatched ? "eye.slash" : "checkmark.circle"
                         )
                     }
@@ -261,7 +274,7 @@ struct DetailEpisodeNavCard: View {
                 Text(episode.item.title)
                     .font(LuneFont.cardTitle)
                     .tracking(LuneFont.Tracking.cardTitle)
-                    .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.ink)
+                    .foregroundStyle(isFocused ? LuneColor.inkStrong : (isWatched ? LuneColor.inkSecondary : LuneColor.ink))
                     .lineLimit(1)
 
                 if let combinedSubtitle {
@@ -299,10 +312,11 @@ struct DetailEpisodeNavCard: View {
                 fallbackMarkSize: 56
             )
             .frame(width: 460, height: 259)
+            .opacity(isWatched ? 0.55 : 1)
 
             if progressFraction != nil {
                 LinearGradient(
-                    colors: [.clear, Color.black.opacity(0.45)],
+                    colors: [.clear, LuneColor.scrimInk.opacity(0.45)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -315,6 +329,8 @@ struct DetailEpisodeNavCard: View {
                 HStack(alignment: .center, spacing: 8) {
                     if isCurrentEpisode {
                         LunePosterBadge("Current", style: .standard)
+                    } else if let tag {
+                        LunePosterBadge(tag, style: .standard)
                     }
                     Spacer(minLength: 0)
                     if let durationText {
@@ -330,7 +346,7 @@ struct DetailEpisodeNavCard: View {
                         .foregroundStyle(LuneColor.onMedia)
                         .padding(.horizontal, 10)
                         .frame(height: LunePosterBadge.height)
-                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .background(LuneColor.scrimInk.opacity(0.62), in: Capsule())
                         .glassEffect(.clear, in: Capsule())
                         .overlay(
                             Capsule()
@@ -345,7 +361,7 @@ struct DetailEpisodeNavCard: View {
             if let progressFraction {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Rectangle().fill(Color.black.opacity(0.65))
+                        Rectangle().fill(LuneColor.scrimInk.opacity(0.65))
                         Rectangle()
                             .fill(LuneColor.accent)
                             .frame(width: proxy.size.width * progressFraction)
@@ -360,12 +376,10 @@ struct DetailEpisodeNavCard: View {
 }
 
 /// Clickable Liquid Glass pill linking to local Discover (`genre` / `studio`).
-struct DiscoverGlassPillLink: View {
+struct DiscoverChipLink: View {
     let kind: DiscoverFilterKind
     let value: String
     let systemImage: String?
-
-    @FocusState private var isFocused: Bool
 
     init(kind: DiscoverFilterKind, value: String, systemImage: String? = nil) {
         self.kind = kind
@@ -374,22 +388,12 @@ struct DiscoverGlassPillLink: View {
     }
 
     var body: some View {
+        // A soft chip, not glass: these links sit on the canvas, and focused they are the plain
+        // white platter rather than glass tinted by the room.
         NavigationLink(value: AppDestination.discover(kind: kind, value: value)) {
-            Group {
-                if let systemImage {
-                    Label(value, systemImage: systemImage)
-                } else {
-                    Text(value)
-                }
-            }
-            .font(.system(size: 20, weight: .medium))
-            .foregroundStyle(isFocused ? LuneColor.onAccent : LuneColor.ink)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            LuneSoftChipLabel(title: value, systemImage: systemImage)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .focused($isFocused)
+        .buttonStyle(LuneNoPlatterButtonStyle())
     }
 }
 
@@ -397,7 +401,7 @@ struct DiscoverGlassPillLink: View {
 /// without presenting an opaque full-screen modal.
 ///
 /// Only a synopsis that is actually cut off at 3 lines can take focus and expand: a short one is
-/// plain text, so it is never a focus stop that opens to the same text with "LESS" under it.
+/// plain text, so it is never a focus stop that opens to the same text with "Less" under it.
 struct ExpandableSynopsisButton: View {
     let text: String
 
@@ -405,6 +409,7 @@ struct ExpandableSynopsisButton: View {
     @State private var clampedHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isTruncated: Bool {
         fullHeight > clampedHeight + 1
@@ -412,7 +417,7 @@ struct ExpandableSynopsisButton: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            withAnimation(reduceMotion ? LuneMotion.reducedDissolve : LuneMotion.settle) {
                 isExpanded.toggle()
             }
         } label: {
@@ -442,9 +447,9 @@ struct ExpandableSynopsisButton: View {
 
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
-                    Text(isExpanded ? "LESS" : "MORE")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(1.2)
+                    // Sentence case, no tracked-out caps (lune-brand v3).
+                    Text(isExpanded ? "Less" : "More")
+                        .font(.system(size: 18, weight: .semibold))
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 14, weight: .bold))
                 }
@@ -481,4 +486,9 @@ struct ExpandableSynopsisButton: View {
         .padding(.horizontal, isExpanded ? 0 : -14)
         .padding(.vertical, isExpanded ? 0 : -10)
     }
+}
+
+/// Spoken value of a card whose title and subtitle sit under its artwork, outside the button.
+private func cardAccessibilityValue(_ parts: String?...) -> Text {
+    Text(parts.compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ", "))
 }

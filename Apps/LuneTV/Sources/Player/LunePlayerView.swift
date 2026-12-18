@@ -243,14 +243,14 @@ public struct LunePlayerView: View {
             EmptyView()
         case .failed(let message):
             errorRecoveryCard(
-                title: "Playback Error",
+                title: "Playback error",
                 message: message,
                 canRetry: true,
                 controller: controller
             )
         case .stoppedByAdmin:
             errorRecoveryCard(
-                title: "Playback Stopped",
+                title: "Playback stopped",
                 message: "This stream was stopped by a server administrator.",
                 canRetry: false,
                 controller: controller

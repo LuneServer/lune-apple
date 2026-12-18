@@ -106,7 +106,7 @@ struct ProfileSwitcherView: View {
             VStack(spacing: 16) {
                 LuneHorizonMark(size: 56, includeClearspace: false)
 
-                Text("Who's Watching?")
+                Text("Who's watching?")
                     .font(LuneFont.heroTitle)
                     .tracking(LuneFont.Tracking.heroTitle)
                     .foregroundStyle(LuneColor.ink)
@@ -132,7 +132,7 @@ struct ProfileSwitcherView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 720)
 
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await loadProfiles() }
                     }
                 }
@@ -204,7 +204,7 @@ struct ProfileSwitcherView: View {
                 GlassEffectContainer(spacing: 20) {
                     HStack(spacing: 20) {
                         LuneSecondaryGlassButton(
-                            "Customize Avatar",
+                            "Customize avatar",
                             systemImage: ProfileIcon.navSymbol(for: currentAvatarIcon),
                             minHeight: 56
                         ) {
@@ -456,7 +456,7 @@ private struct AddProfileCardButton: View {
                     .animation(.easeOut(duration: 0.16), value: isFocused)
 
                 VStack(spacing: 8) {
-                    Text("Add Profile")
+                    Text("Add profile")
                         .font(.system(size: 26, weight: isFocused ? .semibold : .medium))
                         .foregroundStyle(isFocused ? LuneColor.inkStrong : LuneColor.ink)
                         .lineLimit(1)
@@ -827,7 +827,7 @@ struct ProfileIconPickerSheet: View {
 
             VStack(spacing: 36) {
                 VStack(spacing: 12) {
-                    Text(selection == nil ? "Choose Profile Avatar" : "Choose an Avatar")
+                    Text(selection == nil ? "Choose profile avatar" : "Choose an avatar")
                         .font(.system(size: 44, weight: .semibold))
                         .foregroundStyle(LuneColor.ink)
 

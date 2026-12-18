@@ -3,7 +3,8 @@ import LuneKit
 import LuneUI
 
 struct HomeHeroContent: Hashable {
-    let eyebrow: String
+    /// Why this title is here (`Continue watching`, `Next up`, `New in Movies`): leads the meta line.
+    let reason: String
     let title: String
     let metaParts: [String]
     let ratings: [LuneRatingBadgeItem]
@@ -16,10 +17,13 @@ struct HomeHeroContent: Hashable {
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
     let detailDestination: AppDestination
+    /// Watched fraction (0–1) drawn inside the Resume pill; nil when nothing is in progress.
+    var resumeProgress: Double? = nil
 
     /// From a Continue Watching / Next Up entry: Resume plays from the saved position (nil start
-    /// lets the server resume), and the line shows the time left.
-    init(entry: HomeUpNextItem, sources: [RatingSource]) {
+    /// lets the server resume), and the line shows the time left. `reason` overrides the up-next
+    /// reason, for an unwatched pick featured in an empty queue.
+    init(entry: HomeUpNextItem, sources: [RatingSource], reason: String? = nil) {
         let item = entry.item
         let isEpisode = item.kind == "episode"
         let displayTitle = LuneShellFormat.cardTitle(for: item)
@@ -44,7 +48,8 @@ struct HomeHeroContent: Hashable {
             parts.append(time)
         }
         let isResuming = (entry.progress?.positionMS ?? 0) > 0
-        self.eyebrow = entry.isNextUp ? "Next Up" : "Continue Watching"
+        self.resumeProgress = DetailFacts.resumeFraction(entry.progress, fallbackDurationMS: item.durationMS)
+        self.reason = reason ?? (entry.isNextUp ? "Next up" : "Continue watching")
         self.title = displayTitle
         self.metaParts = parts
         self.ratings = LuneShellFormat.ratingBadges(
@@ -72,14 +77,23 @@ struct HomeHeroContent: Hashable {
         self.detailDestination = .item(id: item.id)
     }
 
+    /// A highly rated film not yet watched, featured when nothing is in progress.
+    init(pick item: MediaItemSummaryDTO, sources: [RatingSource]) {
+        self.init(
+            entry: HomeUpNextItem(item: item, progress: nil, lastPlayedAt: item.createdAt, isNextUp: false),
+            sources: sources,
+            reason: HomeFallbackFeature.pickReason
+        )
+    }
+
     init(entry: RecentlyAddedEntryDTO, libraryName: String, sources: [RatingSource]) {
-        self.eyebrow = "New in \(libraryName)"
+        self.reason = "New in \(libraryName)"
         switch entry {
         case let .series(series, _, _, _, _):
             var parts: [String] = []
             if let year = series.year, year > 0 { parts.append(String(year)) }
             if series.seasonCount > 0 {
-                parts.append(series.seasonCount == 1 ? "1 Season" : "\(series.seasonCount) Seasons")
+                parts.append(series.seasonCount == 1 ? "1 season" : "\(series.seasonCount) seasons")
             }
             self.title = series.title
             self.metaParts = parts
@@ -98,7 +112,7 @@ struct HomeHeroContent: Hashable {
             self.isDualAudio = series.dualAudio ?? false
             self.overview = series.overview
             self.backdropPath = series.backdropURL ?? series.posterURL
-            self.primaryLabel = "Open Series"
+            self.primaryLabel = "Open series"
             self.primarySystemImage = "play.tv"
             self.playbackRequest = nil
             self.detailDestination = .series(libraryID: series.libraryID, title: series.title)
@@ -156,10 +170,9 @@ struct HomeHeroView: View {
                 .clipped()
 
             LuneHeroScrim(leftScrim: isRegular ? .standard : .none, includeTopVignette: false)
+                .luneFadesIntoRoom()
 
             VStack(alignment: .leading, spacing: 12) {
-                EyebrowText(text: content.eyebrow)
-
                 Text(content.title)
                     .font(LuneFont.heroTitle)
                     .tracking(LuneFont.Tracking.heroTitle)
@@ -167,13 +180,24 @@ struct HomeHeroView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
 
-                MetadataRow(
-                    ratings: content.ratings,
-                    contentRating: content.contentRating,
-                    metaParts: content.metaParts,
-                    technicalPills: content.technicalPills,
-                    isDualAudio: content.isDualAudio
-                )
+                // The reason leads ("Continue watching · S1, E2 · 22m left"), then ratings and
+                // technical pills, as on tvOS and lune-web's stage.
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    LuneMetaLine(reason: content.reason, content.metaParts)
+                    if !content.ratings.isEmpty {
+                        LuneRatingBadgesView(items: content.ratings)
+                    }
+                    if let contentRating = content.contentRating?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !contentRating.isEmpty {
+                        LuneGlassPill(contentRating)
+                    }
+                    ForEach(content.technicalPills, id: \.self) { pill in
+                        LuneGlassPill(pill)
+                    }
+                    if content.isDualAudio {
+                        LuneGlassPill("Dual audio")
+                    }
+                }
 
                 if let overview = content.overview, !overview.isEmpty {
                     Text(overview)
@@ -189,6 +213,11 @@ struct HomeHeroView: View {
                             Label(content.primaryLabel, systemImage: content.primarySystemImage)
                                 .frame(minWidth: isRegular ? 140 : 0)
                                 .frame(maxWidth: isRegular ? nil : .infinity)
+                                .overlay(alignment: .bottom) {
+                                    if let fraction = content.resumeProgress {
+                                        DetailPillProgress(fraction: fraction)
+                                    }
+                                }
                         }
                         .buttonStyle(LunePrimaryCTAStyle())
 
@@ -210,7 +239,8 @@ struct HomeHeroView: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
-        .luneCinemaBand()
+        // In Dark the band's foot dissolves into the room.
+        .luneCinemaBand(opensIntoRoom: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onDetails)
     }

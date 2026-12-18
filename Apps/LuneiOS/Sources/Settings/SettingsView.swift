@@ -63,6 +63,7 @@ struct SettingsView: View {
                 serverSection
                 aboutSection
             }
+            .toggleStyle(.luneSwitch)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -83,7 +84,7 @@ struct SettingsView: View {
                 // "Pair a Device" only makes sense on servers running Airlock.
                 airlockEnabled = (try? await session.client.airlockStatus())?.enabled ?? false
             }
-            .alert("Couldn't Save", isPresented: Binding(
+            .alert("Couldn't save", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
@@ -121,7 +122,7 @@ struct SettingsView: View {
             Button {
                 showAvatarPicker = true
             } label: {
-                LabeledContent("Profile Avatar", value: ProfileIcon.label(for: user.avatarIcon))
+                LabeledContent("Profile avatar", value: ProfileIcon.label(for: user.avatarIcon))
             }
             .foregroundStyle(LuneColor.ink)
 
@@ -129,7 +130,7 @@ struct SettingsView: View {
                 dismiss()
                 router.showProfileSwitcher = true
             } label: {
-                Label("Switch Profile", systemImage: "person.2")
+                Label("Switch profile", systemImage: "person.2")
             }
         }
     }
@@ -150,7 +151,7 @@ struct SettingsView: View {
 
     private var notificationsSection: some View {
         Section {
-            Toggle("In-App Notifications", isOn: Binding(
+            Toggle("In-app notifications", isOn: Binding(
                 get: { prefs.isNotificationsEnabled },
                 set: { newValue in
                     prefs.notificationsEnabled = newValue
@@ -167,7 +168,7 @@ struct SettingsView: View {
     // Playback rows carry the Apple TV app's explanations, one footer per row.
     private var playbackSection: some View {
         Section {
-            Picker("Player Engine", selection: $playerEngine) {
+            Picker("Player engine", selection: $playerEngine) {
                 ForEach(PlayerEnginePreference.allCases) { engine in
                     Text(engine.displayName).tag(engine)
                 }
@@ -177,7 +178,7 @@ struct SettingsView: View {
             }
 
             if playerEngine == .aether {
-                Toggle("Lossless Audio", isOn: $losslessAudio)
+                Toggle("Lossless audio", isOn: $losslessAudio)
                     .onChange(of: losslessAudio) { _, enabled in
                         AudioBridgePreference.isLosslessEnabled = enabled
                     }
@@ -188,15 +189,15 @@ struct SettingsView: View {
             if playerEngine == .aether {
                 Text("AetherEngine plays most files directly. Lossless Audio outputs uncompressed LPCM (up to 7.1) while keeping Atmos intact. Applies to this device only.")
             } else {
-                Text("Apple Native Player uses AVKit with the server converting what it can't play. Applies to this device only.")
+                Text("Apple native player uses AVKit with the server converting what it can't play. Applies to this device only.")
             }
         }
     }
 
     private var audioLanguageSection: some View {
         Section {
-            Picker("Audio Language", selection: binding(\.audioLanguage)) {
-                Text("File's Default Track").tag(String?.none)
+            Picker("Audio language", selection: binding(\.audioLanguage)) {
+                Text("File's default track").tag(String?.none)
                 ForEach(PreferenceLanguage.codes, id: \.self) { code in
                     Text(PreferenceLanguage.name(code)).tag(Optional(code))
                 }
@@ -209,7 +210,7 @@ struct SettingsView: View {
     private var subtitleLanguageSection: some View {
         Section {
             // The server treats an unset subtitle language as English.
-            Picker("Subtitle Language", selection: Binding(
+            Picker("Subtitle language", selection: Binding(
                 get: { prefs.subtitleLanguage?.isEmpty == false ? prefs.subtitleLanguage! : "en" },
                 set: { prefs.subtitleLanguage = $0; save() }
             )) {
@@ -224,7 +225,7 @@ struct SettingsView: View {
 
     private var animeAudioSection: some View {
         Section {
-            Picker("Anime Audio & Subtitles", selection: binding(\.animeAudio)) {
+            Picker("Anime audio & subtitles", selection: binding(\.animeAudio)) {
                 ForEach(AnimeAudioMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
                 }
@@ -236,11 +237,11 @@ struct SettingsView: View {
 
     private var playbackOptionsSection: some View {
         Section {
-            Toggle("Always Show Subtitles", isOn: binding(\.subtitlesEnabled))
-            Toggle("Autoplay Next Episode", isOn: binding(\.autoplayNext))
-            Toggle("Combine Next Up", isOn: binding(\.combineNextUp))
+            Toggle("Always show subtitles", isOn: binding(\.subtitlesEnabled))
+            Toggle("Autoplay next episode", isOn: binding(\.autoplayNext))
+            Toggle("Combine Next up", isOn: binding(\.combineNextUp))
 
-            Picker("Streaming Quality", selection: binding(\.maxBitrate)) {
+            Picker("Streaming quality", selection: binding(\.maxBitrate)) {
                 Text("Auto").tag(Int64?.none)
                 Text("4K · 20 Mbps").tag(Optional<Int64>(20_000_000))
                 Text("1080p · 10 Mbps").tag(Optional<Int64>(10_000_000))
@@ -248,7 +249,7 @@ struct SettingsView: View {
                 Text("480p · 2 Mbps").tag(Optional<Int64>(2_000_000))
             }
         } footer: {
-            Text("When Always Show Subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime Audio & Subtitles. A quality limit makes the server convert files above it.")
+            Text("When Always show subtitles is off, subtitles still turn on when the audio isn't in your subtitle language. Anime follows Anime audio & subtitles. A quality limit makes the server convert files above it.")
         }
     }
 
@@ -270,7 +271,7 @@ struct SettingsView: View {
             Toggle("Background", isOn: styleBinding(\.background))
             Toggle("Outline", isOn: styleBinding(\.outline))
         } header: {
-            Text("Subtitle Style")
+            Text("Subtitle style")
         } footer: {
             Text("Applies to text subtitles in both players and on every device you use. Picture-based subtitles (PGS, DVD) keep their own look.")
         }
@@ -278,19 +279,19 @@ struct SettingsView: View {
 
     private var autoSkipSection: some View {
         Section {
-            Picker("Skip Intro", selection: binding(\.autoSkipIntro)) {
+            Picker("Skip intro", selection: binding(\.autoSkipIntro)) {
                 ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
             }
-            Picker("Skip Recap", selection: binding(\.autoSkipRecap)) {
+            Picker("Skip recap", selection: binding(\.autoSkipRecap)) {
                 ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
             }
-            Picker("Skip Credits", selection: binding(\.autoSkipCredits)) {
+            Picker("Skip credits", selection: binding(\.autoSkipCredits)) {
                 ForEach(AutoSkipMode.allCases) { Text($0.displayName).tag($0) }
             }
         } header: {
-            Text("Skip Intros & Credits")
+            Text("Skip intros & credits")
         } footer: {
-            Text("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB. After \(SkipSegmentTracker.countdownSeconds) Seconds counts down on the Skip button; tap Keep Watching to cancel. Credits are skipped on episodes only: Lune goes straight to the next episode when Autoplay Next Episode is on. Movie credits are never skipped automatically.")
+            Text("Skip buttons appear whenever Lune knows where an intro, recap or credits are: from the file's chapters, or from community timestamps on TheIntroDB and IntroDB. After \(SkipSegmentTracker.countdownSeconds) seconds counts down on the Skip button; tap Keep watching to cancel. Credits are skipped on episodes only: Lune goes straight to the next episode when Autoplay next episode is on. Movie credits are never skipped automatically.")
         }
     }
 
@@ -315,7 +316,7 @@ struct SettingsView: View {
             Text("Ratings")
         } footer: {
             if let primary = tmdbFallbackNoteSource {
-                Text("Choose which ratings appear on the Home banner and media pages. New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top Rated use \(primary.displayName) only.")
+                Text("Choose which ratings appear on the Home banner and media pages. New titles often have no score from your sources yet. Their TMDB score is shown instead once enough people have rated it (50 votes, or 10 for an episode), and your source takes over as soon as it has one. Filters and Top rated use \(primary.displayName) only.")
             } else {
                 Text("Choose which ratings appear on the Home banner and media pages.")
             }
@@ -348,7 +349,7 @@ struct SettingsView: View {
                 ))
             }
         } header: {
-            Text("Poster Badges")
+            Text("Poster badges")
         } footer: {
             Text("Posters are clean by default. Enable badges to overlay metadata.")
         }
@@ -360,13 +361,13 @@ struct SettingsView: View {
                 Button {
                     showAirlockPair = true
                 } label: {
-                    Label("Pair a Device", systemImage: "lock.shield")
+                    Label("Pair a device", systemImage: "lock.shield")
                 }
             }
             Button {
                 showApproveDevice = true
             } label: {
-                Label("Sign In an Apple TV", systemImage: "appletv")
+                Label("Sign in an Apple TV", systemImage: "appletv")
             }
         } footer: {
             Text(airlockEnabled
@@ -389,10 +390,10 @@ struct SettingsView: View {
                         .labelStyle(.titleOnly)
                 }
             }
-            Button("Switch Server") {
+            Button("Switch server") {
                 Task { await session.signOut(disconnectServer: true) }
             }
-            Button("Forget This Server", role: .destructive) {
+            Button("Forget this server", role: .destructive) {
                 confirmForgetServer = true
             }
             .confirmationDialog(
@@ -400,7 +401,7 @@ struct SettingsView: View {
                 isPresented: $confirmForgetServer,
                 titleVisibility: .visible
             ) {
-                Button("Forget Server", role: .destructive) {
+                Button("Forget server", role: .destructive) {
                     Task { await session.forgetServer() }
                 }
             } message: {
@@ -408,11 +409,11 @@ struct SettingsView: View {
                     ? "Signs out and removes this device from the server. To connect again you'll need a new pairing code."
                     : "Signs out and removes the server's address from this device.")
             }
-            Button("Sign Out", role: .destructive) {
+            Button("Sign out", role: .destructive) {
                 confirmSignOut = true
             }
             .confirmationDialog("Sign out of Lune?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("Sign Out", role: .destructive) {
+                Button("Sign out", role: .destructive) {
                     Task { await session.signOut(disconnectServer: false) }
                 }
             }
@@ -542,7 +543,7 @@ struct AirlockPairDeviceView: View {
                     .foregroundStyle(LuneColor.ink)
 
                 VStack(spacing: 8) {
-                    Text("Pair a Device")
+                    Text("Pair a device")
                         .font(.title2.weight(.semibold))
                     Text(serverAddress.map { "On the TV or phone, open Lune, connect to \($0), then enter this code." }
                         ?? "On the TV or phone, open Lune, connect to this server, then enter this code.")
@@ -587,7 +588,7 @@ struct AirlockPairDeviceView: View {
                     Button {
                         Task { await openWindow() }
                     } label: {
-                        Text(window == nil ? "Get Code" : "Get a New Code")
+                        Text(window == nil ? "Get code" : "Get a new code")
                             .frame(maxWidth: .infinity, minHeight: 34)
                     }
                     .buttonStyle(LunePrimaryCTAStyle())
@@ -658,9 +659,9 @@ struct ApproveDeviceView: View {
 
     private var title: String {
         switch outcome {
-        case .approved: "Apple TV Signed In"
-        case .denied: "Sign-In Denied"
-        case nil: pending == nil ? "Sign In an Apple TV" : "Confirm This Device"
+        case .approved: "Apple TV signed in"
+        case .denied: "Sign-in denied"
+        case nil: pending == nil ? "Sign in an Apple TV" : "Confirm this device"
         }
     }
 
@@ -670,7 +671,7 @@ struct ApproveDeviceView: View {
         case .denied: "That device was not given access."
         case nil:
             pending == nil
-                ? "Open Lune on your Apple TV, choose Sign In with Another Device, and enter the code it shows."
+                ? "Open Lune on your Apple TV, choose Pair with QR code, and enter the code it shows."
                 : "Only continue if this is your own device and you started this sign-in yourself."
         }
     }
@@ -718,7 +719,7 @@ struct ApproveDeviceView: View {
                             if isSubmitting {
                                 ProgressView().frame(maxWidth: .infinity)
                             } else {
-                                Text("Sign In").frame(maxWidth: .infinity)
+                                Text("Sign in").frame(maxWidth: .infinity)
                             }
                         }
                         .buttonStyle(LunePrimaryCTAStyle())
@@ -747,7 +748,7 @@ struct ApproveDeviceView: View {
                         if isSubmitting {
                             ProgressView().frame(maxWidth: .infinity)
                         } else {
-                            Text(session.systemInfo?.deviceApprovalLookup == true ? "Continue" : "Sign In")
+                            Text(session.systemInfo?.deviceApprovalLookup == true ? "Continue" : "Sign in")
                                 .frame(maxWidth: .infinity)
                         }
                     }

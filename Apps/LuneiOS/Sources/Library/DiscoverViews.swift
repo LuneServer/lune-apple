@@ -2,7 +2,7 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// A library's Recently Added grid (Home's "See All"): the server-built cards, which group new
+/// A library's Recently Added grid (Home's "See all"): the server-built cards, which group new
 /// episodes of one series into a single card.
 struct RecentLibraryView: View {
     let libraryID: String
@@ -24,16 +24,16 @@ struct RecentLibraryView: View {
                 LoadingStateView()
             } else if let errorMessage, entries.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load Recently Added",
+                    title: "Couldn't load recently added",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await load() }
                 }
             } else if entries.isEmpty {
                 MessageStateView(
-                    title: "Nothing New",
+                    title: "Nothing new",
                     message: "Titles added to \(libraryName) appear here.",
                     systemImage: "sparkles"
                 )
@@ -52,7 +52,7 @@ struct RecentLibraryView: View {
         }
         .background(LuneColor.canvas.ignoresSafeArea())
         .navigationTitle(libraryName)
-        .navigationSubtitle("Recently Added")
+        .navigationSubtitle("Recently added")
         .task(id: "\(libraryID)::\(router.libraryRefreshEpoch)") {
             await load()
         }
@@ -99,10 +99,10 @@ struct DiscoverView: View {
                 LoadingStateView()
             } else if let errorMessage, entries.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load \(value)",
+                    title: "Couldn't load \(value)",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await load() }
                 }
@@ -130,7 +130,7 @@ struct DiscoverView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("Sort By", selection: $sort) {
+                    Picker("Sort by", selection: $sort) {
                         ForEach(LibrarySortOption.allCases, id: \.self) { option in
                             Text(option.label).tag(option)
                         }
@@ -186,7 +186,7 @@ struct SearchView: View {
                 if trimmedQuery.isEmpty {
                     suggestions
                 } else if let errorMessage {
-                    MessageStateView(title: "Search Failed", message: errorMessage, systemImage: "exclamationmark.triangle")
+                    MessageStateView(title: "Search failed", message: errorMessage, systemImage: "exclamationmark.triangle")
                         .padding(.top, 60)
                 } else if hasSearched && seriesResults.isEmpty && itemResults.isEmpty && !isSearching {
                     MessageStateView(
@@ -201,7 +201,9 @@ struct SearchView: View {
             .padding(.vertical, 8)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background(LuneColor.canvas.ignoresSafeArea())
+        .background { LuneAmbientBackground().ignoresSafeArea() }
+        // The room takes the first result's poster.
+        .luneAmbientSource(trimmedQuery.isEmpty ? nil : (seriesResults.first?.posterURL ?? itemResults.first?.posterURL))
         .navigationTitle("Search")
         .toolbar { AccountToolbarItem() }
         .overlay(alignment: .top) {
@@ -233,7 +235,7 @@ struct SearchView: View {
             }
         }
         if !itemResults.isEmpty {
-            resultSection(title: "Movies & Episodes", count: itemResults.count) {
+            resultSection(title: "Movies & episodes", count: itemResults.count) {
                 ForEach(itemResults) { item in
                     ItemPosterButton(item: item)
                 }
@@ -264,7 +266,7 @@ struct SearchView: View {
     private var suggestions: some View {
         VStack(spacing: 10) {
             LuneHorizonMark(size: 44)
-            Text("Explore Your Library")
+            Text("Explore your library")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(LuneColor.ink)
             Text("Type or dictate a title to search across all your libraries.")
@@ -278,10 +280,10 @@ struct SearchView: View {
 
         if !suggestedGenres.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("BROWSE BY GENRE")
-                    .font(.caption.weight(.semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(LuneColor.inkSecondary)
+                Text("Browse by genre")
+                    .font(.headline)
+                    .foregroundStyle(LuneColor.ink)
+                    .accessibilityAddTraits(.isHeader)
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(suggestedGenres, id: \.self) { genre in
                         Button(genre) {

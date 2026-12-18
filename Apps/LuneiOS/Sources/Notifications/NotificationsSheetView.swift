@@ -54,9 +54,9 @@ struct NotificationsSheetView: View {
                                     Button {
                                         Task { await notifications.markRead(id: item.id) }
                                     } label: {
-                                        Label("Mark Read", systemImage: "checkmark.circle")
+                                        Label("Mark read", systemImage: "checkmark.circle")
                                     }
-                                    .tint(LuneColor.telemetry)
+                                    .tint(LuneColor.inkSecondary)
                                 }
                             }
                             .contextMenu {
@@ -64,7 +64,7 @@ struct NotificationsSheetView: View {
                                     Button {
                                         Task { await notifications.markRead(id: item.id) }
                                     } label: {
-                                        Label("Mark as Read", systemImage: "checkmark.circle")
+                                        Label("Mark as read", systemImage: "checkmark.circle")
                                     }
                                 }
                                 Button(role: .destructive) {
@@ -91,18 +91,18 @@ struct NotificationsSheetView: View {
                                 Button {
                                     Task { await notifications.markAllRead() }
                                 } label: {
-                                    Label("Mark All Read", systemImage: "checkmark.circle")
+                                    Label("Mark all read", systemImage: "checkmark.circle")
                                 }
                             }
                             Button(role: .destructive) {
                                 Task { await notifications.clearAll() }
                             } label: {
-                                Label("Clear All", systemImage: "trash")
+                                Label("Clear all", systemImage: "trash")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
-                        .accessibilityLabel("Notification Actions")
+                        .accessibilityLabel("Notification actions")
                     }
                 }
 
