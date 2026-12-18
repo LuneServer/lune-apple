@@ -77,14 +77,25 @@ public struct SeriesDetailView: View {
         featuredEpisode?.item.backdropURL ?? detail?.backdropURL ?? detail?.posterURL
     }
 
+    /// The picture the hero is about to show: the focused episode's still as soon as focus lands,
+    /// before the hero's debounce, so the room has it rendered by the time the hero swaps.
+    private var upcomingBackdropPath: String? {
+        guard let focused = episode(withID: focusedEpisodeID) else { return heroBackdropPath }
+        return focused.item.backdropURL ?? detail?.backdropURL ?? detail?.posterURL
+    }
+
     private var featuredEpisode: SeriesEpisodeDTO? {
-        guard let featuredEpisodeID else { return nil }
-        if let match = selectedSeason?.episodes.first(where: { $0.item.id == featuredEpisodeID }) {
+        episode(withID: featuredEpisodeID)
+    }
+
+    private func episode(withID id: String?) -> SeriesEpisodeDTO? {
+        guard let id else { return nil }
+        if let match = selectedSeason?.episodes.first(where: { $0.item.id == id }) {
             return match
         }
         guard let detail else { return nil }
         for season in detail.seasons {
-            if let match = season.episodes.first(where: { $0.item.id == featuredEpisodeID }) {
+            if let match = season.episodes.first(where: { $0.item.id == id }) {
                 return match
             }
         }
@@ -156,7 +167,7 @@ public struct SeriesDetailView: View {
         // changes with it; the series' backdrop until the hero has shown one.
         .luneAmbientSource(
             shownBackdrop ?? detail.flatMap { $0.backdropURL ?? $0.posterURL },
-            upcoming: heroBackdropPath,
+            upcoming: upcomingBackdropPath,
             immediate: true
         )
         .toolbar(.hidden, for: .tabBar)
