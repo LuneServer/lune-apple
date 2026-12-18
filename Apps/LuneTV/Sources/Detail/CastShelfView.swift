@@ -11,7 +11,7 @@ public struct CastShelfView: View {
     public let portraitSize: CGFloat
 
     public init(
-        title: String? = "Cast & Crew",
+        title: String? = "Cast & crew",
         people: [CreditPersonDTO],
         portraitSize: CGFloat = 180
     ) {
@@ -253,18 +253,18 @@ struct DetailEpisodeNavCard: View {
                 .contextMenu {
                     Button(action: onPlay) {
                         Label(
-                            progressFraction != nil ? "Resume Episode" : "Play Episode",
+                            progressFraction != nil ? "Resume episode" : "Play episode",
                             systemImage: "play.fill"
                         )
                     }
                     if progressFraction != nil {
                         Button(action: onStartOver) {
-                            Label("Start Over", systemImage: "arrow.counterclockwise")
+                            Label("Start over", systemImage: "arrow.counterclockwise")
                         }
                     }
                     Button(action: onToggleWatched) {
                         Label(
-                            isWatched ? "Mark Unwatched" : "Mark Watched",
+                            isWatched ? "Mark unwatched" : "Mark watched",
                             systemImage: isWatched ? "eye.slash" : "checkmark.circle"
                         )
                     }

@@ -50,7 +50,7 @@ struct NotificationsView: View {
             }
         }
         .confirmationDialog(
-            "Clear All Notifications?",
+            "Clear all notifications?",
             isPresented: $showClearAllConfirmation,
             titleVisibility: .visible
         ) {
@@ -204,7 +204,7 @@ struct NotificationsView: View {
                         Button {
                             Task { await notifications.markAllRead() }
                         } label: {
-                            Label("Mark All as Read", systemImage: "checkmark.circle")
+                            Label("Mark all as read", systemImage: "checkmark.circle")
                         }
                     }
 
@@ -356,7 +356,7 @@ private struct NotificationFormRow: View {
         .contextMenu {
             if !item.read {
                 Button(action: onMarkRead) {
-                    Label("Mark as Read", systemImage: "checkmark.circle")
+                    Label("Mark as read", systemImage: "checkmark.circle")
                 }
             }
             Button(role: .destructive, action: onDismiss) {

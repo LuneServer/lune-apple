@@ -183,7 +183,7 @@ struct BackdropCard: View {
     var eyebrow: String?
     let artworkPath: String?
     var progress: Double?
-    /// "42m left", "NEXT UP" or a runtime, on the artwork's bottom-right.
+    /// "42m left", "Up next" or a runtime, on the artwork's bottom-right.
     var trailingBadge: String?
     var isWatched = false
     var width: CGFloat

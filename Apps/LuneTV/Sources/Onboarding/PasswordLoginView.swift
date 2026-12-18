@@ -40,7 +40,7 @@ struct PasswordLoginView: View {
                 LuneSurfaceCard(padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(requiresTOTP ? "Two-Factor Verification" : "Sign In to Lune")
+                            Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
@@ -151,7 +151,7 @@ struct PasswordLoginView: View {
                                 LunePrimaryButton(
                                     isSubmitting
                                         ? "Signing In…"
-                                        : (requiresTOTP ? "Verify & Sign In" : "Sign In"),
+                                        : (requiresTOTP ? "Verify & sign in" : "Sign In"),
                                     systemImage: isSubmitting ? nil : "arrow.right"
                                 ) {
                                     submit()
@@ -167,12 +167,12 @@ struct PasswordLoginView: View {
                                         focusedField = .username
                                     }
                                 } else {
-                                    LuneSecondaryGlassButton("Pair with QR Code", systemImage: "qrcode", minHeight: 60) {
+                                    LuneSecondaryGlassButton("Pair with QR code", systemImage: "qrcode", minHeight: 60) {
                                         onBackToPairing()
                                     }
                                 }
 
-                                LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack", minHeight: 60) {
+                                LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                     Task {
                                         await session.signOut(disconnectServer: true)
                                     }

@@ -31,7 +31,7 @@ struct PlayerSkipPill: View {
                     .buttonStyle(LunePrimaryCTAStyle())
 
                     if isCountingDown {
-                        Button("Keep Watching", action: onKeepWatching)
+                        Button("Keep watching", action: onKeepWatching)
                             .font(.footnote.weight(.semibold))
                             .buttonStyle(.glass)
                     }
@@ -129,13 +129,13 @@ struct PlayerUpNextOverlay: View {
             HStack(spacing: 12) {
                 Button(action: onPlayNext) {
                     UpNextPlayNextLabel(
-                        title: shownSeconds.map { "Play Next in \($0)" } ?? "Play Next",
+                        title: shownSeconds.map { "Play next in \($0)" } ?? "Play next",
                         progress: progress
                     )
                 }
                 .buttonStyle(.plain)
 
-                Button(phase == .credits ? "Watch Credits" : "Cancel", action: onDismiss)
+                Button(phase == .credits ? "Watch credits" : "Cancel", action: onDismiss)
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.glass)
                     .controlSize(.large)
@@ -295,7 +295,7 @@ struct PlayerSubtitleStyleMenu: View {
                 onSelect(next)
             }
         } label: {
-            Label("Subtitle Style", systemImage: "textformat.size")
+            Label("Subtitle style", systemImage: "textformat.size")
         }
     }
 }

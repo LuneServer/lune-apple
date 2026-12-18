@@ -79,10 +79,10 @@ struct SeriesDetailView: View {
                 LoadingStateView(message: "Loading \(seriesTitle)…")
             } else {
                 MessageStateView(
-                    title: "Couldn't Load \(seriesTitle)",
+                    title: "Couldn't load \(seriesTitle)",
                     message: errorMessage ?? "Something went wrong.",
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await loadData() }
                 }
@@ -256,7 +256,7 @@ struct SeriesDetailView: View {
         Menu {
             if let episode = primaryEpisode,
                (episode.progress?.positionMS ?? 0) > 0, episode.progress?.completed != true {
-                Button("Start Over", systemImage: "arrow.counterclockwise") {
+                Button("Start over", systemImage: "arrow.counterclockwise") {
                     router.play(itemID: episode.item.id, title: "\(detail.title) · \(episode.item.title)", startPositionMs: 0)
                 }
             }
@@ -271,7 +271,7 @@ struct SeriesDetailView: View {
             }
 
             Button(
-                allWatched ? "Mark Series Unwatched" : "Mark Series Watched",
+                allWatched ? "Mark series unwatched" : "Mark series watched",
                 systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle"
             ) {
                 Task { await markWatched(detail, seasonNumber: nil, completed: !allWatched) }
@@ -306,7 +306,7 @@ struct SeriesDetailView: View {
             if let season = selectedSeason {
                 Divider()
                 Button(
-                    selectedSeasonAllWatched ? "Mark Season Unwatched" : "Mark Season Watched",
+                    selectedSeasonAllWatched ? "Mark season unwatched" : "Mark season watched",
                     systemImage: selectedSeasonAllWatched ? "checkmark.circle.fill" : "checkmark.circle"
                 ) {
                     Task { await markWatched(detail, seasonNumber: season.seasonNumber, completed: !selectedSeasonAllWatched) }
@@ -344,14 +344,14 @@ struct SeriesDetailView: View {
                         play(episode, in: detail)
                     }
                     .contextMenu {
-                        Button("Episode Details", systemImage: "info.circle") {
+                        Button("Episode details", systemImage: "info.circle") {
                             navigate(.item(id: episode.item.id))
                         }
-                        Button("Play from Beginning", systemImage: "arrow.counterclockwise") {
+                        Button("Play from the beginning", systemImage: "arrow.counterclockwise") {
                             router.play(itemID: episode.item.id, title: "\(detail.title) · \(episode.item.title)", startPositionMs: 0)
                         }
                         Button(
-                            episode.progress?.completed == true ? "Mark Unwatched" : "Mark Watched",
+                            episode.progress?.completed == true ? "Mark unwatched" : "Mark watched",
                             systemImage: episode.progress?.completed == true ? "circle" : "checkmark.circle"
                         ) {
                             Task { await toggleEpisodeWatched(episode) }

@@ -39,7 +39,7 @@ struct CreateProfileView: View {
                         .listRowBackground(Color.clear)
                 }
 
-                Section("Add Profile") {
+                Section("Add profile") {
                     TextField("Name", text: $name)
                         .textContentType(.name)
                         .autocorrectionDisabled()
@@ -55,16 +55,16 @@ struct CreateProfileView: View {
                 }
 
                 Section {
-                    Toggle("Kids Profile", isOn: $isKids)
+                    Toggle("Kids profile", isOn: $isKids)
 
-                    Picker("Maximum Rating", selection: $maxRating) {
+                    Picker("Maximum rating", selection: $maxRating) {
                         Text(ProfileRules.ratingLabel(maxRating: nil, isKids: isKids)).tag(String?.none)
                         ForEach(ProfileRules.contentRatings, id: \.self) { rating in
                             Text(rating).tag(Optional(rating))
                         }
                     }
                 } header: {
-                    Text("Parental Controls")
+                    Text("Parental controls")
                 } footer: {
                     Text("Titles rated above this, and unrated titles, are hidden from this profile. Profiles have no password and share your libraries. Add a PIN or limit libraries in the Lune web app.")
                 }
@@ -77,7 +77,7 @@ struct CreateProfileView: View {
                 }
             }
             .toggleStyle(.luneSwitch)
-            .navigationTitle("Add Profile")
+            .navigationTitle("Add profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -88,7 +88,7 @@ struct CreateProfileView: View {
                     if isSaving {
                         ProgressView()
                     } else {
-                        Button("Create Profile", action: create)
+                        Button("Create profile", action: create)
                             .disabled(!canCreate)
                     }
                 }
@@ -110,7 +110,7 @@ struct CreateProfileView: View {
                 .clipShape(Circle())
                 .overlay(Circle().strokeBorder(LuneColor.tone.opacity(0.24), lineWidth: 1.5))
 
-            Text(trimmedName.isEmpty ? "New Profile" : trimmedName)
+            Text(trimmedName.isEmpty ? "New profile" : trimmedName)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(trimmedName.isEmpty ? LuneColor.inkMuted : LuneColor.ink)
                 .lineLimit(1)

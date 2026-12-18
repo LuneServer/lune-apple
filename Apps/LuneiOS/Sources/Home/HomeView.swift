@@ -72,14 +72,14 @@ struct HomeView: View {
     private var upNextRows: [UpNextRow] {
         if combineNextUp {
             let combined = LuneClient.combineContinueWatching(continueItems, nextUp: nextUpItems)
-            return combined.isEmpty ? [] : [UpNextRow(title: "Continue Watching", entries: combined)]
+            return combined.isEmpty ? [] : [UpNextRow(title: "Continue watching", entries: combined)]
         }
         var rows: [UpNextRow] = []
         if !continueWatchingEntries.isEmpty {
-            rows.append(UpNextRow(title: "Continue Watching", entries: continueWatchingEntries))
+            rows.append(UpNextRow(title: "Continue watching", entries: continueWatchingEntries))
         }
         if !nextUpEntries.isEmpty {
-            rows.append(UpNextRow(title: "Next Up", entries: nextUpEntries))
+            rows.append(UpNextRow(title: "Next up", entries: nextUpEntries))
         }
         return rows
     }
@@ -119,14 +119,14 @@ struct HomeView: View {
                 LoadingStateView(message: "Loading your universe…")
             } else if let errorMessage, hero == nil && libraryShelves.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load Home",
+                    title: "Couldn't load Home",
                     message: errorMessage,
-                    actionTitle: "Try Again",
+                    actionTitle: "Try again",
                     action: { Task { await loadHome() } }
                 )
             } else if hero == nil && libraryShelves.allSatisfy(\.entries.isEmpty) && watchlistItems.isEmpty {
                 MessageStateView(
-                    title: "Your Library is Ready",
+                    title: "Your library is ready",
                     message: "Add movies, shows or anime to your Lune server to start watching.",
                     actionTitle: "Refresh",
                     action: { Task { await loadHome() } }
@@ -199,7 +199,7 @@ struct HomeView: View {
                 ForEach(rows.shelves) { shelf in
                     if !shelf.entries.isEmpty {
                         MediaShelf(
-                            title: "Recently Added in \(shelf.library.name)",
+                            title: "Recently added in \(shelf.library.name)",
                             seeAllAction: { navigate(.recent(libraryID: shelf.library.id, name: shelf.library.name)) }
                         ) {
                             ForEach(shelf.entries) { entry in
@@ -238,7 +238,7 @@ struct HomeView: View {
                 subtitle: item.kind == "episode" ? LuneShellFormat.recentCardSubtitle(for: item) : timeLabel,
                 artworkPath: item.backdropURL ?? item.posterURL,
                 progress: entry.progress?.fractionCompleted,
-                trailingBadge: entry.isNextUp ? "NEXT UP" : timeLabel,
+                trailingBadge: entry.isNextUp ? "Up next" : timeLabel,
                 width: layout.backdropWidth
             )
         }
@@ -257,14 +257,14 @@ struct HomeView: View {
                 Button {
                     navigate(.series(libraryID: item.libraryID, title: seriesTitle))
                 } label: {
-                    Label("Go to Series", systemImage: "tv")
+                    Label("Go to series", systemImage: "tv")
                 }
             }
             Button(role: .destructive) {
                 Task { await removeFromUpNext(entry) }
             } label: {
                 Label(
-                    entry.isNextUp ? "Remove from Next Up" : "Remove from Continue Watching",
+                    entry.isNextUp ? "Remove from Next up" : "Remove from Continue watching",
                     systemImage: "xmark.circle"
                 )
             }

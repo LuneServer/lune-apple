@@ -529,7 +529,7 @@ private struct SidebarFooterView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .accessibilityLabel("Switch Profile, \(user.displayName)")
+                .accessibilityLabel("Switch profile, \(user.displayName)")
 
                 if showNotifications {
                     Button(action: onNotifications) {

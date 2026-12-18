@@ -110,13 +110,13 @@ struct HomeView: View {
     private var upNextRows: [UpNextRow] {
         if combineNextUp {
             let combined = combinedContinueWatching
-            return combined.isEmpty ? [] : [UpNextRow(title: "Continue Watching", entries: combined)]
+            return combined.isEmpty ? [] : [UpNextRow(title: "Continue watching", entries: combined)]
         }
         var rows: [UpNextRow] = []
         let resume = continueWatchingEntries
-        if !resume.isEmpty { rows.append(UpNextRow(title: "Continue Watching", entries: resume)) }
+        if !resume.isEmpty { rows.append(UpNextRow(title: "Continue watching", entries: resume)) }
         let upNext = nextUpEntries
-        if !upNext.isEmpty { rows.append(UpNextRow(title: "Next Up", entries: upNext)) }
+        if !upNext.isEmpty { rows.append(UpNextRow(title: "Next up", entries: upNext)) }
         return rows
     }
 
@@ -196,13 +196,13 @@ struct HomeView: View {
                 }
             } else if let errorMessage, heroContent == nil && libraryShelves.isEmpty {
                 emptyState(
-                    title: "Couldn't Load Home",
+                    title: "Couldn't load Home",
                     message: errorMessage,
                     showRetry: true
                 )
             } else if heroContent == nil && libraryShelves.isEmpty && watchlistItems.isEmpty {
                 emptyState(
-                    title: "Your Library is Ready",
+                    title: "Your library is ready",
                     message: "Add movies, shows, or anime to your Lune server to start watching.",
                     showRetry: true
                 )
@@ -258,7 +258,7 @@ struct HomeView: View {
                             ForEach(rows.shelves) { shelf in
                                 if !shelf.entries.isEmpty {
                                     MediaShelfView(
-                                        title: "Recently Added in \(shelf.library.name)",
+                                        title: "Recently added in \(shelf.library.name)",
                                         itemSpacing: 36,
                                         seeAllAction: {
                                             navigate(.recent(libraryID: shelf.library.id, name: shelf.library.name))
@@ -404,7 +404,7 @@ struct HomeView: View {
             episodeCode: epCode,
             artworkPath: item.backdropURL ?? item.posterURL,
             progress: entry.progress?.fractionCompleted,
-            trailingBadge: entry.isNextUp ? "NEXT UP" : timeLabel,
+            trailingBadge: entry.isNextUp ? "Up next" : timeLabel,
             width: Self.upNextCardWidth,
             height: Self.upNextCardHeight,
             onFocusChange: { focused in
@@ -436,7 +436,7 @@ struct HomeView: View {
                 )
             } label: {
                 Label(
-                    entry.progress != nil ? "Resume Playback" : "Play",
+                    entry.progress != nil ? "Resume playback" : "Play",
                     systemImage: "play.fill"
                 )
             }
@@ -445,7 +445,7 @@ struct HomeView: View {
                 Button {
                     navigate(.series(libraryID: item.libraryID, title: seriesTitle))
                 } label: {
-                    Label("Go to Series", systemImage: "tv")
+                    Label("Go to series", systemImage: "tv")
                 }
             }
 
@@ -453,7 +453,7 @@ struct HomeView: View {
                 Task { await removeFromUpNext(entry) }
             } label: {
                 Label(
-                    entry.isNextUp ? "Remove from Next Up" : "Remove from Continue Watching",
+                    entry.isNextUp ? "Remove from Next up" : "Remove from Continue watching",
                     systemImage: "xmark.circle"
                 )
             }
@@ -472,7 +472,7 @@ struct HomeView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 720)
             if showRetry {
-                LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                     Task { await loadHome() }
                 }
                 .padding(.top, 8)
@@ -579,7 +579,7 @@ struct HomeView: View {
                 isDualAudio: series.dualAudio ?? false,
                 overview: series.overview,
                 backdropPath: series.backdropURL ?? series.posterURL,
-                primaryLabel: "Open Series",
+                primaryLabel: "Open series",
                 primarySystemImage: "play.tv",
                 playbackRequest: nil,
                 detailDestination: .series(libraryID: series.libraryID, title: series.title)
@@ -786,7 +786,7 @@ struct HomeView: View {
     // MARK: - Watch Together Invites Shelf
 
     private var watchTogetherInvitesShelf: some View {
-        MediaShelfView(title: "Watch Together Invites", itemSpacing: 28) {
+        MediaShelfView(title: "Watch Together invites", itemSpacing: 28) {
             ForEach(together.invites) { invite in
                 HStack(spacing: 22) {
                     ProfileAvatarCircle(

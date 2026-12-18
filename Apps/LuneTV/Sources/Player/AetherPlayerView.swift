@@ -133,7 +133,7 @@ struct AetherPlayerView: View {
             switch self {
             case .info: return "Info"
             case .chapters: return "Chapters"
-            case .mediaInfo: return "Media Info"
+            case .mediaInfo: return "Media info"
             }
         }
     }
@@ -474,7 +474,7 @@ struct AetherPlayerView: View {
                 statusOverlay(engine: engine)
             } else if let initError {
                 errorRecoveryCard(
-                    title: "Player Initialization Error",
+                    title: "Player initialization error",
                     message: initError,
                     canRetry: false
                 )
@@ -1106,13 +1106,13 @@ struct AetherPlayerView: View {
     private func statusOverlay(engine: AetherEngine) -> some View {
         if stoppedByAdmin {
             errorRecoveryCard(
-                title: "Playback Stopped",
+                title: "Playback stopped",
                 message: "This stream was stopped by a server administrator.",
                 canRetry: false
             )
         } else if case .error(let message) = playerState {
             errorRecoveryCard(
-                title: "Playback Error",
+                title: "Playback error",
                 message: message,
                 canRetry: true
             )

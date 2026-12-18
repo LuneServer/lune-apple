@@ -338,7 +338,7 @@ public struct SeriesDetailView: View {
             }
 
             if item.dualAudio == true {
-                LuneGlassPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }
@@ -368,7 +368,7 @@ public struct SeriesDetailView: View {
             )
 
             if detail.dualAudio == true {
-                LuneGlassPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }
@@ -447,7 +447,7 @@ public struct SeriesDetailView: View {
                         startPositionMs: 0
                     )
                 } label: {
-                    Label("Start Over", systemImage: "arrow.counterclockwise")
+                    Label("Start over", systemImage: "arrow.counterclockwise")
                 }
             }
 
@@ -466,7 +466,7 @@ public struct SeriesDetailView: View {
                 Task { await toggleSeriesWatched(detail, seasonNumber: nil, completed: !allWatched) }
             } label: {
                 Label(
-                    allWatched ? "Mark Series Unwatched" : "Mark Series Watched",
+                    allWatched ? "Mark series unwatched" : "Mark series watched",
                     systemImage: allWatched ? "checkmark.circle.fill" : "checkmark.circle"
                 )
             }
@@ -554,7 +554,7 @@ public struct SeriesDetailView: View {
                     }
                 } label: {
                     Label(
-                        selectedSeasonAllWatched ? "Mark Season Unwatched" : "Mark Season Watched",
+                        selectedSeasonAllWatched ? "Mark season unwatched" : "Mark season watched",
                         systemImage: selectedSeasonAllWatched ? "checkmark.circle.fill" : "checkmark.circle"
                     )
                 }

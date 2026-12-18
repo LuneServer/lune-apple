@@ -190,14 +190,14 @@ struct RequestsView: View {
                     systemImage: "calendar",
                     isActive: model.filters.dateFilter != .any
                 ) {
-                    Button("Any Year") { model.filters.dateFilter = .any }
+                    Button("Any year") { model.filters.dateFilter = .any }
                     Button {
                         model.filters.dateFilter = .last90Days
                     } label: {
                         if model.filters.dateFilter == .last90Days {
-                            Label("Last 90 Days", systemImage: "checkmark")
+                            Label("Last 90 days", systemImage: "checkmark")
                         } else {
-                            Text("Last 90 Days")
+                            Text("Last 90 days")
                         }
                     }
                     ForEach(DiscoverFilterCatalog.decades, id: \.self) { decade in
@@ -228,11 +228,11 @@ struct RequestsView: View {
                 // Minimum score picker
                 FilterMenuPill(
                     title: model.filters.minRating.map(ratingSource.minimumScoreLabel) ?? "Score",
-                    dialogTitle: "Minimum Score",
+                    dialogTitle: "Minimum score",
                     systemImage: "star",
                     isActive: model.filters.minRating != nil
                 ) {
-                    Button("Any Score") { model.filters.minRating = nil }
+                    Button("Any score") { model.filters.minRating = nil }
                     ForEach([7, 8, 9], id: \.self) { minimum in
                         Button {
                             model.filters.minRating = minimum
@@ -253,7 +253,7 @@ struct RequestsView: View {
                     systemImage: "globe",
                     isActive: model.filters.language != nil
                 ) {
-                    Button("Any Language") { model.filters.language = nil }
+                    Button("Any language") { model.filters.language = nil }
                     ForEach(DiscoverFilterCatalog.languages) { lang in
                         Button {
                             model.filters.language = lang.code
@@ -410,7 +410,7 @@ struct RequestsView: View {
                     .font(LuneFont.body)
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
-                LunePrimaryButton("Try Again", systemImage: "arrow.clockwise") {
+                LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
                     Task { await model.loadCurrentTab(client: session.client) }
                 }
             }
@@ -563,13 +563,13 @@ private struct RequestDiscoverSheet: View {
         GlassEffectContainer(spacing: 20) {
             HStack(spacing: 20) {
                 if item.inLibrary, let dest = libraryDestination {
-                    LunePrimaryButton("Open in Library", systemImage: "play.fill") {
+                    LunePrimaryButton("Open in library", systemImage: "play.fill") {
                         onOpenInLibrary(dest)
                     }
                     .focused($defaultFocus, equals: .primary)
                 } else if currentStatus == nil {
                     LunePrimaryButton(
-                        isSubmitting ? "Requesting…" : "Request Title",
+                        isSubmitting ? "Requesting…" : "Request title",
                         systemImage: "plus"
                     ) {
                         Task { await submitRequest() }
@@ -578,7 +578,7 @@ private struct RequestDiscoverSheet: View {
                     .focused($defaultFocus, equals: .primary)
                 } else if currentStatus == "pending", let reqID = currentRequestID {
                     LuneSecondaryGlassButton(
-                        isSubmitting ? "Cancelling…" : "Cancel Request",
+                        isSubmitting ? "Cancelling…" : "Cancel request",
                         systemImage: "xmark.circle",
                         minHeight: 60
                     ) {
@@ -705,7 +705,7 @@ private struct ExistingRequestSheet: View {
                         HStack(spacing: 20) {
                             if canDelete {
                                 LuneSecondaryGlassButton(
-                                    isDeleting ? "Removing…" : "Remove Request",
+                                    isDeleting ? "Removing…" : "Remove request",
                                     systemImage: "trash",
                                     minHeight: 60
                                 ) {
@@ -772,7 +772,7 @@ private struct RequestSearchSheet: View {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     VStack(spacing: 16) {
                         LuneHorizonMark(size: 52)
-                        Text("Search for a Movie, Show, or Anime")
+                        Text("Search for a movie, show, or anime")
                             .font(LuneFont.sectionTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text("Type or dictate a title above to request it for your Lune server.")
@@ -785,7 +785,7 @@ private struct RequestSearchSheet: View {
                 } else if let errorMessage, results.isEmpty {
                     VStack(spacing: 16) {
                         LuneHorizonMark(size: 52)
-                        Text("Search Failed")
+                        Text("Search failed")
                             .font(LuneFont.sectionTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text(errorMessage)
@@ -797,7 +797,7 @@ private struct RequestSearchSheet: View {
                 } else if hasSearched && results.isEmpty {
                     VStack(spacing: 16) {
                         LuneHorizonMark(size: 52)
-                        Text("No Matches Found")
+                        Text("No matches found")
                             .font(LuneFont.sectionTitle)
                             .foregroundStyle(LuneColor.ink)
                     }
@@ -823,7 +823,7 @@ private struct RequestSearchSheet: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Request a Title")
+            .searchable(text: $query, prompt: "Request a title")
             .task(id: query) {
                 let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else {

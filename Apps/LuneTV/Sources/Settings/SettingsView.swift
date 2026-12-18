@@ -18,7 +18,7 @@ private enum PreferenceLanguage {
 
     /// Unset audio plays the track the file marks as default.
     static func audioLabel(_ code: String?) -> String {
-        guard let code, !code.isEmpty else { return "File's Default Track" }
+        guard let code, !code.isEmpty else { return "File's default track" }
         return name(code)
     }
 
@@ -39,9 +39,9 @@ private enum AutoSkipSetting: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .intro: return "Skip Intro"
-        case .recap: return "Skip Recap"
-        case .credits: return "Skip Credits"
+        case .intro: return "Skip intro"
+        case .recap: return "Skip recap"
+        case .credits: return "Skip credits"
         }
     }
 
@@ -291,7 +291,7 @@ struct SettingsView: View {
             Section {
                 SettingsSectionHeader("Notifications")
                 Toggle(
-                    "In-App Notifications",
+                    "In-app notifications",
                     isOn: Binding(
                         get: { prefs.isNotificationsEnabled },
                         set: { newValue in
@@ -311,14 +311,14 @@ struct SettingsView: View {
                     showEngineDialog = true
                 } label: {
                     HStack {
-                        Text("Player Engine")
+                        Text("Player engine")
                         Spacer()
                         Text(playerEngine.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Player Engine",
+                    "Player engine",
                     isPresented: $showEngineDialog,
                     titleVisibility: .visible
                 ) {
@@ -333,7 +333,7 @@ struct SettingsView: View {
 
                 if playerEngine == .aether {
                     Toggle(
-                        "Lossless Audio",
+                        "Lossless audio",
                         isOn: Binding(
                             get: { losslessAudio },
                             set: { newValue in
@@ -354,14 +354,14 @@ struct SettingsView: View {
                     showAudioLanguageDialog = true
                 } label: {
                     HStack {
-                        Text("Audio Language")
+                        Text("Audio language")
                         Spacer()
                         Text(PreferenceLanguage.audioLabel(prefs.audioLanguage))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Audio Language",
+                    "Audio language",
                     isPresented: $showAudioLanguageDialog,
                     titleVisibility: .visible
                 ) {
@@ -384,14 +384,14 @@ struct SettingsView: View {
                     showSubtitleLanguageDialog = true
                 } label: {
                     HStack {
-                        Text("Subtitle Language")
+                        Text("Subtitle language")
                         Spacer()
                         Text(PreferenceLanguage.subtitleLabel(prefs.subtitleLanguage))
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Language",
+                    "Subtitle language",
                     isPresented: $showSubtitleLanguageDialog,
                     titleVisibility: .visible
                 ) {
@@ -410,14 +410,14 @@ struct SettingsView: View {
                     showAnimePresetDialog = true
                 } label: {
                     HStack {
-                        Text("Anime Audio & Subtitles")
+                        Text("Anime audio & subtitles")
                         Spacer()
                         Text(prefs.animeAudio.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Anime Audio & Subtitles",
+                    "Anime audio & subtitles",
                     isPresented: $showAnimePresetDialog,
                     titleVisibility: .visible
                 ) {
@@ -430,7 +430,7 @@ struct SettingsView: View {
                 }
 
                 Toggle(
-                    "Always Show Subtitles",
+                    "Always show subtitles",
                     isOn: Binding(
                         get: { prefs.subtitlesEnabled },
                         set: { newValue in
@@ -441,7 +441,7 @@ struct SettingsView: View {
                 )
 
                 Toggle(
-                    "Autoplay Next Episode",
+                    "Autoplay next episode",
                     isOn: Binding(
                         get: { prefs.autoplayNext },
                         set: { newValue in
@@ -452,7 +452,7 @@ struct SettingsView: View {
                 )
 
                 Toggle(
-                    "Combine Next Up",
+                    "Combine Next up",
                     isOn: Binding(
                         get: { prefs.combineNextUp },
                         set: { newValue in
@@ -481,7 +481,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Size",
+                    "Subtitle size",
                     isPresented: $showSubtitleSizeDialog,
                     titleVisibility: .visible
                 ) {
@@ -504,7 +504,7 @@ struct SettingsView: View {
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle Colour",
+                    "Subtitle colour",
                     isPresented: $showSubtitleColorDialog,
                     titleVisibility: .visible
                 ) {
@@ -618,7 +618,7 @@ struct SettingsView: View {
                         showWatchTogetherJoin = true
                     } label: {
                         HStack {
-                            Text("Join a Room")
+                            Text("Join a room")
                             Spacer()
                             if !together.invites.isEmpty {
                                 Label(
@@ -627,7 +627,7 @@ struct SettingsView: View {
                                 )
                                 .foregroundStyle(LuneColor.telemetry)
                             } else {
-                                Label("Enter Code", systemImage: "person.2")
+                                Label("Enter code", systemImage: "person.2")
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -637,14 +637,14 @@ struct SettingsView: View {
                         showWatchTogetherPolicyDialog = true
                     } label: {
                         HStack {
-                            Text("Who Can Invite You")
+                            Text("Who can invite you")
                             Spacer()
                             Text(watchTogetherPolicyLabel(watchTogetherPolicy ?? .everyone))
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .confirmationDialog(
-                        "Who Can Invite You",
+                        "Who can invite you",
                         isPresented: $showWatchTogetherPolicyDialog,
                         titleVisibility: .visible
                     ) {
@@ -666,7 +666,7 @@ struct SettingsView: View {
                         showWatchTogetherPeople = true
                     } label: {
                         HStack {
-                            Text("People & Groups")
+                            Text("People & groups")
                             Spacer()
                             Text("Manage")
                                 .foregroundStyle(.secondary)
@@ -683,7 +683,7 @@ struct SettingsView: View {
                     router.showProfileSwitcher = true
                 } label: {
                     HStack {
-                        Text("Switch Profile")
+                        Text("Switch profile")
                         Spacer()
                         Label((session.currentUser ?? user).displayName, systemImage: "person.2")
                             .foregroundStyle(.secondary)
@@ -696,7 +696,7 @@ struct SettingsView: View {
                     let activeUser = session.currentUser ?? user
                     let activeIcon = activeUser.avatarIcon
                     HStack {
-                        Text("Profile Avatar")
+                        Text("Profile avatar")
                         Spacer()
                         HStack(spacing: 12) {
                             ProfileAvatarCircle(
@@ -727,7 +727,7 @@ struct SettingsView: View {
                     .accessibilityHint("Paired as \(device.label)")
                 }
 
-                Button("Switch Server") {
+                Button("Switch server") {
                     Task {
                         await session.signOut(disconnectServer: true)
                     }
@@ -736,7 +736,7 @@ struct SettingsView: View {
                 Button {
                     showForgetServerDialog = true
                 } label: {
-                    Text("Forget This Server")
+                    Text("Forget this server")
                         .fontWeight(isForgetServerFocused ? .semibold : .regular)
                         .foregroundStyle(isForgetServerFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }
@@ -746,7 +746,7 @@ struct SettingsView: View {
                     isPresented: $showForgetServerDialog,
                     titleVisibility: .visible
                 ) {
-                    Button("Forget Server", role: .destructive) {
+                    Button("Forget server", role: .destructive) {
                         Task { await session.forgetServer() }
                     }
                     Button("Cancel", role: .cancel) {}
@@ -761,7 +761,7 @@ struct SettingsView: View {
                         await session.signOut(disconnectServer: false)
                     }
                 } label: {
-                    Text("Sign Out")
+                    Text("Sign out")
                         .fontWeight(isSignOutFocused ? .semibold : .regular)
                         .foregroundStyle(isSignOutFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }

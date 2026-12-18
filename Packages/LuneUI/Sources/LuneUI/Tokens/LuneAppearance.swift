@@ -21,7 +21,7 @@ public enum LuneAppearance: String, CaseIterable, Identifiable, Sendable {
         #if os(tvOS)
         case .system: return "Match Apple TV"
         #else
-        case .system: return "Match System"
+        case .system: return "Match system"
         #endif
         case .light: return "Light"
         case .dark: return "Dark"

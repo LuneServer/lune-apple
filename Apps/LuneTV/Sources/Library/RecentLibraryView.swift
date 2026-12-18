@@ -34,29 +34,30 @@ struct RecentLibraryView: View {
             } else if let errorMessage, entries.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load Recent Additions")
+                    Text("Couldn't load recent additions")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await loadRecent() }
                     }
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 32) {
+                        // Heading, then the library under it (lune-web's Recently added page);
+                        // never an uppercase kicker above the heading (lune-brand v3).
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("RECENTLY ADDED")
-                                .font(.system(size: 16, weight: .semibold))
-                                .tracking(1.4)
-                                .foregroundStyle(LuneColor.inkSecondary)
-
-                            Text(libraryName)
+                            Text("Recently added")
                                 .font(LuneFont.heroTitle)
                                 .tracking(LuneFont.Tracking.heroTitle)
                                 .foregroundStyle(LuneColor.ink)
+
+                            Text(libraryName)
+                                .font(LuneFont.body)
+                                .foregroundStyle(LuneColor.inkSecondary)
                         }
                         .padding(.horizontal, LuneSpacing.tabRootGridInset)
                         .padding(.top, 48)

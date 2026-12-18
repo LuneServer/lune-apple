@@ -252,7 +252,7 @@ private struct SignedInShellView: View {
             Button("Rejoin") {
                 rejoinTogether(pending)
             }
-            Button("Leave Room", role: .destructive) {
+            Button("Leave room", role: .destructive) {
                 Task { await together.declineRejoin(pending) }
             }
         } message: { pending in
@@ -845,7 +845,7 @@ private struct NeedsSetupView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("Finish Server Setup in a Browser")
+                            Text("Finish server setup in a browser")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
@@ -866,7 +866,7 @@ private struct NeedsSetupView: View {
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "Check Again",
+                                        isChecking ? "Checking…" : "Check again",
                                         systemImage: "arrow.clockwise"
                                     ) {
                                         Task {
@@ -877,7 +877,7 @@ private struct NeedsSetupView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Switch Server", systemImage: "server.rack", minHeight: 60) {
+                                    LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                         Task {
                                             await session.signOut(disconnectServer: true)
                                         }
@@ -952,7 +952,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "I've Enrolled 2FA",
+                                        isChecking ? "Checking…" : "I've enrolled 2FA",
                                         systemImage: "checkmark.shield"
                                     ) {
                                         Task {
@@ -968,7 +968,7 @@ private struct TOTPEnrollmentNoticeView: View {
                                     }
                                     .disabled(isChecking)
 
-                                    LuneSecondaryGlassButton("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
+                                    LuneSecondaryGlassButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
                                         Task {
                                             await session.signOut()
                                         }

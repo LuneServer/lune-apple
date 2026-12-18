@@ -79,7 +79,7 @@ struct CreateProfileView: View {
                 )
                 .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
 
-            Text(trimmedName.isEmpty ? "New Profile" : trimmedName)
+            Text(trimmedName.isEmpty ? "New profile" : trimmedName)
                 .font(.system(size: 40, weight: .semibold))
                 .foregroundStyle(trimmedName.isEmpty ? LuneColor.inkMuted : LuneColor.ink)
                 .lineLimit(1)
@@ -123,7 +123,7 @@ struct CreateProfileView: View {
     private var form: some View {
         Form {
             Section {
-                SettingsSectionHeader("Add Profile")
+                SettingsSectionHeader("Add profile")
 
                 TextField("Name", text: $name)
                     .textContentType(.name)
@@ -143,22 +143,22 @@ struct CreateProfileView: View {
             }
 
             Section {
-                SettingsSectionHeader("Parental Controls")
+                SettingsSectionHeader("Parental controls")
 
-                Toggle("Kids Profile", isOn: $isKids)
+                Toggle("Kids profile", isOn: $isKids)
 
                 Button {
                     showRatingDialog = true
                 } label: {
                     HStack {
-                        Text("Maximum Rating")
+                        Text("Maximum rating")
                         Spacer()
                         Text(ratingLabel)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Maximum Rating",
+                    "Maximum rating",
                     isPresented: $showRatingDialog,
                     titleVisibility: .visible
                 ) {
@@ -182,7 +182,7 @@ struct CreateProfileView: View {
                 Button {
                     create()
                 } label: {
-                    Label(isSaving ? "Creating…" : "Create Profile", systemImage: "person.crop.circle.badge.plus")
+                    Label(isSaving ? "Creating…" : "Create profile", systemImage: "person.crop.circle.badge.plus")
                 }
                 .disabled(!canCreate)
 

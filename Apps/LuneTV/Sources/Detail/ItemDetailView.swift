@@ -309,7 +309,7 @@ public struct ItemDetailView: View {
             }
 
             if item.dualAudio == true {
-                LuneGlassPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }
@@ -369,7 +369,7 @@ public struct ItemDetailView: View {
                 Button {
                     launchPlayback(item: item, startPositionMS: 0)
                 } label: {
-                    Label("Start Over", systemImage: "arrow.counterclockwise")
+                    Label("Start over", systemImage: "arrow.counterclockwise")
                 }
             }
 
@@ -408,7 +408,7 @@ public struct ItemDetailView: View {
                 Task { await toggleWatched(item) }
             } label: {
                 Label(
-                    isWatched ? "Mark Unwatched" : "Mark Watched",
+                    isWatched ? "Mark unwatched" : "Mark watched",
                     systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
                 )
             }
@@ -420,7 +420,7 @@ public struct ItemDetailView: View {
                         expandedPanel = isTracksOpen ? nil : .tracks
                     }
                 } label: {
-                    Label("Audio & Subtitles", systemImage: isTracksOpen ? "captions.bubble.fill" : "captions.bubble")
+                    Label("Audio & subtitles", systemImage: isTracksOpen ? "captions.bubble.fill" : "captions.bubble")
                 }
             }
 
@@ -430,7 +430,7 @@ public struct ItemDetailView: View {
                     expandedPanel = isInfoOpen ? nil : .mediaInfo
                 }
             } label: {
-                Label("Media Info", systemImage: isInfoOpen ? "info.circle.fill" : "info.circle")
+                Label("Media info", systemImage: isInfoOpen ? "info.circle.fill" : "info.circle")
             }
         }
     }

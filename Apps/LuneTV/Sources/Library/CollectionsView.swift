@@ -39,14 +39,14 @@ struct CollectionsView: View {
             } else if let errorMessage, collections.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load Collections")
+                    Text("Couldn't load collections")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await reload() }
                     }
                 }
@@ -56,7 +56,7 @@ struct CollectionsView: View {
                     Image(systemName: LuneShellFormat.collectionsIcon)
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
-                    Text("No Collections Yet")
+                    Text("No collections yet")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("Collections created in Lune will appear here.")

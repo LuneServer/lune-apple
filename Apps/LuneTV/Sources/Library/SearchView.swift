@@ -48,7 +48,7 @@ struct SearchView: View {
             } else if let errorMessage, seriesResults.isEmpty && itemResults.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Search Failed")
+                    Text("Search failed")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
@@ -91,7 +91,7 @@ struct SearchView: View {
 
                         if !itemResults.isEmpty {
                             MediaShelfView(
-                                title: "Movies & Episodes",
+                                title: "Movies & episodes",
                                 subtitle: "\(itemResults.count)",
                                 itemSpacing: 36
                             ) {

@@ -125,7 +125,7 @@ struct WatchTogetherLobbyView: View {
                             HStack(spacing: 18) {
                                 if votedMe {
                                     LuneSecondaryGlassButton(
-                                        busy == .vote ? "Updating…" : "Not Ready Yet",
+                                        busy == .vote ? "Updating…" : "Not ready yet",
                                         systemImage: "checkmark.circle.fill",
                                         isActive: true,
                                         minHeight: 60
@@ -146,7 +146,7 @@ struct WatchTogetherLobbyView: View {
                                     .opacity(me?.canWatch == false ? 0.5 : 1)
                                 }
 
-                                LuneSecondaryGlassButton("Invite People", systemImage: "person.badge.plus", minHeight: 60) {
+                                LuneSecondaryGlassButton("Invite people", systemImage: "person.badge.plus", minHeight: 60) {
                                     onInvite()
                                 }
                                 .focused($focus, equals: .invite)
@@ -160,7 +160,7 @@ struct WatchTogetherLobbyView: View {
 
                         if session.isHost && room.members.count > 1 && votes.voted < votes.total {
                             LuneSecondaryGlassButton(
-                                busy == .start ? "Starting…" : "Start Now for Everyone",
+                                busy == .start ? "Starting…" : "Start now for everyone",
                                 systemImage: "play.circle.fill",
                                 minHeight: 60
                             ) {

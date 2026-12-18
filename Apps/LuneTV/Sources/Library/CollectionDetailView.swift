@@ -52,7 +52,7 @@ struct CollectionDetailView: View {
             } else {
                 VStack(spacing: 24) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load Collection")
+                    Text("Couldn't load collection")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     if let errorMessage {
@@ -63,10 +63,10 @@ struct CollectionDetailView: View {
                     }
                     GlassEffectContainer(spacing: 20) {
                         HStack(spacing: 20) {
-                            LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                            LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                                 Task { await loadCollection() }
                             }
-                            LuneSecondaryGlassButton("Go Back", systemImage: "chevron.left") {
+                            LuneSecondaryGlassButton("Go back", systemImage: "chevron.left") {
                                 dismiss()
                             }
                             .focused($isErrorBackFocused)
@@ -176,11 +176,6 @@ struct CollectionDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 18) {
-                Text("COLLECTION")
-                    .font(LuneFont.pill)
-                    .tracking(1.6)
-                    .foregroundStyle(LuneColor.inkSecondary)
-
                 Text(detail.name)
                     .font(LuneFont.heroTitle)
                     .tracking(LuneFont.Tracking.heroTitle)

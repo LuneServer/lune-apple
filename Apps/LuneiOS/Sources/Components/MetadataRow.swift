@@ -32,7 +32,7 @@ struct MetadataRow: View {
             }
             if isDualAudio {
                 // A static fact about the file: a neutral chip. Lunar Blue marks live activity only.
-                LuneGlassPill("DUAL AUDIO")
+                LuneGlassPill("Dual audio")
             }
         }
     }

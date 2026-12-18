@@ -122,10 +122,10 @@ struct LibraryBrowseView: View {
             LoadingStateView(message: "Loading \(library.name)…")
         } else if let error = model.errorMessage, model.entries.isEmpty {
             MessageStateView(
-                title: "Couldn't Load \(library.name)",
+                title: "Couldn't load \(library.name)",
                 message: error,
                 systemImage: "exclamationmark.triangle",
-                actionTitle: "Try Again"
+                actionTitle: "Try again"
             ) {
                 Task { await refresh() }
             }
@@ -221,12 +221,12 @@ struct LibraryBrowseView: View {
 
     private var emptyState: some View {
         MessageStateView(
-            title: filter.hasActiveFilters ? "No Matching Titles" : "\(library.name) is Empty",
+            title: filter.hasActiveFilters ? "No matching titles" : "\(library.name) is Empty",
             message: filter.hasActiveFilters
                 ? "Try adjusting or clearing your filters."
                 : "Scan this library on your Lune server to populate titles.",
             systemImage: filter.hasActiveFilters ? "line.3.horizontal.decrease.circle" : "film.stack",
-            actionTitle: filter.hasActiveFilters ? "Clear Filters" : nil,
+            actionTitle: filter.hasActiveFilters ? "Clear filters" : nil,
             action: filter.hasActiveFilters ? { filter.resetFilters() } : nil
         )
         .padding(.top, 60)

@@ -128,7 +128,7 @@ enum LuneShellFormat {
 
     /// Recently Added subtitle for a batch of new episodes of a series.
     static func newEpisodesSubtitle(count: Int) -> String {
-        count == 1 ? "1 New Episode" : "\(count) New Episodes"
+        count == 1 ? "1 new episode" : "\(count) new episodes"
     }
 
     static func cardSubtitle(for series: SeriesSummaryDTO) -> String? {
@@ -215,8 +215,8 @@ enum LuneShellFormat {
         switch badge {
         case .resolution: return "Resolution (4K / 1080p)"
         case .hdr: return "HDR / Dolby Vision"
-        case .dualAudio: return "Dual Audio"
-        case .seasons: return "Season Count"
+        case .dualAudio: return "Dual audio"
+        case .seasons: return "Season count"
         case .rating: return "Rating"
         }
     }

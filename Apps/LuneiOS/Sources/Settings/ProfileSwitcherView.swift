@@ -30,7 +30,7 @@ struct ProfileSwitcherView: View {
                 VStack(spacing: 24) {
                     VStack(spacing: 8) {
                         LuneHorizonMark(size: 40, includeClearspace: false)
-                        Text("Who's Watching?")
+                        Text("Who's watching?")
                             .font(.title.weight(.semibold))
                         Text(ProfileRules.switcherSubtitle(
                             profileCount: profiles.count,
@@ -54,7 +54,7 @@ struct ProfileSwitcherView: View {
                             Button {
                                 Task { await loadProfiles() }
                             } label: {
-                                Label("Try Again", systemImage: "arrow.clockwise")
+                                Label("Try again", systemImage: "arrow.clockwise")
                             }
                             .buttonStyle(.glass)
                         }
@@ -103,7 +103,7 @@ struct ProfileSwitcherView: View {
                         Button {
                             showIconPicker = true
                         } label: {
-                            Label("Customize Avatar", systemImage: ProfileIcon.navSymbol(for: session.currentUser?.avatarIcon))
+                            Label("Customize avatar", systemImage: ProfileIcon.navSymbol(for: session.currentUser?.avatarIcon))
                         }
                         .buttonStyle(.glass)
                     }
@@ -160,7 +160,7 @@ struct ProfileSwitcherView: View {
                     .foregroundStyle(LuneColor.ink)
                     .frame(width: 88, height: 88)
                     .glassEffect(.regular, in: Circle())
-                Text("Add Profile")
+                Text("Add profile")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(LuneColor.ink)
             }
@@ -197,7 +197,7 @@ struct ProfileSwitcherView: View {
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                     if profile.isKids {
-                        Text("KIDS")
+                        Text("Kids")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(LuneColor.inkSecondary)
                     }
@@ -300,8 +300,8 @@ private struct ProfileCredentialPrompt: View {
     private var title: String {
         switch mode {
         case .pin: return "Enter \(profile.displayName)'s PIN"
-        case .ownerPIN: return "Enter the Owner's PIN"
-        case .ownerPassword: return "Enter the Owner's Password"
+        case .ownerPIN: return "Enter the owner's PIN"
+        case .ownerPassword: return "Enter the owner's password"
         }
     }
 
@@ -358,7 +358,7 @@ private struct ProfileCredentialPrompt: View {
                     if isSubmitting {
                         ProgressView().frame(maxWidth: .infinity)
                     } else {
-                        Text("Switch Profile").frame(maxWidth: .infinity)
+                        Text("Switch profile").frame(maxWidth: .infinity)
                     }
                 }
                 .buttonStyle(LunePrimaryCTAStyle())
@@ -447,7 +447,7 @@ struct ProfileIconPickerSheet: View {
                 }
                 .padding(20)
             }
-            .navigationTitle(selection == nil ? "Profile Avatar" : "Choose an Avatar")
+            .navigationTitle(selection == nil ? "Profile avatar" : "Choose an avatar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

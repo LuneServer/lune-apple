@@ -110,13 +110,13 @@ struct LibraryBrowseView: View {
             } else if let errorMessage = model.errorMessage, model.entries.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
-                    Text("Couldn't Load \(library.name)")
+                    Text("Couldn't load \(library.name)")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
-                    LuneSecondaryGlassButton("Try Again", systemImage: "arrow.clockwise") {
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
                         Task { await refresh() }
                     }
                 }
@@ -130,7 +130,7 @@ struct LibraryBrowseView: View {
 
                     VStack(spacing: 20) {
                         LuneHorizonMark(size: 56)
-                        Text(filterState.hasActiveFilters ? "No Matching Titles" : "\(library.name) is Empty")
+                        Text(filterState.hasActiveFilters ? "No matching titles" : "\(library.name) is Empty")
                             .font(LuneFont.sectionTitle)
                             .foregroundStyle(LuneColor.ink)
                         Text(
@@ -141,7 +141,7 @@ struct LibraryBrowseView: View {
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
                         if filterState.hasActiveFilters {
-                            LuneSecondaryGlassButton("Clear Filters", systemImage: "xmark") {
+                            LuneSecondaryGlassButton("Clear filters", systemImage: "xmark") {
                                 filterState.resetFilters()
                             }
                             .padding(.top, 8)

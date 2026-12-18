@@ -33,10 +33,10 @@ struct RequestsView: View {
 
                 if let errorMessage = model.errorMessage, model.discoverItems.isEmpty && model.requestsList.isEmpty {
                     MessageStateView(
-                        title: "Couldn't Load Requests",
+                        title: "Couldn't load requests",
                         message: errorMessage,
                         systemImage: "exclamationmark.triangle",
-                        actionTitle: "Try Again",
+                        actionTitle: "Try again",
                         action: { Task { await model.loadCurrentTab(client: session.client) } }
                     )
                     .padding(.top, 60)
@@ -257,12 +257,12 @@ private struct DiscoverFilterBar: View {
                         Button {
                             model.filters.dateFilter = .any
                         } label: {
-                            checkLabel("Any Year", isOn: model.filters.dateFilter == .any)
+                            checkLabel("Any year", isOn: model.filters.dateFilter == .any)
                         }
                         Button {
                             model.filters.dateFilter = .last90Days
                         } label: {
-                            checkLabel("Last 90 Days", isOn: model.filters.dateFilter == .last90Days)
+                            checkLabel("Last 90 days", isOn: model.filters.dateFilter == .last90Days)
                         }
                         Section("Decades") {
                             ForEach(DiscoverFilterCatalog.decades, id: \.self) { decade in
@@ -287,8 +287,8 @@ private struct DiscoverFilterBar: View {
                     }
 
                     Menu {
-                        Picker("Minimum Score", selection: $model.filters.minRating) {
-                            Text("Any Score").tag(Int?.none)
+                        Picker("Minimum score", selection: $model.filters.minRating) {
+                            Text("Any score").tag(Int?.none)
                             ForEach([7, 8, 9], id: \.self) { minimum in
                                 Text(ratingSource.minimumScoreLabel(minimum)).tag(Optional(minimum))
                             }
@@ -303,7 +303,7 @@ private struct DiscoverFilterBar: View {
 
                     Menu {
                         Picker("Language", selection: $model.filters.language) {
-                            Text("Any Language").tag(String?.none)
+                            Text("Any language").tag(String?.none)
                             ForEach(DiscoverFilterCatalog.languages) { language in
                                 Text(language.label).tag(Optional(language.code))
                             }
@@ -471,7 +471,7 @@ private struct RequestDiscoverSheet: View {
             Button {
                 onOpenInLibrary(destination)
             } label: {
-                Label("Open in Library", systemImage: "play.fill")
+                Label("Open in library", systemImage: "play.fill")
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(LunePrimaryCTAStyle())
@@ -479,7 +479,7 @@ private struct RequestDiscoverSheet: View {
             Button {
                 Task { await submitRequest() }
             } label: {
-                Label(isSubmitting ? "Requesting…" : "Request Title", systemImage: "plus")
+                Label(isSubmitting ? "Requesting…" : "Request title", systemImage: "plus")
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(LunePrimaryCTAStyle())
@@ -488,7 +488,7 @@ private struct RequestDiscoverSheet: View {
             Button {
                 Task { await cancelRequest(id: requestID) }
             } label: {
-                Label(isSubmitting ? "Cancelling…" : "Cancel Request", systemImage: "xmark.circle")
+                Label(isSubmitting ? "Cancelling…" : "Cancel request", systemImage: "xmark.circle")
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.glass)
@@ -590,7 +590,7 @@ private struct ExistingRequestSheet: View {
                             Button(role: .destructive) {
                                 Task { await deleteRequest() }
                             } label: {
-                                Label(isDeleting ? "Removing…" : "Remove Request", systemImage: "trash")
+                                Label(isDeleting ? "Removing…" : "Remove request", systemImage: "trash")
                                     .frame(maxWidth: .infinity, minHeight: 34)
                             }
                             .buttonStyle(.glass)
@@ -681,17 +681,17 @@ private struct RequestSearchSheet: View {
             ScrollView {
                 if trimmedQuery.isEmpty {
                     MessageStateView(
-                        title: "Search for a Movie, Show, or Anime",
+                        title: "Search for a movie, show, or anime",
                         message: "Type or dictate a title above to request it for your Lune server."
                     )
                     .padding(.top, 60)
                 } else if isSearching && results.isEmpty {
                     ProgressView().padding(.top, 60)
                 } else if let errorMessage, results.isEmpty {
-                    MessageStateView(title: "Search Failed", message: errorMessage)
+                    MessageStateView(title: "Search failed", message: errorMessage)
                         .padding(.top, 60)
                 } else if hasSearched && results.isEmpty {
-                    MessageStateView(title: "No Matches Found", message: "Try another title or spelling.")
+                    MessageStateView(title: "No matches found", message: "Try another title or spelling.")
                         .padding(.top, 60)
                 } else {
                     let layout = LuneLayout(sizeClass)
@@ -718,12 +718,12 @@ private struct RequestSearchSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .background(LuneColor.canvas.ignoresSafeArea())
-            .navigationTitle("Request a Title")
+            .navigationTitle("Request a title")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: $query,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Request a Title"
+                prompt: "Request a title"
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

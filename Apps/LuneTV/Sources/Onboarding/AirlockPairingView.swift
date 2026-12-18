@@ -135,7 +135,7 @@ struct AirlockPairingView: View {
                                 .disabled(isPairing || !isComplete)
 
                                 LuneSecondaryGlassButton(
-                                    "Change Server",
+                                    "Change server",
                                     systemImage: "server.rack",
                                     minHeight: 60
                                 ) {
@@ -228,7 +228,7 @@ struct AirlockPendingApprovalView: View {
                         LuneStatusDot("Waiting for approval…", tone: .live)
 
                         LuneSecondaryGlassButton(
-                            "Use a Different Server",
+                            "Use a different server",
                             systemImage: "server.rack",
                             minHeight: 60
                         ) {

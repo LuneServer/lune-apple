@@ -99,7 +99,7 @@ struct HeroBannerView: View {
                 }
 
                 if content.isDualAudio {
-                    LuneGlassPill("DUAL AUDIO")
+                    LuneGlassPill("Dual audio")
                 }
             }
 

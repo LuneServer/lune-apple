@@ -241,7 +241,7 @@ struct SignInView: View {
                 .padding(.bottom, 4)
             } content: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(requiresTOTP ? "Two-Factor Verification" : "Sign In to Lune")
+                    Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
                         .font(LuneFont.onboardingTitle)
                         .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
@@ -316,7 +316,7 @@ struct SignInView: View {
                         if isSigningIn {
                             ProgressView().tint(LuneColor.onAccent)
                         }
-                        Text(isSigningIn ? "Signing In…" : (requiresTOTP ? "Verify & Sign In" : "Sign In"))
+                        Text(isSigningIn ? "Signing In…" : (requiresTOTP ? "Verify & sign in" : "Sign In"))
                         if !isSigningIn {
                             Image(systemName: "arrow.right")
                         }
@@ -342,7 +342,7 @@ struct SignInView: View {
                         Button {
                             Task { await session.signOut(disconnectServer: true) }
                         } label: {
-                            Label("Switch Server", systemImage: "server.rack")
+                            Label("Switch server", systemImage: "server.rack")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
@@ -437,7 +437,7 @@ struct ServerNoticeView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch kind {
                     case .needsSetup:
-                        Text("Finish Server Setup in a Browser")
+                        Text("Finish server setup in a browser")
                             .font(LuneFont.onboardingTitle)
                             .tracking(LuneFont.Tracking.onboardingTitle)
                             .foregroundStyle(LuneColor.ink)
@@ -506,13 +506,13 @@ struct ServerNoticeView: View {
     }
 
     private var checkTitle: String {
-        if case .needsSetup = kind { return "Check Again" }
-        return "I've Enrolled 2FA"
+        if case .needsSetup = kind { return "Check again" }
+        return "I've enrolled 2FA"
     }
 
     private var secondaryTitle: String {
-        if case .needsSetup = kind { return "Switch Server" }
-        return "Sign Out"
+        if case .needsSetup = kind { return "Switch server" }
+        return "Sign out"
     }
 
     private func check() {
@@ -550,9 +550,9 @@ struct AirlockPairingView: View {
 
     private var title: String {
         switch prompt.reason {
-        case .required: "Enter Pairing Code"
-        case .deviceRemoved: "Pair This Device Again"
-        case .approvalDenied: "Pairing Wasn't Approved"
+        case .required: "Enter pairing code"
+        case .deviceRemoved: "Pair this device again"
+        case .approvalDenied: "Pairing wasn't approved"
         }
     }
 
@@ -617,14 +617,14 @@ struct AirlockPairingView: View {
                             if isPairing {
                                 ProgressView().tint(LuneColor.onAccent)
                             }
-                            Text(isPairing ? "Pairing…" : "Pair This Device")
+                            Text(isPairing ? "Pairing…" : "Pair this device")
                         }
                         .frame(maxWidth: .infinity, minHeight: 34)
                     }
                     .buttonStyle(LunePrimaryCTAStyle())
                     .disabled(isPairing || !AirlockPairingCode.isComplete(code))
 
-                    Button("Change Server") {
+                    Button("Change server") {
                         session.cancelAirlockPairing()
                     }
                     .font(.subheadline.weight(.medium))
@@ -696,7 +696,7 @@ struct AirlockPendingApprovalView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button("Use a Different Server") {
+                Button("Use a different server") {
                     session.cancelAirlockPairing()
                 }
                 .font(.subheadline.weight(.medium))

@@ -17,7 +17,7 @@ struct PlayerInfoSheet: View {
             switch self {
             case .info: return "Info"
             case .chapters: return "Chapters"
-            case .mediaInfo: return "Media Info"
+            case .mediaInfo: return "Media info"
             }
         }
     }

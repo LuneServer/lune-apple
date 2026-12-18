@@ -286,7 +286,7 @@ struct LunePlayerView: View {
 
                 statusOverlay
             } else if let initError {
-                errorCard(title: "Couldn't Start the Player", message: initError, canRetry: false)
+                errorCard(title: "Couldn't start the player", message: initError, canRetry: false)
             } else {
                 ProgressView()
                     .controlSize(.large)
@@ -620,7 +620,7 @@ struct LunePlayerView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
-        .accessibilityLabel("Audio & Subtitles")
+        .accessibilityLabel("Audio & subtitles")
     }
 
     /// Size and colour pickers plus Background / Outline toggles; applies at once and saves to
@@ -677,11 +677,11 @@ struct LunePlayerView: View {
     private var transportControls: some View {
         GlassEffectContainer(spacing: 28) {
             HStack(spacing: 28) {
-                transportButton("gobackward.10", size: 24, label: "Back 10 Seconds") { skip(by: -10) }
+                transportButton("gobackward.10", size: 24, label: "Back 10 seconds") { skip(by: -10) }
                 transportButton(isPlaying ? "pause.fill" : "play.fill", size: 34, label: isPlaying ? "Pause" : "Play") {
                     togglePlayPause()
                 }
-                transportButton("goforward.10", size: 24, label: "Forward 10 Seconds") { skip(by: 10) }
+                transportButton("goforward.10", size: 24, label: "Forward 10 seconds") { skip(by: 10) }
             }
         }
         .opacity(scrubTarget == nil ? 1 : 0)
@@ -761,9 +761,9 @@ struct LunePlayerView: View {
     @ViewBuilder
     private var statusOverlay: some View {
         if stoppedByAdmin {
-            errorCard(title: "Playback Stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
+            errorCard(title: "Playback stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
         } else if case .error(let message) = playerState {
-            errorCard(title: "Playback Error", message: message, canRetry: true)
+            errorCard(title: "Playback error", message: message, canRetry: true)
         } else if playerState == .loading || isBuffering || playerState == .idle {
             ProgressView()
                 .controlSize(.large)

@@ -204,7 +204,7 @@ struct CastShelf: View {
 
     var body: some View {
         if showsTitle {
-            DetailSection(title: "Cast & Crew") { shelf }
+            DetailSection(title: "Cast & crew") { shelf }
         } else {
             shelf
         }
@@ -468,7 +468,7 @@ struct MediaInfoSheet: View {
             List {
                 MediaInfoSections(item: item, playbackPlan: playbackPlan)
             }
-            .navigationTitle("Media Info")
+            .navigationTitle("Media info")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -506,9 +506,9 @@ struct MediaInfoSections: View {
                     }
                     LabeledContent("Video", value: MediaStreamLabels.videoDelivery(plan))
                     LabeledContent("Audio", value: MediaStreamLabels.audioDelivery(plan))
-                    LabeledContent("Hardware Accel", value: MediaStreamLabels.hardwareAcceleration(plan))
+                    LabeledContent("Hardware accel", value: MediaStreamLabels.hardwareAcceleration(plan))
                 } header: {
-                    Text("Playback Session")
+                    Text("Playback session")
                 } footer: {
                     if !plan.reason.isEmpty { Text(plan.reason) }
                 }
@@ -531,15 +531,15 @@ struct MediaInfoSections: View {
                 }
             }
 
-            Section("File & Technical Specs") {
+            Section("File & technical specs") {
                 LabeledContent("Container", value: item.container?.uppercased() ?? "—")
                 LabeledContent("Resolution", value: resolutionText)
-                LabeledContent("Dynamic Range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
+                LabeledContent("Dynamic range", value: DetailFormatting.hdrLabel(item.videoHDR) ?? "SDR")
                 LabeledContent("Bitrate", value: DetailFormatting.bitrateLabel(item.bitrate) ?? "—")
-                LabeledContent("File Size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
+                LabeledContent("File size", value: DetailFormatting.fileSizeLabel(item.fileSize) ?? "—")
                 LabeledContent("Duration", value: DetailFormatting.durationLabel(ms: item.durationMS) ?? "—")
                 if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
-                    LabeledContent("Release Group", value: releaseGroup)
+                    LabeledContent("Release group", value: releaseGroup)
                 }
                 if let tmdbID = item.tmdbID, !tmdbID.isEmpty {
                     LabeledContent("TMDB ID", value: tmdbID)
@@ -551,12 +551,12 @@ struct MediaInfoSections: View {
             .luneTabular()
 
             if !videoStreams.isEmpty {
-                Section("Video Streams") {
+                Section("Video streams") {
                     ForEach(videoStreams) { streamRow($0) }
                 }
             }
             if !audioStreams.isEmpty {
-                Section("Audio Streams") {
+                Section("Audio streams") {
                     ForEach(audioStreams) { streamRow($0) }
                 }
             }

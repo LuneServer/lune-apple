@@ -29,16 +29,16 @@ struct CollectionsView: View {
                 LoadingStateView(message: "Loading collections…")
             } else if let errorMessage, collections.isEmpty {
                 MessageStateView(
-                    title: "Couldn't Load Collections",
+                    title: "Couldn't load collections",
                     message: errorMessage,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await reload() }
                 }
             } else if collections.isEmpty {
                 MessageStateView(
-                    title: "No Collections Yet",
+                    title: "No collections yet",
                     message: "Collections appear once your server groups related films together.",
                     systemImage: LuneShellFormat.collectionsIcon
                 )
@@ -149,10 +149,10 @@ struct CollectionDetailView: View {
                 LoadingStateView(message: "Loading collection…")
             } else {
                 MessageStateView(
-                    title: "Couldn't Load Collection",
+                    title: "Couldn't load collection",
                     message: errorMessage ?? "Something went wrong.",
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await load() }
                 }

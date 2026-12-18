@@ -93,7 +93,7 @@ struct WatchTogetherJoinView: View {
 
                         codeSlots
 
-                    TextField("Room Code", text: $code)
+                    TextField("Room code", text: $code)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .keyboardType(.asciiCapable)

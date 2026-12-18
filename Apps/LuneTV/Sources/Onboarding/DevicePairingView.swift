@@ -145,7 +145,7 @@ struct DevicePairingView: View {
                                 HStack(spacing: 18) {
                                     if pairing == nil || isExpired {
                                         LunePrimaryButton(
-                                            isStarting ? "Generating…" : "Generate New Code",
+                                            isStarting ? "Generating…" : "Generate new code",
                                             systemImage: "arrow.clockwise"
                                         ) {
                                             Task { await startPairing() }
@@ -154,7 +154,7 @@ struct DevicePairingView: View {
                                     }
 
                                     LuneSecondaryGlassButton(
-                                        "Sign in with Password",
+                                        "Sign in with password",
                                         systemImage: "key.fill",
                                         minHeight: 60
                                     ) {
@@ -162,7 +162,7 @@ struct DevicePairingView: View {
                                     }
 
                                     LuneSecondaryGlassButton(
-                                        "Switch Server",
+                                        "Switch server",
                                         systemImage: "server.rack",
                                         minHeight: 60
                                     ) {

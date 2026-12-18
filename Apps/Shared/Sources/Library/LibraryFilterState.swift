@@ -10,7 +10,7 @@ enum LibrarySortOption: String, CaseIterable, Sendable, Hashable {
     var label: String {
         switch self {
         case .title: return "Title A–Z"
-        case .recent: return "Recently Added"
+        case .recent: return "Recently added"
         case .year: return "Year"
         case .rating: return "Rating"
         }
@@ -26,7 +26,7 @@ enum LibraryWatchedFilter: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .all: return "Watched"
         case .unwatched: return "Unwatched"
-        case .watched: return "Watched Only"
+        case .watched: return "Watched only"
         }
     }
 }

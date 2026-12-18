@@ -294,7 +294,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
         }
 
         let qualityPresets: [(title: String, bitrate: Int64?)] = [
-            ("Auto (Original)", nil),
+            ("Auto (original)", nil),
             ("4K · 20 Mbps", 20_000_000),
             ("1080p · 10 Mbps", 10_000_000),
             ("720p · 4 Mbps", 4_000_000),
@@ -413,7 +413,7 @@ public struct LunePlayerViewController: UIViewControllerRepresentable {
             .frame(maxHeight: .infinity, alignment: .top)
             .preferredColorScheme(.dark)
         )
-        mediaInfoVC.title = "Media Info"
+        mediaInfoVC.title = "Media info"
         mediaInfoVC.view.backgroundColor = .clear
         mediaInfoVC.preferredContentSize = CGSize(width: 1920, height: panelHeight)
         tabs.append(mediaInfoVC)
@@ -726,7 +726,7 @@ struct PlayerChaptersTabView: View {
 }
 
 /// Compact, non-scrolling Liquid Glass technical summary strip for `AVPlayerViewController`'s
-/// swipe-down "Media Info" tab, hovering cleanly above the playback area.
+/// swipe-down "Media info" tab, hovering cleanly above the playback area.
 struct PlayerMediaInfoTabView: View {
     let item: MediaItemDetailDTO
     let plan: PlaybackPlan?
@@ -860,7 +860,7 @@ struct PlayerMediaInfoTabView: View {
                 specRow("Subtitles", subtitleSummaryValue)
                 specRow("Tracks", "\(audioCount) audio · \(subCount) sub")
                 if let size = DetailFormatting.fileSizeLabel(item.fileSize) {
-                    specRow("File Size", size)
+                    specRow("File size", size)
                 } else if let group = item.releaseGroup, !group.isEmpty {
                     specRow("Release", group)
                 }

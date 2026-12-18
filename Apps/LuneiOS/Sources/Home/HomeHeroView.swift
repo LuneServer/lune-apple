@@ -109,7 +109,7 @@ struct HomeHeroContent: Hashable {
             self.isDualAudio = series.dualAudio ?? false
             self.overview = series.overview
             self.backdropPath = series.backdropURL ?? series.posterURL
-            self.primaryLabel = "Open Series"
+            self.primaryLabel = "Open series"
             self.primarySystemImage = "play.tv"
             self.playbackRequest = nil
             self.detailDestination = .series(libraryID: series.libraryID, title: series.title)
@@ -192,7 +192,7 @@ struct HomeHeroView: View {
                         LuneGlassPill(pill)
                     }
                     if content.isDualAudio {
-                        LuneGlassPill("DUAL AUDIO")
+                        LuneGlassPill("Dual audio")
                     }
                 }
 

@@ -287,7 +287,7 @@ struct NativePlayerView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
-        .accessibilityLabel("Audio & Subtitles")
+        .accessibilityLabel("Audio & subtitles")
         .accessibilityIdentifier("lune.player.tracks")
     }
 
@@ -357,7 +357,7 @@ struct NativePlayerView: View {
                 .allowsHitTesting(false)
         case .failed(let message):
             PlayerErrorCard(
-                title: "Playback Error",
+                title: "Playback error",
                 message: message,
                 onRetry: {
                     Task {
@@ -375,7 +375,7 @@ struct NativePlayerView: View {
             )
         case .stoppedByAdmin:
             PlayerErrorCard(
-                title: "Playback Stopped",
+                title: "Playback stopped",
                 message: "This stream was stopped by a server administrator.",
                 onRetry: nil,
                 onClose: close

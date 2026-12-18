@@ -61,10 +61,10 @@ struct ItemDetailView: View {
                 LoadingStateView(message: "Loading details…")
             } else {
                 MessageStateView(
-                    title: "Couldn't Load Title",
+                    title: "Couldn't load title",
                     message: errorMessage ?? "Something went wrong.",
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try Again"
+                    actionTitle: "Try again"
                 ) {
                     Task { await loadData() }
                 }
@@ -294,7 +294,7 @@ struct ItemDetailView: View {
     private func moreMenu(_ item: MediaItemDetailDTO) -> some View {
         Menu {
             if isInProgress {
-                Button("Start Over", systemImage: "arrow.counterclockwise") {
+                Button("Start over", systemImage: "arrow.counterclockwise") {
                     launchPlayback(item, startPositionMS: 0)
                 }
             }
@@ -311,7 +311,7 @@ struct ItemDetailView: View {
             }
 
             Button(
-                isWatched ? "Mark Unwatched" : "Mark Watched",
+                isWatched ? "Mark unwatched" : "Mark watched",
                 systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
             ) {
                 Task { await toggleWatched(item) }
@@ -321,7 +321,7 @@ struct ItemDetailView: View {
                 tracksMenu(item)
             }
 
-            Button("Media Info", systemImage: "info.circle") {
+            Button("Media info", systemImage: "info.circle") {
                 showMediaInfo = true
             }
         } label: {
@@ -361,7 +361,7 @@ struct ItemDetailView: View {
                 .pickerStyle(.menu)
             }
         } label: {
-            Label("Audio & Subtitles", systemImage: selectedSubtitleIndex == nil ? "captions.bubble" : "captions.bubble.fill")
+            Label("Audio & subtitles", systemImage: selectedSubtitleIndex == nil ? "captions.bubble" : "captions.bubble.fill")
         }
         .menuActionDismissBehavior(.disabled)
     }
@@ -420,11 +420,11 @@ struct ItemDetailView: View {
                             let start = episode.progress?.completed == true ? 0 : episode.progress?.positionMS
                             router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: start)
                         }
-                        Button("Play from Beginning", systemImage: "arrow.counterclockwise") {
+                        Button("Play from the beginning", systemImage: "arrow.counterclockwise") {
                             router.play(itemID: episode.item.id, title: episode.item.title, startPositionMs: 0)
                         }
                         Button(
-                            episode.progress?.completed == true ? "Mark Unwatched" : "Mark Watched",
+                            episode.progress?.completed == true ? "Mark unwatched" : "Mark watched",
                             systemImage: episode.progress?.completed == true ? "circle" : "checkmark.circle"
                         ) {
                             Task { await toggleEpisodeWatched(episode) }

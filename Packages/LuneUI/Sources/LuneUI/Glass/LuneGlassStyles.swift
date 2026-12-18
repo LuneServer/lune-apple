@@ -215,7 +215,7 @@ extension View {
 
 // MARK: - Secondary Glass Button
 
-/// Secondary action as a system Liquid Glass capsule ("Details", "Start Over", "Switch Server",
+/// Secondary action as a system Liquid Glass capsule ("Details", "Start over", "Switch Server",
 /// filter pills), the same material as `LuneGlassMenu` and `LuneGlassNavPill`.
 ///
 /// On tvOS the focused button turns into the white focus platter and lifts, and its label switches
