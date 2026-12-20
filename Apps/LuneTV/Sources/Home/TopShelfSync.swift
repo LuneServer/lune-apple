@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import LuneKit
 
@@ -56,7 +57,9 @@ actor TopShelfSync {
                            let diskData = try? Data(contentsOf: cachedURL) {
                             rawData = diskData
                         } else {
-                            rawData = await fetchArtwork(path)
+                            // Top Shelf base images render at 1920×1080; card-only fallbacks at 1280×720.
+                            let targetWidth: CGFloat = needsBase ? 1920 : 1280
+                            rawData = await fetchArtwork(ArtworkSizing.sizedPath(path, pixelWidth: targetWidth))
                         }
                         guard !Task.isCancelled, let raw = rawData else { return [] }
 

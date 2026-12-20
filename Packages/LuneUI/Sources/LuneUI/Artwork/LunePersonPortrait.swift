@@ -67,7 +67,8 @@ public struct LunePersonPortrait: View {
                 path: artworkPath,
                 contentMode: .fill,
                 fallbackMonogram: monogram,
-                fallbackMarkSize: size * 0.30
+                fallbackMarkSize: size * 0.30,
+                knownSize: CGSize(width: size, height: size)
             )
             .frame(width: size, height: size)
             .clipped()

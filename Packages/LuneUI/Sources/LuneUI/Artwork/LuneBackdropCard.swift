@@ -95,7 +95,12 @@ public struct LuneBackdropCard: View {
     private var cardButton: some View {
         let button = Button(action: action) {
             ZStack(alignment: .bottom) {
-                LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMarkSize: 56)
+                LuneArtworkImage(
+                    path: artworkPath,
+                    alignment: .top,
+                    fallbackMarkSize: 56,
+                    knownSize: CGSize(width: width, height: height)
+                )
                     .frame(width: width, height: height)
 
                 // Subtle bottom scrim for progress bar contrast
