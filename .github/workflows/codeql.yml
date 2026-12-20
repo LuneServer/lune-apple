@@ -72,8 +72,11 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen and Rosetta
+        # The CodeQL Swift tracer re-runs some system tools as x86_64
+        run: |
+          brew install xcodegen
+          softwareupdate --install-rosetta --agree-to-license
       # Third-party packages (AetherEngine, FFmpeg) are compiled before CodeQL
       # starts tracing: tracing makes their build very slow and it times out.
       # Only this repo's own code is then rebuilt under the tracer below.
