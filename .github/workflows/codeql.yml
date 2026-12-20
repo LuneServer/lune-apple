@@ -34,7 +34,7 @@ jobs:
             exit 0
           fi
           files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
-          if echo "$files" | grep -Eq '\.swift$|^project\.yml$|(^|/)Package\.(swift|resolved)$|^Apps/|^Packages/|^\.github/workflows/codeql\.yml$'; then
+          if echo "$files" | grep -Eq '^Packages/(LuneKit|LuneUI)/|^\.github/workflows/codeql\.yml$'; then
             echo "swift=true" >> "$GITHUB_OUTPUT"
           else
             echo "swift=false" >> "$GITHUB_OUTPUT"
@@ -64,55 +64,32 @@ jobs:
     name: Analyze (swift)
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    # CodeQL cannot trace builds on macOS 27 or with Xcode 27 selected, and does not
-    # support Swift 6.4 (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4).
-    # Stay on macOS 26 with Xcode 26 until the cross-platform Swift scanner ships.
+    # CodeQL cannot trace builds on macOS 27 or with Xcode 27 selected, so stay on
+    # macOS 26 with Xcode 26 (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4).
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
       security-events: write
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      # AetherEngine's PerFrameBenchmark.swift:407 exceeds Xcode 26's default type-checker
-      # scope limit (Xcode 27 compiles it); raise the limit identically in both builds.
-      SWIFT_FLAGS: OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=20000000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      # Third-party packages (AetherEngine, FFmpeg) are compiled before CodeQL
-      # starts tracing: tracing makes their build very slow. Only this repo's own
-      # code is then rebuilt under the tracer below.
-      - name: Prebuild dependencies (untraced)
-        run: |
-          set -euo pipefail
-          DERIVED_DATA="$RUNNER_TEMP/dd"
-          xcodegen generate
-          xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$DERIVED_DATA" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO "$SWIFT_FLAGS" build
-          # Drop this repo's own build intermediates so the traced build recompiles them
-          find "$DERIVED_DATA/Build/Intermediates.noindex" -maxdepth 1 \
-            \( -name 'Lune.build' -o -name 'LuneKit.build' -o -name 'LuneUI.build' \) -exec rm -rf {} +
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: swift
           build-mode: manual
-      - name: Build
+      # Only the first-party packages are built and scanned. The apps (LuneTV, LuneiOS,
+      # Apps/Shared, Top Shelf) depend on AetherEngine and FFmpeg, which take most of an
+      # hour to compile under the CodeQL tracer, and LuneTV needs the Xcode 27 tvOS SDK.
+      - name: Build LuneKit and LuneUI
         run: |
           set -euo pipefail
-          DERIVED_DATA="$RUNNER_TEMP/dd"
-          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$SWIFT_FLAGS")
-          # iOS app (also builds LuneKit, LuneUI and Apps/Shared). The LuneTV app is not built:
-          # it needs the Xcode 27 tvOS SDK (e.g. tabViewSidebarFooter), which CodeQL cannot trace.
-          xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$DERIVED_DATA" "${common[@]}" build
-          # Packages directly, for each platform
           for pkg in LuneKit LuneUI; do
             for dest in 'generic/platform=iOS Simulator' 'generic/platform=tvOS Simulator'; do
-              (cd "Packages/$pkg" && xcodebuild -scheme "$pkg" -destination "$dest" "${common[@]}" build)
+              (cd "Packages/$pkg" && xcodebuild -scheme "$pkg" -destination "$dest" \
+                ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build)
             done
           done
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
