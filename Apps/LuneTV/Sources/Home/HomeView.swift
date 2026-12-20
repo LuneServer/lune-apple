@@ -213,7 +213,10 @@ struct HomeView: View {
                 let rows = dedupedRows
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: Self.shelfStackSpacing) {
+                        // Not lazy: a LazyVStack estimates the height of shelves it hasn't built yet, and a
+                        // quick run of Down presses scrolled to that estimate, past the real end, leaving the
+                        // last shelf stranded mid-screen until focus moved sideways.
+                        VStack(alignment: .leading, spacing: Self.shelfStackSpacing) {
                             if let hero = heroContent {
                                 if canPinFirstUpNextShelf, let firstRow = upNextRows.first {
                                     VStack(alignment: .leading, spacing: Self.heroToUpNextSpacing) {
