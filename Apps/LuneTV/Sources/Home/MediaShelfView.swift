@@ -13,13 +13,18 @@ struct MediaShelfView<Content: View>: View {
     let seeAllHeight: CGFloat
     @ViewBuilder let content: () -> Content
 
-    /// Which card has focus now, and which one had it last. Focus entering the shelf from above or
-    /// below is steered to the remembered card (the first one before the shelf has been visited),
-    /// instead of the card nearest the departing card's centre, which for a wide backdrop card
-    /// above a poster row is several posters along.
-    @FocusState private var focusedIndex: Int?
-    @State private var rememberedIndex = 0
-    @Namespace private var focusNamespace
+    /// Where focus is in the row: a card, by identity, or the trailing See all.
+    private enum ShelfFocus: Hashable {
+        case card(Subview.ID)
+        case seeAll
+    }
+
+    /// Focus now, and where it was last. Up or Down into the shelf lands on the remembered card, or
+    /// the first one if the shelf hasn't been visited or that card has left the row. Left to itself
+    /// the focus engine picks the card nearest the departing card's centre, which below a wide
+    /// Continue Watching card is several posters along.
+    @FocusState private var focus: ShelfFocus?
+    @State private var lastFocus: ShelfFocus?
 
     init(
         title: String,
@@ -42,52 +47,65 @@ struct MediaShelfView<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: headerSpacing) {
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
-                Text(title)
-                    .font(LuneFont.sectionTitle)
-                    .tracking(LuneFont.Tracking.sectionTitle)
-                    .foregroundStyle(LuneColor.ink)
+        Group(subviews: content()) { cards in
+            VStack(alignment: .leading, spacing: headerSpacing) {
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    Text(title)
+                        .font(LuneFont.sectionTitle)
+                        .tracking(LuneFont.Tracking.sectionTitle)
+                        .foregroundStyle(LuneColor.ink)
 
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 21, weight: .regular))
-                        .foregroundStyle(LuneColor.inkMuted)
-                        .luneTabular()
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 80)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: itemSpacing) {
-                    Group(subviews: content()) { cards in
-                        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                            card
-                                .focused($focusedIndex, equals: index)
-                                .prefersDefaultFocus(index == rememberedIndex, in: focusNamespace)
-                        }
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 21, weight: .regular))
+                            .foregroundStyle(LuneColor.inkMuted)
+                            .luneTabular()
                     }
 
-                    // Last in the row, not in the header: a header button sits between two shelves
-                    // and the focus engine's Down press would land on it instead of the next row's cards.
-                    if let seeAllAction {
-                        LuneSecondaryGlassButton("See all", systemImage: "chevron.right") {
-                            seeAllAction()
-                        }
-                        .frame(height: seeAllHeight)
-                    }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 80)
-                .padding(.vertical, rowVerticalPadding)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: itemSpacing) {
+                        ForEach(cards) { card in
+                            card
+                                .focused($focus, equals: .card(card.id))
+                        }
+
+                        // Last in the row, not in the header: a header button sits between two shelves
+                        // and the focus engine's Down press would land on it instead of the next row's cards.
+                        if let seeAllAction {
+                            LuneSecondaryGlassButton("See all", systemImage: "chevron.right") {
+                                seeAllAction()
+                            }
+                            .frame(height: seeAllHeight)
+                            .focused($focus, equals: .seeAll)
+                        }
+                    }
+                    .padding(.horizontal, 80)
+                    .padding(.vertical, rowVerticalPadding)
+                }
+                .scrollClipDisabled()
             }
-            .scrollClipDisabled()
+            .focusSection()
+            // `.userInitiated` applies it to directional moves into the shelf too, not only when focus
+            // is first placed or reset (all `prefersDefaultFocus` covered, so it never steered Down).
+            .defaultFocus($focus, entryFocus(in: cards), priority: .userInitiated)
         }
-        .focusSection()
-        .focusScope(focusNamespace)
-        .onChange(of: focusedIndex) { _, index in
-            if let index { rememberedIndex = index }
+        .onChange(of: focus) { _, newFocus in
+            if let newFocus { lastFocus = newFocus }
+        }
+    }
+
+    private func entryFocus(in cards: SubviewsCollection) -> ShelfFocus? {
+        switch lastFocus {
+        case let .card(id) where cards.contains(where: { $0.id == id }):
+            return lastFocus
+        case .seeAll where seeAllAction != nil:
+            return .seeAll
+        default:
+            return cards.first.map { .card($0.id) }
         }
     }
 }
