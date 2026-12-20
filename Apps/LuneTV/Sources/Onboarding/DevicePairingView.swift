@@ -134,7 +134,7 @@ struct DevicePairingView: View {
                             // Live polling status & countdown
                             statusRow
 
-                            if let message = startError ?? session.lastError {
+                            if let message = errorMessage {
                                 Text(message)
                                     .font(.system(size: 20, weight: .medium))
                                     .foregroundStyle(LuneColor.danger)
@@ -142,34 +142,11 @@ struct DevicePairingView: View {
                             }
 
                             GlassEffectContainer(spacing: 18) {
-                                HStack(spacing: 18) {
-                                    if pairing == nil || isExpired {
-                                        LunePrimaryButton(
-                                            isStarting ? "Generating…" : "Generate new code",
-                                            systemImage: "arrow.clockwise"
-                                        ) {
-                                            Task { await startPairing() }
-                                        }
-                                        .disabled(isStarting)
-                                    }
-
-                                    LuneSecondaryGlassButton(
-                                        "Sign in with password",
-                                        systemImage: "key.fill",
-                                        minHeight: 60
-                                    ) {
-                                        onUsePassword()
-                                    }
-
-                                    LuneSecondaryGlassButton(
-                                        "Switch server",
-                                        systemImage: "server.rack",
-                                        minHeight: 60
-                                    ) {
-                                        Task {
-                                            await session.signOut(disconnectServer: true)
-                                        }
-                                    }
+                                // One row when it fits; otherwise a left-aligned stack, so no label
+                                // is ever cut off or wrapped.
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 18) { actionButtons }
+                                    VStack(alignment: .leading, spacing: 18) { actionButtons }
                                 }
                             }
                             .padding(.top, 8)
@@ -187,10 +164,85 @@ struct DevicePairingView: View {
                 expiresAt = deadline
                 remainingSeconds = max(0, pairing.expiresIn)
                 await runCountdown(until: deadline)
-            } else if !isStarting && startError == nil && session.lastError == nil {
+            } else if !isStarting && startError == nil {
                 await startPairing()
             }
         }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if pairing == nil || isExpired {
+            LunePrimaryButton(
+                isStarting ? "Generating…" : "New code",
+                systemImage: "arrow.clockwise"
+            ) {
+                Task { await startPairing() }
+            }
+            .disabled(isStarting)
+            .fixedSize()
+        }
+
+        LuneSecondaryGlassButton(
+            "Sign in with password",
+            systemImage: "key.fill",
+            minHeight: 60
+        ) {
+            onUsePassword()
+        }
+        .lineLimit(1)
+        .fixedSize()
+
+        LuneSecondaryGlassButton(
+            "Switch server",
+            systemImage: "server.rack",
+            minHeight: 60
+        ) {
+            Task {
+                await session.signOut(disconnectServer: true)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    /// A friendly line for a failed code request, or the session's own message (for example an
+    /// expired sign-in) while no request has failed yet.
+    private var errorMessage: String? {
+        if let startError { return startError }
+        guard let raw = session.lastError, !raw.isEmpty else { return nil }
+        return Self.friendlyMessage(forRaw: raw)
+    }
+
+    private static let genericFailure = "Couldn't get a sign-in code. Try again, or sign in with your password."
+
+    static func friendlyMessage(for error: Error) -> String {
+        switch error as? LuneAPIError {
+        case .networkError?:
+            return "Couldn't reach the server. Check your network, then try again."
+        case .rateLimited?:
+            return "Too many tries. Wait a moment, then get a new code."
+        case .airlockPendingApproval?:
+            return "This Apple TV is waiting for the server owner to approve it."
+        case .airlockDeviceRevoked?:
+            return "This Apple TV was removed from the server. Pair it again to continue."
+        case .deviceExpired?:
+            return "That code expired. Get a new one to sign in."
+        case .deviceDenied?:
+            return "Sign-in was denied. Get a new code to try again."
+        default:
+            return genericFailure
+        }
+    }
+
+    /// Session-level messages arrive as plain strings (server `detail` text), often lowercase.
+    private static func friendlyMessage(forRaw raw: String) -> String {
+        let lowered = raw.lowercased()
+        if lowered.contains("authentication required") || lowered.contains("not signed in") {
+            return "Your sign-in expired. Scan the code or sign in with your password."
+        }
+        guard let first = raw.first else { return genericFailure }
+        return first.uppercased() + raw.dropFirst()
     }
 
     @ViewBuilder
@@ -227,7 +279,7 @@ struct DevicePairingView: View {
         do {
             _ = try await session.startDevicePairing(clientName: "Lune Apple TV")
         } catch {
-            startError = error.localizedDescription
+            startError = Self.friendlyMessage(for: error)
         }
         isStarting = false
     }
