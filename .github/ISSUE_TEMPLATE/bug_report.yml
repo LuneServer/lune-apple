@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in the Apple TV, iPhone or iPad app isn't working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Before you paste anything, remove tokens, URLs containing `token=`, and IP addresses. For security problems, don't use this form. See [SECURITY.md](https://github.com/LuneServer/lune-apple/blob/main/SECURITY.md).
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: App name and version, for example Lune for tvOS 1.2.0 (build 34).
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      description: For example Apple TV 4K (2nd generation), tvOS 26.1.
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: Lune server version
+      description: Shown in the server's web client under Settings.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, what you expected and what happened instead.
+      placeholder: |
+        1. Open …
+        2. Select …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Console or crash logs, if you have them. Remove tokens, `token=` URLs and IPs first.
+      render: text
