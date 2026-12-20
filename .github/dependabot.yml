@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # Swift packages. The only remote dependency, AetherEngine, is declared in
+  # project.yml (XcodeGen), which Dependabot can't read, so bump it by hand.
+  - package-ecosystem: swift
+    directories:
+      - /Packages/LuneKit
+      - /Packages/LuneUI
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      swift-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
