@@ -64,33 +64,36 @@ jobs:
     name: Analyze (swift)
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    runs-on: xcode-27
+    # CodeQL cannot trace builds on macOS 27 or with Xcode 27 selected, and does not
+    # support Swift 6.4 (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4).
+    # Stay on macOS 26 with Xcode 26 until the cross-platform Swift scanner ships.
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read
       security-events: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DERIVED_DATA: ${{ runner.temp }}/dd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install XcodeGen and Rosetta
-        # The CodeQL Swift tracer re-runs some system tools as x86_64
-        run: |
-          brew install xcodegen
-          softwareupdate --install-rosetta --agree-to-license
+      - name: Install XcodeGen
+        run: brew install xcodegen
       # Third-party packages (AetherEngine, FFmpeg) are compiled before CodeQL
-      # starts tracing: tracing makes their build very slow and it times out.
-      # Only this repo's own code is then rebuilt under the tracer below.
+      # starts tracing: tracing makes their build very slow. Only this repo's own
+      # code is then rebuilt under the tracer below.
       - name: Prebuild dependencies (untraced)
         run: |
           set -euo pipefail
           xcodegen generate
           for spec in 'LuneiOS|generic/platform=iOS Simulator' 'LuneTV|generic/platform=tvOS Simulator'; do
             xcodebuild -project Lune.xcodeproj -scheme "${spec%%|*}" -destination "${spec#*|}" \
-              -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+              -derivedDataPath "$DERIVED_DATA" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           done
           # Drop this repo's own build intermediates so the traced build recompiles them
-          find "$RUNNER_TEMP/dd/Build/Intermediates.noindex" -maxdepth 1 \
+          find "$DERIVED_DATA/Build/Intermediates.noindex" -maxdepth 1 \
             \( -name 'Lune.build' -o -name 'LuneKit.build' -o -name 'LuneUI.build' \) -exec rm -rf {} +
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
@@ -99,16 +102,12 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          # The tracer cannot spawn sandbox-exec (used to evaluate package manifests), so
-          # disable the manifest sandbox and reuse the packages resolved before tracing.
-          defaults write com.apple.dt.Xcode IDEPackageSupportDisableManifestSandbox -bool YES
-          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
-                  -disableAutomaticPackageResolution -skipPackagePluginValidation)
+          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
           # Apps (these also build LuneKit and LuneUI as local package dependencies)
           xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" "${common[@]}" build
+            -derivedDataPath "$DERIVED_DATA" "${common[@]}" build
           xcodebuild -project Lune.xcodeproj -scheme LuneTV -destination 'generic/platform=tvOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" "${common[@]}" build
+            -derivedDataPath "$DERIVED_DATA" "${common[@]}" build
           # Packages directly, for each platform
           for pkg in LuneKit LuneUI; do
             for dest in 'generic/platform=iOS Simulator' 'generic/platform=tvOS Simulator'; do
