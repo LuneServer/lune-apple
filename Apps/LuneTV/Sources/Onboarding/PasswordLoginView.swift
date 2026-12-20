@@ -77,6 +77,7 @@ struct PasswordLoginView: View {
                                         .textInputAutocapitalization(.never)
                                         .autocorrectionDisabled()
                                         .textContentType(.username)
+                                        .submitLabel(.next)
                                         .focused($focusedField, equals: .username)
                                         .shadow(
                                             color: focusedField == .username ? LuneColor.tone.opacity(0.24) : .clear,
@@ -84,6 +85,9 @@ struct PasswordLoginView: View {
                                             y: 4
                                         )
                                         .animation(.easeOut(duration: 0.16), value: focusedField == .username)
+                                        .onSubmit {
+                                            focusedField = .password
+                                        }
                                 }
 
                                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
@@ -178,6 +182,10 @@ struct PasswordLoginView: View {
                                     }
                                 }
                             }
+                            // Down from the fields lands on Sign in, the row's first button. Left to itself
+                            // the focus engine picks the button nearest the wide field's centre, the second.
+                            .focusSection()
+                            .defaultFocus($focusedField, .submitButton, priority: .userInitiated)
                         }
                         .padding(.top, 8)
                     }
