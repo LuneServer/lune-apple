@@ -13,6 +13,6 @@ jobs:
     name: LuneKit (Swift Test)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run LuneKit tests
         run: swift test --package-path Packages/LuneKit
