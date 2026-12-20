@@ -96,7 +96,11 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
+          # The tracer cannot spawn sandbox-exec (used to evaluate package manifests), so
+          # disable the manifest sandbox and reuse the packages resolved before tracing.
+          defaults write com.apple.dt.Xcode IDEPackageSupportDisableManifestSandbox -bool YES
+          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO
+                  -disableAutomaticPackageResolution -skipPackagePluginValidation)
           # Apps (these also build LuneKit and LuneUI as local package dependencies)
           xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" "${common[@]}" build
