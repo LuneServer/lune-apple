@@ -13,6 +13,14 @@ struct MediaShelfView<Content: View>: View {
     let seeAllHeight: CGFloat
     @ViewBuilder let content: () -> Content
 
+    /// Which card has focus now, and which one had it last. Focus entering the shelf from above or
+    /// below is steered to the remembered card (the first one before the shelf has been visited),
+    /// instead of the card nearest the departing card's centre, which for a wide backdrop card
+    /// above a poster row is several posters along.
+    @FocusState private var focusedIndex: Int?
+    @State private var rememberedIndex = 0
+    @Namespace private var focusNamespace
+
     init(
         title: String,
         subtitle: String? = nil,
@@ -54,7 +62,13 @@ struct MediaShelfView<Content: View>: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: itemSpacing) {
-                    content()
+                    Group(subviews: content()) { cards in
+                        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                            card
+                                .focused($focusedIndex, equals: index)
+                                .prefersDefaultFocus(index == rememberedIndex, in: focusNamespace)
+                        }
+                    }
 
                     // Last in the row, not in the header: a header button sits between two shelves
                     // and the focus engine's Down press would land on it instead of the next row's cards.
@@ -71,5 +85,9 @@ struct MediaShelfView<Content: View>: View {
             .scrollClipDisabled()
         }
         .focusSection()
+        .focusScope(focusNamespace)
+        .onChange(of: focusedIndex) { _, index in
+            if let index { rememberedIndex = index }
+        }
     }
 }
