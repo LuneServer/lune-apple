@@ -75,7 +75,9 @@ jobs:
       security-events: write
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      DERIVED_DATA: ${{ runner.temp }}/dd
+      # AetherEngine's PerFrameBenchmark.swift:407 exceeds Xcode 26's default type-checker
+      # scope limit (Xcode 27 compiles it); raise the limit identically in both builds.
+      SWIFT_FLAGS: OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -solver-scope-threshold=20000000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install XcodeGen
@@ -86,11 +88,12 @@ jobs:
       - name: Prebuild dependencies (untraced)
         run: |
           set -euo pipefail
+          DERIVED_DATA="$RUNNER_TEMP/dd"
           xcodegen generate
           for spec in 'LuneiOS|generic/platform=iOS Simulator' 'LuneTV|generic/platform=tvOS Simulator'; do
             xcodebuild -project Lune.xcodeproj -scheme "${spec%%|*}" -destination "${spec#*|}" \
               -derivedDataPath "$DERIVED_DATA" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO "$SWIFT_FLAGS" build
           done
           # Drop this repo's own build intermediates so the traced build recompiles them
           find "$DERIVED_DATA/Build/Intermediates.noindex" -maxdepth 1 \
@@ -102,7 +105,8 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
+          DERIVED_DATA="$RUNNER_TEMP/dd"
+          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$SWIFT_FLAGS")
           # Apps (these also build LuneKit and LuneUI as local package dependencies)
           xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" "${common[@]}" build
