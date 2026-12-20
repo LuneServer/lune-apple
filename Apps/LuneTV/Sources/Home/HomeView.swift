@@ -298,7 +298,10 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        .padding(.bottom, 80)
+                        // No padding past the last shelf: the scroll view already keeps the standard 60pt
+                        // bottom safe area, and the shelf's own 18pt row padding leaves the focused card's
+                        // lift and shadow room. An extra 80pt here stranded the last shelf about 160pt
+                        // above the screen's edge, however focus got there.
                     }
                     .scrollEdgeEffectStyle(.soft, for: .top)
                     .contentMargins(.all, 0, for: .scrollContent)
