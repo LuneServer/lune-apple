@@ -73,12 +73,14 @@ public actor ArtworkLoader {
 
     // MARK: - Decoded, Display-Sized Images
 
-    /// Memory-cache key for a path drawn at `pixelSize`. Sizes are bucketed to 64 px so small
-    /// layout differences share one decode.
+    /// Memory-cache key for a path drawn at `pixelSize`. Decode dimensions are bucketed to 64 px
+    /// while the server width bucket (`#w<bucket>`) is always included so a smaller card or
+    /// ambient download is never reused for a larger card or hero.
     public nonisolated static func cacheKey(for pathOrURL: String, pixelSize: CGSize, fill: Bool) -> String {
         let w = Int((pixelSize.width / 64).rounded(.up)) * 64
         let h = Int((pixelSize.height / 64).rounded(.up)) * 64
-        return "\(pathOrURL)#\(w)x\(h)\(fill ? "f" : "t")"
+        let bucketTag = ArtworkSizing.bucketWidth(forPixelWidth: pixelSize.width).map { "#w\($0)" } ?? ""
+        return "\(pathOrURL)\(bucketTag)#\(w)x\(h)\(fill ? "f" : "t")"
     }
 
     /// Synchronous RAM-cache lookup, so revisited screens render artwork on their first frame.
@@ -97,8 +99,14 @@ public actor ArtworkLoader {
         if let existing = inFlightImages[key] {
             return try await existing.value
         }
-        guard let url = await client.resolveURL(pathOrURL) else {
+        guard let resolvedURL = await client.resolveURL(pathOrURL) else {
             throw LuneAPIError.invalidServerURL(pathOrURL)
+        }
+        let url: URL
+        if await client.isSameOrigin(resolvedURL) {
+            url = ArtworkSizing.sizedURL(resolvedURL, pixelWidth: pixelSize.width)
+        } else {
+            url = resolvedURL
         }
 
         // Detached: a card scrolling away cancels its view task, but the decode still lands
@@ -135,6 +143,21 @@ public actor ArtworkLoader {
     public func loadData(for pathOrURL: String) async throws -> Data {
         guard let url = await client.resolveURL(pathOrURL) else {
             throw LuneAPIError.invalidServerURL(pathOrURL)
+        }
+        return try await loadData(for: url)
+    }
+
+    /// Loads image bytes sized for `pixelWidth` when `pathOrURL` resolves to a same-origin
+    /// resizable Lune artwork endpoint; falls back to the unmodified URL otherwise.
+    public func loadData(for pathOrURL: String, pixelWidth: CGFloat) async throws -> Data {
+        guard let resolvedURL = await client.resolveURL(pathOrURL) else {
+            throw LuneAPIError.invalidServerURL(pathOrURL)
+        }
+        let url: URL
+        if await client.isSameOrigin(resolvedURL) {
+            url = ArtworkSizing.sizedURL(resolvedURL, pixelWidth: pixelWidth)
+        } else {
+            url = resolvedURL
         }
         return try await loadData(for: url)
     }

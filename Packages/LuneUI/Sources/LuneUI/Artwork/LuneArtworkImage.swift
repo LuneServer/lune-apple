@@ -68,7 +68,7 @@ public struct LuneArtworkImage: View {
         let pixelSize: CGSize
     }
 
-    /// Device-pixel size the artwork is drawn at, bucketed to 64 px so tiny layout
+    /// Device-pixel size the artwork is drawn at, bucketed to 8 px so tiny layout
     /// differences don't trigger reloads.
     private var pixelSize: CGSize {
         Self.pixelSize(forPointSize: pointSize == .zero ? (knownSize ?? .zero) : pointSize, displayScale: displayScale)
@@ -76,12 +76,16 @@ public struct LuneArtworkImage: View {
 
     /// The decode size (and so the cache key) `LuneArtworkImage` uses for a view laid out at
     /// `pointSize`. Prefetchers must use this to warm exactly the entry the view will read.
+    ///
+    /// Bucketed to 8 px so sub-point layout jitter doesn't trigger reloads without pushing
+    /// rendered widths past the server's width buckets (`160`, `360`, `720`, `1280`, `1920`,
+    /// `2560` — all multiples of 8).
     public static func pixelSize(forPointSize pointSize: CGSize, displayScale: CGFloat) -> CGSize {
         guard pointSize.width > 0, pointSize.height > 0 else { return .zero }
         let scale = max(displayScale, 1)
         return CGSize(
-            width: ((pointSize.width * scale) / 64).rounded(.up) * 64,
-            height: ((pointSize.height * scale) / 64).rounded(.up) * 64
+            width: ((pointSize.width * scale) / 8).rounded(.up) * 8,
+            height: ((pointSize.height * scale) / 8).rounded(.up) * 8
         )
     }
 

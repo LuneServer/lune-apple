@@ -78,7 +78,12 @@ public struct LunePosterCard: View {
     private var cardButton: some View {
         let button = Button(action: action) {
             ZStack(alignment: .bottom) {
-                LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMarkSize: 52)
+                LuneArtworkImage(
+                    path: artworkPath,
+                    alignment: .top,
+                    fallbackMarkSize: 52,
+                    knownSize: CGSize(width: width, height: height)
+                )
                     .frame(width: width, height: height)
 
                 // Top overlay: opt-in badges & watched indicator
