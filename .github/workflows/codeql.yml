@@ -74,6 +74,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install XcodeGen
         run: brew install xcodegen
+      # Third-party packages (AetherEngine, FFmpeg) are compiled before CodeQL
+      # starts tracing: tracing makes their build very slow and it times out.
+      # Only this repo's own code is then rebuilt under the tracer below.
+      - name: Prebuild dependencies (untraced)
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          for spec in 'LuneiOS|generic/platform=iOS Simulator' 'LuneTV|generic/platform=tvOS Simulator'; do
+            xcodebuild -project Lune.xcodeproj -scheme "${spec%%|*}" -destination "${spec#*|}" \
+              -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          done
+          # Drop this repo's own build intermediates so the traced build recompiles them
+          find "$RUNNER_TEMP/dd/Build/Intermediates.noindex" -maxdepth 1 \
+            \( -name 'Lune.build' -o -name 'LuneKit.build' -o -name 'LuneUI.build' \) -exec rm -rf {} +
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: swift
@@ -81,17 +96,16 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          xcodegen generate
-          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+          common=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
           # Apps (these also build LuneKit and LuneUI as local package dependencies)
-          xcodebuild -project Lune.xcodeproj -scheme LuneiOS \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "${common[@]}" build
-          xcodebuild -project Lune.xcodeproj -scheme LuneTV \
-            -destination 'generic/platform=tvOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "${common[@]}" build
+          xcodebuild -project Lune.xcodeproj -scheme LuneiOS -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" "${common[@]}" build
+          xcodebuild -project Lune.xcodeproj -scheme LuneTV -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" "${common[@]}" build
           # Packages directly, for each platform
           for pkg in LuneKit LuneUI; do
             for dest in 'generic/platform=iOS Simulator' 'generic/platform=tvOS Simulator'; do
-              (cd "Packages/$pkg" && xcodebuild -scheme "$pkg" -destination "$dest" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "${common[@]}" build)
+              (cd "Packages/$pkg" && xcodebuild -scheme "$pkg" -destination "$dest" "${common[@]}" build)
             done
           done
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
