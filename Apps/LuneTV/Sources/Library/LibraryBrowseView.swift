@@ -208,12 +208,13 @@ struct LibraryBrowseView: View {
                     .contentMargins(.top, LibraryPreviewBandMetrics.footFade + 40, for: .scrollContent)
                     .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                     .scrollEdgeEffectStyle(.soft, for: .top)
-                    // Coming in from the sidebar lands on the first title, not the filter row above
-                    // it (the focus engine's default, as the top-most control).
-                    .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
                     // Delivered while a descendant (the focused poster) holds focus.
                     .onPlayPauseCommand(perform: playFocusedEntry)
                 }
+                // On the stack, so it governs the filter row too: coming in from the sidebar lands on
+                // the first title, not the filters (the focus engine's default, as the top-most
+                // control).
+                .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
             }
         }
         // The room takes the settled preview's picture, not every poster focus passes over; before
