@@ -7,8 +7,9 @@ import LuneUI
 /// shared `LibraryBrowseModel`; the band's debounced title, lazy synopsis and Play/Pause playback
 /// in the shared `LibraryPreviewModel` (both also used by iOS).
 ///
-/// The band (with the filter row pinned at its foot) is a `safeAreaBar`, so the wall scrolls under
-/// it with the soft top edge and the focus engine keeps the focused row clear of it. Play/Pause on the Siri Remote plays the focused poster.
+/// The band (with the filter row pinned at its foot) sits above the wall, which slides under only
+/// its faded foot; every focused row rests just below it. Play/Pause on the Siri Remote plays the
+/// focused poster.
 struct LibraryBrowseView: View {
     let library: LibraryDTO
 
@@ -154,57 +155,65 @@ struct LibraryBrowseView: View {
                     Spacer(minLength: 0)
                 }
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        LazyVGrid(columns: columns, spacing: 56) {
-                            let prefetchIDs = model.prefetchIDs
-                            ForEach(model.entries) { entry in
-                                card(for: entry)
-                                    .focused($focusedEntryID, equals: entry.id)
-                                    .onAppear {
-                                        if prefetchIDs.contains(entry.id) {
-                                            Task {
-                                                await model.loadMoreIfNeeded(
-                                                    after: entry,
-                                                    client: session.client,
-                                                    filter: filterState
-                                                )
+                // The wall's own frame starts at the band's foot rather than running under a
+                // `safeAreaBar`: the focus engine measures against that frame and ignores the bar's
+                // inset, so scrolling up it would park the focused poster behind the band.
+                VStack(spacing: -LibraryPreviewBandMetrics.footFade) {
+                    previewBand
+                        .zIndex(1)
+
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 24) {
+                            LazyVGrid(columns: columns, spacing: 56) {
+                                let prefetchIDs = model.prefetchIDs
+                                ForEach(model.entries) { entry in
+                                    card(for: entry)
+                                        .focused($focusedEntryID, equals: entry.id)
+                                        .onAppear {
+                                            if prefetchIDs.contains(entry.id) {
+                                                Task {
+                                                    await model.loadMoreIfNeeded(
+                                                        after: entry,
+                                                        client: session.client,
+                                                        filter: filterState
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
+                                }
                             }
-                        }
-                        // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
-                        .padding(.horizontal, LuneSpacing.tabRootGridInset)
-                        // With the bar's spacing, room for a focused poster's lift under the filters.
-                        .padding(.top, 16)
+                            .scrollTargetLayout()
+                            // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
+                            .padding(.horizontal, LuneSpacing.tabRootGridInset)
 
-                        // Non-focusable footer: never put a focusable control here that
-                        // disables or removes itself while loading, or the Siri Remote
-                        // loses focus and the grid appears frozen.
-                        if hasMoreItems {
-                            HStack {
-                                Spacer()
-                                ProgressView()
-                                    .tint(LuneColor.inkSecondary)
-                                    .opacity(model.isLoadingMore ? 1 : 0)
-                                Spacer()
+                            // Non-focusable footer: never put a focusable control here that
+                            // disables or removes itself while loading, or the Siri Remote
+                            // loses focus and the grid appears frozen.
+                            if hasMoreItems {
+                                HStack {
+                                    Spacer()
+                                    ProgressView()
+                                        .tint(LuneColor.inkSecondary)
+                                        .opacity(model.isLoadingMore ? 1 : 0)
+                                    Spacer()
+                                }
+                                .frame(height: 60)
+                                .padding(.top, 12)
                             }
-                            .frame(height: 60)
-                            .padding(.top, 12)
                         }
+                        .padding(.bottom, 80)
                     }
-                    .padding(.bottom, 80)
+                    // Clear of the band's fade, with room for a focused poster's lift; every focused
+                    // row then comes to rest there, whichever way the wall is moving.
+                    .contentMargins(.top, LibraryPreviewBandMetrics.footFade + 40, for: .scrollContent)
+                    .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    // Coming in from the sidebar lands on the first title, not the filter row above
+                    // it (the focus engine's default, as the top-most control).
+                    .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
+                    // Delivered while a descendant (the focused poster) holds focus.
+                    .onPlayPauseCommand(perform: playFocusedEntry)
                 }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, spacing: 24) {
-                    previewBand
-                }
-                // Coming in from the sidebar lands on the first title, not the filter row above
-                // it (the focus engine's default, as the top-most control).
-                .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
-                // Delivered while a descendant (the focused poster) holds focus.
-                .onPlayPauseCommand(perform: playFocusedEntry)
             }
         }
         // The room takes the settled preview's picture, not every poster focus passes over; before
