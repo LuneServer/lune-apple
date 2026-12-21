@@ -70,6 +70,9 @@ struct HeroBannerView: View {
         // dissolves into the room.
         .luneCinemaBand(opensIntoRoom: true)
         .focusSection()
+        // Up from Continue Watching lands on Play/Resume, not Details. Left to itself, geometric
+        // focus routing picks Details because it sits closer to the wide 420pt card's centre.
+        .defaultFocus(primaryFocus, true, priority: .userInitiated)
         .onChange(of: hasFocus, initial: true) { _, focused in
             onFocusChange?(focused)
         }
