@@ -2,6 +2,12 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
+/// Outside the generic band so `LibraryBrowseView` can read it without naming a footer type.
+enum LibraryPreviewBandMetrics {
+    /// The band's foot, where the wall fades in beneath it.
+    static let footFade: CGFloat = 48
+}
+
 /// The fixed band above the library wall: the focused poster's title, a meta line with quiet
 /// chips, a 3-line synopsis and the remote hint. On tvOS focus is hover, so the preview sits
 /// *above* the wall rather than beside it: a left panel would fight the sidebar (a swipe left
@@ -23,8 +29,6 @@ struct LibraryPreviewBand<Footer: View>: View {
 
     /// Copy height: title, meta line, three reserved synopsis lines and the hint, with a little air.
     static var height: CGFloat { 290 }
-    /// The band's foot, where the wall fades in beneath it.
-    private static var footFade: CGFloat { 48 }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -58,7 +62,7 @@ struct LibraryPreviewBand<Footer: View>: View {
                     .mask {
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                     }
-                    .frame(height: Self.footFade)
+                    .frame(height: LibraryPreviewBandMetrics.footFade)
             }
             .ignoresSafeArea(edges: [.top, .horizontal])
             .allowsHitTesting(false)
