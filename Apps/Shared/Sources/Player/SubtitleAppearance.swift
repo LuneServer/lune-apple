@@ -112,10 +112,11 @@ func subtitleStyleMenu(current: SubtitleStyle, onSelect: @escaping @MainActor (S
 extension AuthSession {
     /// Saves a subtitle style picked in the player into the synced preferences.
     func saveSubtitleStyle(_ style: SubtitleStyle) async {
-        guard var prefs = currentUser?.preferences, prefs.subtitleStyle != style else { return }
-        prefs.subtitleStyle = style
+        guard let current = currentPreferences, current.subtitleStyle != style else { return }
+        var edited = current
+        edited.subtitleStyle = style
         // On failure the player keeps showing the picked style for this session and the next
         // pick (or a Settings change) saves it again.
-        _ = try? await updatePreferences(prefs)
+        try? await changePreferences(from: current, to: edited)
     }
 }

@@ -43,6 +43,9 @@ public final class AuthSession {
     }
 
     @ObservationIgnored private var isConnectingToSavedServer = false
+    /// Settings changes not saved yet, oldest first (`changePreferences`).
+    @ObservationIgnored var pendingPreferenceChanges: [PendingPreferenceChange] = []
+    @ObservationIgnored var preferenceSave: Task<Void, Error>?
     public private(set) var state: State = .loading
     public private(set) var serverURL: URL?
     public private(set) var systemInfo: SystemInfo?
@@ -471,29 +474,21 @@ public final class AuthSession {
         }
     }
 
-    /// Updates user display name or playback/UI preferences via `PATCH /api/v1/users/me`.
-    @discardableResult
-    public func updatePreferences(_ preferences: UserPreferences) async throws -> UserDTO {
-        let profile = try await client.updateProfile(preferences: preferences)
-        let updated = profile.asUserDTO
-        currentUser = updated
-        if case .signedIn = state {
-            state = .signedIn(updated)
-        }
-        return updated
-    }
-
     /// Updates the current user's preset profile icon (`""` resets to monogram initial) via `PATCH /api/v1/users/me`
     /// and updates `currentUser` / `state` immediately so navigation bar icons refresh live.
     @discardableResult
     public func updateAvatarIcon(_ icon: String) async throws -> UserDTO {
         let profile = try await client.updateMyAvatarIcon(icon)
         let updated = profile.asUserDTO
-        currentUser = updated
-        if case .signedIn = state {
-            state = .signedIn(updated)
-        }
+        applyUpdatedUser(updated)
         return updated
+    }
+
+    func applyUpdatedUser(_ user: UserDTO) {
+        currentUser = user
+        if case .signedIn = state {
+            state = .signedIn(user)
+        }
     }
 
     /// Signs out on the server (best-effort) and clears Keychain credentials.

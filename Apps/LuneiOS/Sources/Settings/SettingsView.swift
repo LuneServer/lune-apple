@@ -26,6 +26,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var prefs = UserPreferences()
+    /// `prefs` as last saved or sent, to tell what a change changed.
+    @State private var sentPrefs = UserPreferences()
     @State private var didLoadPrefs = false
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     @State private var errorMessage: String?
@@ -94,12 +96,12 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            guard !didLoadPrefs, let current = session.currentUser?.preferences else { return }
-            prefs = current
+            guard !didLoadPrefs, session.currentUser != nil else { return }
+            showSavedPreferences()
             didLoadPrefs = true
         }
         .onChange(of: session.currentUser?.preferences) { _, updated in
-            if let updated { prefs = updated }
+            if updated != nil { showSavedPreferences() }
         }
     }
 
@@ -478,15 +480,25 @@ struct SettingsView: View {
     }
 
     private func save() {
-        let snapshot = prefs
+        let base = sentPrefs
+        let edited = prefs
+        sentPrefs = edited
         Task {
             do {
-                _ = try await session.updatePreferences(snapshot)
-                router.notifyLibraryMutation()
+                try await session.changePreferences(from: base, to: edited)
+                if edited.changesLoadedPages(from: base) { router.notifyLibraryMutation() }
             } catch {
                 errorMessage = error.plainMessage
+                showSavedPreferences()
             }
         }
+    }
+
+    /// Shows what the server has, plus anything still being saved.
+    private func showSavedPreferences() {
+        guard let current = session.currentPreferences else { return }
+        prefs = current
+        sentPrefs = current
     }
 }
 

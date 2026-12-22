@@ -98,6 +98,8 @@ struct AetherPlayerView: View {
         together.activeSession != nil
             && playerState == .ended
             && !isUpNextVisible
+            // Up Next is about to count down; it appears once the film is saved as watched.
+            && !(nextEpisode != nil && autoplayNextEnabled && !upNextDismissed)
             && !hasBlockingPlaybackError
     }
 

@@ -65,6 +65,8 @@ struct SettingsView: View {
     @Environment(WatchTogetherCoordinator.self) private var together
 
     @State private var prefs: UserPreferences
+    /// `prefs` as last saved or sent, to tell what a change changed.
+    @State private var sentPrefs: UserPreferences
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
     @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
     @State private var showEngineDialog = false
@@ -72,7 +74,6 @@ struct SettingsView: View {
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     @State private var showTopShelfStyleDialog = false
     @State private var topShelfStyle: TopShelfStyle = TopShelfStyle.current
-    @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
     @State private var showAudioLanguageDialog = false
@@ -94,6 +95,7 @@ struct SettingsView: View {
     init(user: UserDTO) {
         self.user = user
         _prefs = State(initialValue: user.preferences)
+        _sentPrefs = State(initialValue: user.preferences)
     }
 
     private var appVersionLabel: String {
@@ -127,9 +129,7 @@ struct SettingsView: View {
             }
         }
         .onChange(of: session.currentUser?.preferences) { _, updated in
-            if let updated {
-                prefs = updated
-            }
+            if updated != nil { showSavedPreferences() }
         }
         .sheet(isPresented: $showProfileIconPicker) {
             ProfileIconPickerSheet()
@@ -886,19 +886,27 @@ struct SettingsView: View {
     }
 
     private func savePreferences() {
-        let snapshot = prefs
-        isSaving = true
+        let base = sentPrefs
+        let edited = prefs
+        sentPrefs = edited
         errorMessage = nil
 
         Task {
             do {
-                _ = try await session.updatePreferences(snapshot)
-                router.notifyLibraryMutation()
+                try await session.changePreferences(from: base, to: edited)
+                if edited.changesLoadedPages(from: base) { router.notifyLibraryMutation() }
             } catch {
-                errorMessage = error.plainMessage
+                errorMessage = error.plainMessage.map { "Couldn’t save that. \($0)" }
+                showSavedPreferences()
             }
-            isSaving = false
         }
+    }
+
+    /// Shows what the server has, plus anything still being saved.
+    private func showSavedPreferences() {
+        guard let current = session.currentPreferences else { return }
+        prefs = current
+        sentPrefs = current
     }
 }
 
