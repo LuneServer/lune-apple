@@ -238,8 +238,7 @@ public final class AuthSession {
                 state = .signedOut(systemInfo)
             } else if storedCreds == nil {
                 state = .disconnected
-            } else if let status, (400..<500).contains(status), status != 408, status != 429 {
-                // The server answered and turned this sign-in away.
+            } else if Self.turnsSignInAway(error) {
                 state = .signedOut(systemInfo)
             } else {
                 state = .unreachable(url)
@@ -262,12 +261,20 @@ public final class AuthSession {
             try? await tokenStore.saveServerURL(parsed)
             self.serverURL = parsed
             self.systemInfo = info
-            // Still signed in there (the server had been unreachable): carry on. A sign-in for
-            // another server is dropped here, so its token never goes to this one.
-            if let creds = await client.currentCredentials() {
-                if LuneClient.isSameOrigin(creds.serverURL, as: parsed), !info.setupRequired,
-                   (try? await hydrateCurrentUser()) != nil {
-                    return info
+            await dropSignIn(notFor: parsed)
+            if await client.currentCredentials() != nil {
+                // Still signed in there (the server had been unreachable): carry on.
+                if !info.setupRequired {
+                    do {
+                        try await hydrateCurrentUser()
+                        return info
+                    } catch let error as LuneAPIError where Self.isAirlockAnswer(error) {
+                        throw error
+                    } catch where !Self.turnsSignInAway(error) {
+                        // A timeout or a fault on the server says nothing about the sign-in.
+                        state = .unreachable(parsed)
+                        return info
+                    } catch {}
                 }
                 await client.setCredentials(nil)
             }
@@ -280,12 +287,14 @@ public final class AuthSession {
         } catch let error as LuneAPIError where error.isPlainNotFound || error == .airlockDeviceRevoked {
             // Airlock's stealth 404 (another site's HTML 404 stays an ordinary error below), or
             // this device's token was removed.
+            await dropSignIn(notFor: parsed)
             try? await tokenStore.saveServerURL(parsed)
             serverURL = parsed
             systemInfo = nil
             await requireAirlockPairing(at: parsed, removed: error == .airlockDeviceRevoked)
             return nil
         } catch LuneAPIError.airlockPendingApproval {
+            await dropSignIn(notFor: parsed)
             try? await tokenStore.saveServerURL(parsed)
             serverURL = parsed
             systemInfo = nil
@@ -295,6 +304,23 @@ public final class AuthSession {
             self.lastError = error.plainMessage
             throw error
         }
+    }
+
+    /// Another server has answered, so the person has moved: the old sign-in goes.
+    private func dropSignIn(notFor url: URL) async {
+        guard let creds = await client.currentCredentials(),
+              !LuneClient.isSameOrigin(creds.serverURL, as: url) else { return }
+        await client.setCredentials(nil)
+    }
+
+    /// The server answered and refused the sign-in, rather than failing to answer.
+    private static func turnsSignInAway(_ error: Error) -> Bool {
+        guard let status = (error as? LuneAPIError)?.httpStatus else { return false }
+        return (400..<500).contains(status) && status != 408 && status != 429
+    }
+
+    private static func isAirlockAnswer(_ error: LuneAPIError) -> Bool {
+        error.isPlainNotFound || error == .airlockDeviceRevoked || error == .airlockPendingApproval
     }
 
     // MARK: - Airlock

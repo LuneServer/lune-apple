@@ -225,9 +225,17 @@ public actor LuneClient {
         return octets.count == 4 ? octets : nil
     }
 
+    /// The sign-in, if it belongs to the server requests go to now. After a change of address the
+    /// old one may still be here (that server may only be off), and must never reach the new one.
+    private var credentialsForCurrentServer: StoredCredentials? {
+        guard let credentials, isSameOrigin(credentials.serverURL) else { return nil }
+        return credentials
+    }
+
     /// Returns a valid Bearer access token, proactively refreshing if within 120 seconds of expiry.
+    /// Every token the client sends comes from here or from `performCoalescedRefresh`.
     public func validAccessToken(forceRefresh: Bool = false) async throws -> String {
-        guard let creds = credentials else {
+        guard let creds = credentialsForCurrentServer else {
             throw LuneAPIError.unauthenticated
         }
         if forceRefresh || creds.expiresAt.timeIntervalSinceNow < 120 {
@@ -567,10 +575,6 @@ public actor LuneClient {
         )
         await applyTokenResponse(token)
         return token
-    }
-
-    public func refresh(refreshToken: String) async throws -> TokenResponse {
-        try await performCoalescedRefresh(expectedRefreshToken: refreshToken)
     }
 
     @discardableResult
@@ -1721,7 +1725,14 @@ public actor LuneClient {
         }
 
         let task = Task<TokenResponse, Error> {
+            guard self.credentialsForCurrentServer?.refreshToken == expectedRefreshToken else {
+                throw LuneAPIError.unauthenticated
+            }
             let response: TokenResponse = try await self.sendUnauthenticatedRefresh(refreshToken: expectedRefreshToken)
+            // Signed out, or on to another server, while this was on its way: not to be brought back.
+            guard self.credentialsForCurrentServer?.refreshToken == expectedRefreshToken else {
+                throw LuneAPIError.unauthenticated
+            }
             await self.applyTokenResponse(response)
             return response
         }
@@ -1733,7 +1744,8 @@ public actor LuneClient {
             return result
         } catch {
             refreshTask = nil
-            if let apiError = error as? LuneAPIError, apiError.httpStatus == 401 {
+            if let apiError = error as? LuneAPIError, apiError.httpStatus == 401,
+               credentialsForCurrentServer?.refreshToken == expectedRefreshToken {
                 await setCredentials(nil)
                 onSessionInvalidated?()
             }
@@ -1885,7 +1897,7 @@ public actor LuneClient {
                 .lowercased() == "true"
         )
 
-        if authenticated, response.statusCode == 401, !isPINChallenge, !isWrongPassword, let creds = credentials {
+        if authenticated, response.statusCode == 401, !isPINChallenge, !isWrongPassword, let creds = credentialsForCurrentServer {
             let newToken: String
             if let existingRefresh = refreshTokenAtAttempt, existingRefresh != creds.refreshToken {
                 // Another concurrent request already rotated the tokens.

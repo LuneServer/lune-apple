@@ -706,6 +706,126 @@ extension AirlockNetworkingTests {
             #expect(await store.load() == nil)
         }
 
+        enum WayIn: CaseIterable {
+            /// No Airlock: the sign-in screen, by password or by a code.
+            case password, deviceCode
+            /// Behind Airlock: one code that also signs in, one that doesn't, one that waits for approval.
+            case pairAndSignIn, pairOnly, pendingApproval
+            /// An Airlock that already knows this device and answers "waiting for approval" at once.
+            case alreadyPending
+            case forget
+        }
+
+        @Test("No token from the old server is ever sent to the new one, however you pair or sign in", arguments: WayIn.allCases, [3600.0, -60])
+        func neverSendsOldTokens(way: WayIn, expiresIn: Double) async throws {
+            let store = InMemoryTokenStore()
+            try await store.save(StoredCredentials(
+                serverURL: URL(string: "https://old.example.com")!, sessionID: "s", accessToken: "old-access",
+                refreshToken: "old-refresh", expiresAt: Date().addingTimeInterval(expiresIn)
+            ))
+            let isPending = way == .pendingApproval || way == .alreadyPending
+            if way == .alreadyPending { try await store.saveAirlockCredential(pairedCredential(pending: true, code: "K7M2P9Q3")) }
+            let session = makeSession(store: store)
+            AirlockMockURLProtocol.handler = { reply($0, 503, "") }
+            await session.bootstrap()
+            session.leaveUnreachableServer()
+
+            let hasAirlock = way != .password && way != .deviceCode
+            let recorder = Recorder()
+            AirlockMockURLProtocol.handler = { request in
+                recorder.record(request)
+                let path = request.url!.path
+                if path == "/_airlock/pair" {
+                    return reply(request, 201, #"{"device_id":"dev-1","device_token":"airlock-token-abc123","label":"TV","pending":\#(isPending)}"#)
+                }
+                if hasAirlock {
+                    guard request.value(forHTTPHeaderField: AirlockHeader.token) == airlockToken else { return stealth404(request) }
+                    if isPending, recorder.get("approved") == 0 { return pending403(request) }
+                }
+                switch path {
+                case "/api/v1/system/info": return reply(request, 200, systemInfoJSON)
+                case "/api/v1/auth/pair/redeem" where way == .pairAndSignIn: return reply(request, 200, tokenJSON)
+                case "/api/v1/auth/pair/redeem": return redeemRefusal(request, 401, "pair_ticket_invalid", "no")
+                case "/api/v1/auth/login" where way == .password: return reply(request, 200, tokenJSON)
+                default: return reply(request, 401, #"{"status":401,"detail":"authentication required"}"#)
+                }
+            }
+            defer { AirlockMockURLProtocol.handler = nil }
+
+            try await session.connect(to: "https://lune.example.com")
+            #expect(await store.load() == nil, "the old sign-in is dropped once the new server answers")
+            switch way {
+            case .password:
+                try await session.login(username: "gran", password: "pw")
+            case .deviceCode:
+                _ = try? await session.startDevicePairing()
+            case .pairAndSignIn, .pairOnly:
+                try await session.pairWithAirlock(code: "k7m2 p9q3", deviceName: "TV")
+            case .pendingApproval, .alreadyPending:
+                if way == .pendingApproval { try await session.pairWithAirlock(code: "k7m2 p9q3", deviceName: "TV") }
+                recorder.set("approved", 1)
+                await session.waitForAirlockApproval(initialDelay: 0.01, maxDelay: 0.01)
+            case .forget:
+                await session.forgetServer(retryDelay: 0)
+            }
+
+            let sent = recorder.requests.filter { $0.url?.host == "lune.example.com" }
+            #expect(!sent.isEmpty)
+            for request in sent {
+                let everything = "\(request.url!) \(request.allHTTPHeaderFields ?? [:]) \(String(decoding: bodyData(request), as: UTF8.self))"
+                #expect(!everything.contains("old-access") && !everything.contains("old-refresh"), "\(request.url!.path)")
+            }
+            switch way {
+            case .password, .pairAndSignIn: #expect(session.currentUser?.username == "gran")
+            default: #expect(session.currentUser == nil)
+            }
+        }
+
+        @Test("The client itself keeps a sign-in from any server but its own")
+        func clientKeepsTokensHome() async throws {
+            let store = InMemoryTokenStore()
+            let client = LuneClient(baseURL: remote, tokenStore: store, sessionConfiguration: mockConfiguration())
+            await client.setCredentials(signedInCredentials())
+            await client.setBaseURL(URL(string: "https://new.example.com")!)
+            let recorder = Recorder()
+            AirlockMockURLProtocol.handler = { recorder.record($0); return reply($0, 200, meJSON) }
+            defer { AirlockMockURLProtocol.handler = nil }
+            for refresh in [false, true] {
+                await #expect(throws: LuneAPIError.self) { try await client.validAccessToken(forceRefresh: refresh) }
+            }
+            await #expect(throws: LuneAPIError.self) { try await client.me() }
+            #expect(recorder.requests.isEmpty)
+            // The old server may only have been off: going back carries on.
+            await client.setBaseURL(remote)
+            _ = try await client.me()
+            #expect(recorder.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer access-1")
+        }
+
+        @Test("The same address again keeps the sign-in through a fault, and drops it only when refused", arguments: [500, 503, 429, 401, 403])
+        func sameServerAgain(status: Int) async throws {
+            let store = InMemoryTokenStore()
+            try await store.save(signedInCredentials())
+            let session = makeSession(store: store)
+            AirlockMockURLProtocol.handler = { reply($0, 503, "") }
+            await session.bootstrap()
+            session.leaveUnreachableServer()
+
+            AirlockMockURLProtocol.handler = { request in
+                request.url!.path == "/api/v1/system/info"
+                    ? reply(request, 200, systemInfoJSON)
+                    : reply(request, status, #"{"status":\#(status),"detail":"no"}"#)
+            }
+            defer { AirlockMockURLProtocol.handler = nil }
+            try await session.connect(to: "https://lune.example.com")
+            if status == 401 || status == 403 {
+                guard case .signedOut = session.state else { Issue.record("\(session.state)"); return }
+                #expect(await store.load() == nil)
+            } else {
+                #expect(session.state == .unreachable(remote))
+                #expect(await store.load() != nil)
+            }
+        }
+
         @Test("A remote address that 404s asks for a pairing code instead of failing")
         func connectNeedsPairing() async throws {
             let session = makeSession(store: InMemoryTokenStore())
