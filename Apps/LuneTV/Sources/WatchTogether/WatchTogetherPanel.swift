@@ -41,10 +41,19 @@ private struct WatchTogetherRoomDetails: View {
     let onLeave: () -> Void
 
     @FocusState private var focus: Focus?
+    @State private var stage = Stage.first
 
     fileprivate enum Focus: Hashable {
         case usernameField
         case leave
+    }
+
+    /// The panel is built over a few frames, so opening it never holds up the screen: first what is
+    /// at the top and what takes focus, then the people to invite, then the host's settings.
+    private enum Stage: Int, Comparable {
+        case first, people, settings
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
     private var canInvite: Bool {
@@ -57,10 +66,12 @@ private struct WatchTogetherRoomDetails: View {
                 VStack(alignment: .leading, spacing: 0) {
                     WatchTogetherMembersSection(session: session)
                         .equatable()
-                    WatchTogetherInviteSection(session: session, focus: $focus)
+                    WatchTogetherInviteSection(session: session, showsPeople: stage >= .people, focus: $focus)
                         .equatable()
-                    WatchTogetherSettingsSection(session: session)
-                        .equatable()
+                    if stage >= .settings {
+                        WatchTogetherSettingsSection(session: session)
+                            .equatable()
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -96,6 +107,10 @@ private struct WatchTogetherRoomDetails: View {
             .padding(.horizontal, 14)
         }
         .task {
+            for next in [Stage.people, .settings] {
+                try? await Task.sleep(for: .milliseconds(60))
+                stage = next
+            }
             // Already loaded when the room opened; this picks up anyone added since.
             await session.refreshPeople()
         }
@@ -203,6 +218,7 @@ private struct WatchTogetherPanelError: View {
 /// moment it is pressed, with focus staying on its button, and is taken back if the server refuses.
 private struct WatchTogetherInviteSection: View, Equatable {
     let session: WatchTogetherSession
+    let showsPeople: Bool
     let focus: FocusState<WatchTogetherRoomDetails.Focus?>.Binding
 
     @State private var username = ""
@@ -214,7 +230,7 @@ private struct WatchTogetherInviteSection: View, Equatable {
     @State private var rowNotes: [String: String] = [:]
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.session === rhs.session
+        lhs.session === rhs.session && lhs.showsPeople == rhs.showsPeople
     }
 
     var body: some View {
@@ -248,7 +264,7 @@ private struct WatchTogetherInviteSection: View, Equatable {
             if !room.locked || session.isHost {
                 usernameRow
 
-                if let groups = session.people?.groups, !groups.isEmpty {
+                if showsPeople, let groups = session.people?.groups, !groups.isEmpty {
                     listTitle("Saved groups")
                     LazyVStack(spacing: 8) {
                         ForEach(groups) { group in
@@ -268,7 +284,7 @@ private struct WatchTogetherInviteSection: View, Equatable {
                     }
                 }
 
-                if let people = session.people?.people, !people.isEmpty {
+                if showsPeople, let people = session.people?.people, !people.isEmpty {
                     listTitle("Your people")
                     LazyVStack(spacing: 8) {
                         ForEach(people) { person in
