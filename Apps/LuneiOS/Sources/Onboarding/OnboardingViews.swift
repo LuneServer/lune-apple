@@ -241,7 +241,7 @@ struct SignInView: View {
                 .padding(.bottom, 4)
             } content: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
+                    Text(requiresTOTP ? "Two-step sign-in" : "Sign in to Lune")
                         .font(LuneFont.onboardingTitle)
                         .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
@@ -445,11 +445,11 @@ struct ServerNoticeView: View {
                             .font(.subheadline)
                             .foregroundStyle(LuneColor.inkSecondary)
                     case let .totpEnrollment(user):
-                        Text("Enable 2FA for \(user.displayName)")
+                        Text("Turn on two-step sign-in for \(user.displayName)")
                             .font(LuneFont.onboardingTitle)
                             .tracking(LuneFont.Tracking.onboardingTitle)
                             .foregroundStyle(LuneColor.ink)
-                        Text("Your server administrator requires two-factor authentication. Open Lune in Safari to enroll your authenticator app, then come back.")
+                        Text("This server asks for two-step sign-in. Open Lune in Safari, turn it on there, then come back.")
                             .font(.subheadline)
                             .foregroundStyle(LuneColor.inkSecondary)
                     }
@@ -507,7 +507,7 @@ struct ServerNoticeView: View {
 
     private var checkTitle: String {
         if case .needsSetup = kind { return "Check again" }
-        return "I've enrolled 2FA"
+        return "I've turned it on"
     }
 
     private var secondaryTitle: String {

@@ -925,12 +925,12 @@ private struct TOTPEnrollmentNoticeView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("Enable 2FA for \(user.displayName)")
+                            Text("Turn on two-step sign-in for \(user.displayName)")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
-                            Text("Your server administrator requires two-factor authentication before signing in on Apple TV. Scan the QR code or open Lune in a browser to enroll your authenticator app.")
+                            Text("This server asks for two-step sign-in. Scan the code or open Lune in a browser, turn it on there, then come back.")
                                 .font(LuneFont.body)
                                 .foregroundStyle(LuneColor.inkSecondary)
                                 .lineSpacing(5)
@@ -951,7 +951,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "I've enrolled 2FA",
+                                        isChecking ? "Checking…" : "I've turned it on",
                                         systemImage: "checkmark.shield"
                                     ) {
                                         Task {

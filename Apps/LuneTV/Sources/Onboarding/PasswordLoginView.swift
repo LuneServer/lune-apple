@@ -40,7 +40,7 @@ struct PasswordLoginView: View {
                 LuneSurfaceCard(padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
+                            Text(requiresTOTP ? "Two-step sign-in" : "Sign in to Lune")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
