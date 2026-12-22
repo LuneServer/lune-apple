@@ -21,7 +21,7 @@ struct CollectionDetailView: View {
     /// artwork band is sized to the header and moves with it, so the grid below never scrolls
     /// over it (in Light mode its titles are dark ink).
     @State private var headerHeight: CGFloat = 0
-    @State private var scrollOffset: CGFloat = 0
+    @State private var scroll = PageScroll()
 
     /// tvOS safe-area top inset: the header starts this far below the band's top edge.
     private let safeAreaTop: CGFloat = 60
@@ -110,7 +110,7 @@ struct CollectionDetailView: View {
                 .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
                 .luneFadesIntoRoom()
                 .luneCinemaBand(opensIntoRoom: true)
-                .offset(y: -scrollOffset)
+                .modifier(FollowsPageScroll(scroll: scroll))
                 .ignoresSafeArea()
             }
 
@@ -154,7 +154,7 @@ struct CollectionDetailView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
-                scrollOffset = max(0, offset)
+                scroll.offset = max(0, offset)
             }
         }
     }
@@ -217,5 +217,21 @@ struct CollectionDetailView: View {
         }
 
         isLoading = false
+    }
+}
+
+/// How far a page has scrolled. Only `FollowsPageScroll` reads it, so a scroll moves the header's
+/// picture without redrawing the grid on every frame.
+@MainActor
+@Observable
+private final class PageScroll {
+    var offset: CGFloat = 0
+}
+
+private struct FollowsPageScroll: ViewModifier {
+    let scroll: PageScroll
+
+    func body(content: Content) -> some View {
+        content.offset(y: -scroll.offset)
     }
 }
