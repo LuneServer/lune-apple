@@ -648,6 +648,64 @@ extension AirlockNetworkingTests {
             return AuthSession(client: client, tokenStore: store)
         }
 
+        @Test("A server that is off at launch keeps the sign-in, and carries on once it is back")
+        func unreachableAtLaunch() async throws {
+            let store = InMemoryTokenStore()
+            try await store.save(StoredCredentials(
+                serverURL: remote, sessionID: "s", accessToken: "a", refreshToken: "r", expiresAt: Date().addingTimeInterval(3600)
+            ))
+            let session = makeSession(store: store)
+            AirlockMockURLProtocol.handler = { reply($0, 502, "<html>Bad Gateway</html>") }
+            defer { AirlockMockURLProtocol.handler = nil }
+
+            await session.bootstrap()
+            #expect(session.state == .unreachable(remote))
+            #expect(await store.load() != nil)
+
+            AirlockMockURLProtocol.handler = { request in
+                switch request.url!.path {
+                case "/api/v1/system/info": return reply(request, 200, systemInfoJSON)
+                case "/api/v1/auth/me": return reply(request, 401, #"{"status":401,"detail":"authentication required"}"#)
+                default: return reply(request, 401, #"{"status":401,"detail":"authentication required"}"#)
+                }
+            }
+            await session.retryConnection()
+            guard case .signedOut = session.state else {
+                Issue.record("a server that turns the sign-in away signs out, got \(session.state)")
+                return
+            }
+            #expect(await store.load() == nil)
+        }
+
+        @Test("Moving to another server never sends it the old server's token")
+        func differentServerDropsToken() async throws {
+            let store = InMemoryTokenStore()
+            try await store.save(StoredCredentials(
+                serverURL: URL(string: "https://old.example.com")!, sessionID: "s", accessToken: "old-token",
+                refreshToken: "r", expiresAt: Date().addingTimeInterval(3600)
+            ))
+            let session = makeSession(store: store)
+            AirlockMockURLProtocol.handler = { reply($0, 503, "") }
+            await session.bootstrap()
+            session.leaveUnreachableServer()
+            #expect(session.state == .disconnected)
+
+            let recorder = Recorder()
+            AirlockMockURLProtocol.handler = { request in
+                recorder.record(request)
+                return reply(request, 200, systemInfoJSON)
+            }
+            defer { AirlockMockURLProtocol.handler = nil }
+            try await session.connect(to: "https://lune.example.com")
+            guard case .signedOut = session.state else {
+                Issue.record("expected signedOut, got \(session.state)")
+                return
+            }
+            #expect(recorder.requests(path: "/api/v1/system/info").allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
+            #expect(recorder.requests(path: "/api/v1/auth/me").isEmpty)
+            #expect(await store.load() == nil)
+        }
+
         @Test("A remote address that 404s asks for a pairing code instead of failing")
         func connectNeedsPairing() async throws {
             let session = makeSession(store: InMemoryTokenStore())

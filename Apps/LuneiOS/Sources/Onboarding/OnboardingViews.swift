@@ -708,3 +708,58 @@ struct AirlockPendingApprovalView: View {
         }
     }
 }
+
+// MARK: - Server Unreachable
+
+/// Shown instead of the sign-in screen when someone is signed in but their server doesn't answer.
+/// It keeps trying by itself and carries on as soon as the server is back.
+struct ServerUnreachableView: View {
+    let serverURL: URL
+
+    @Environment(AuthSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isTrying = false
+
+    var body: some View {
+        ZStack {
+            OnboardingBackground()
+            OnboardingColumn {
+                LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
+            } content: {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Can’t reach your server")
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
+                        .foregroundStyle(LuneColor.ink)
+                    Text("You’re still signed in to \(serverURL.host() ?? serverURL.absoluteString). Check that the server is on and this device is online. Lune keeps trying and carries on by itself.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                LunePrimaryButton(isTrying ? "Trying…" : "Try again", systemImage: "arrow.clockwise") {
+                    tryAgain()
+                }
+
+                Button("Use a different server") {
+                    session.leaveUnreachableServer()
+                }
+                .font(.subheadline.weight(.medium))
+                .tint(LuneColor.inkSecondary)
+            }
+        }
+        .task { await session.waitForServer() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { tryAgain() }
+        }
+    }
+
+    private func tryAgain() {
+        guard !isTrying else { return }
+        isTrying = true
+        Task {
+            await session.retryConnection()
+            isTrying = false
+        }
+    }
+}

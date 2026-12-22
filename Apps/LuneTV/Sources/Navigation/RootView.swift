@@ -24,6 +24,9 @@ public struct RootView: View {
             case .disconnected:
                 ServerConnectView()
 
+            case let .unreachable(serverURL):
+                ServerUnreachableView(serverURL: serverURL)
+
             case let .airlockPairing(prompt):
                 AirlockPairingView(prompt: prompt)
                     .id(prompt.reason)
@@ -85,7 +88,7 @@ public struct RootView: View {
             case .airlockPairing, .airlockPendingApproval:
                 showPasswordLogin = false
                 Task { await TopShelfSync.shared.clear() }
-            case .loading, .pairing, .totpEnrollmentRequired:
+            case .loading, .unreachable, .pairing, .totpEnrollmentRequired:
                 break
             }
         }

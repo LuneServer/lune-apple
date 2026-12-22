@@ -28,6 +28,9 @@ public final class AuthSession {
     public enum State: Sendable, Equatable {
         case loading
         case disconnected
+        /// Signed in, but the saved server doesn't answer. The sign-in is kept: `retryConnection()`
+        /// carries on where it left off once the server is back.
+        case unreachable(URL)
         case needsSetup(SystemInfo)
         case signedOut(SystemInfo?)
         case pairing(DeviceStartResponse, SystemInfo?)
@@ -39,6 +42,7 @@ public final class AuthSession {
         case signedIn(UserDTO)
     }
 
+    @ObservationIgnored private var isConnectingToSavedServer = false
     public private(set) var state: State = .loading
     public private(set) var serverURL: URL?
     public private(set) var systemInfo: SystemInfo?
@@ -139,7 +143,47 @@ public final class AuthSession {
             }
         }
 
+        await connectToSavedServer()
+    }
+
+    /// Tries the saved server again from `.unreachable`, without going back to the launch screen.
+    public func retryConnection() async {
+        guard case .unreachable = state, !isConnectingToSavedServer else { return }
+        await connectToSavedServer()
+    }
+
+    /// Keeps trying while the "can't reach your server" screen is up. Run it from the screen's
+    /// `.task`: it stops when that is cancelled or the state moves on.
+    public func waitForServer(initialDelay: Double = 5, maxDelay: Double = 30) async {
+        var delaySeconds = initialDelay
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(delaySeconds))
+            guard !Task.isCancelled, case .unreachable = state else { return }
+            await retryConnection()
+            delaySeconds = min(delaySeconds * 1.5, maxDelay)
+        }
+    }
+
+    /// Leaves the "can't reach your server" screen for the server-address screen. Nothing is signed
+    /// out: connecting to the same server again carries on, and another server replaces it.
+    public func leaveUnreachableServer() {
+        guard case .unreachable = state else { return }
+        lastError = nil
+        state = .disconnected
+    }
+
+    private func connectToSavedServer() async {
+        isConnectingToSavedServer = true
+        defer { isConnectingToSavedServer = false }
+
         let storedCreds = await client.loadStoredCredentials()
+        // The person may have moved to the server-address screen while this ran.
+        let startedUnreachable = if case .unreachable = state { true } else { false }
+        func hasMovedOn() -> Bool {
+            guard startedUnreachable else { return false }
+            if case .unreachable = state { return false }
+            return true
+        }
         let savedURL: URL?
         if let credURL = storedCreds?.serverURL {
             savedURL = credURL
@@ -159,7 +203,9 @@ public final class AuthSession {
 
         do {
             let info = try await client.systemInfo()
+            if hasMovedOn() { return }
             systemInfo = info
+            lastError = nil
             if info.setupRequired {
                 state = .needsSetup(info)
                 return
@@ -180,17 +226,21 @@ public final class AuthSession {
             await requireAirlockPairing(at: url)
         } catch LuneAPIError.airlockPendingApproval {
             state = .airlockPendingApproval(url)
-        } catch let error as LuneAPIError {
-            lastError = error.localizedDescription
-            if error.httpStatus == 401 {
+        } catch {
+            if hasMovedOn() { return }
+            lastError = error.plainMessage
+            let status = (error as? LuneAPIError)?.httpStatus
+            if status == 401 {
                 await client.setCredentials(nil)
                 state = .signedOut(systemInfo)
+            } else if storedCreds == nil {
+                state = .disconnected
+            } else if let status, (400..<500).contains(status), status != 408, status != 429 {
+                // The server answered and turned this sign-in away.
+                state = .signedOut(systemInfo)
             } else {
-                state = storedCreds != nil ? .signedOut(systemInfo) : .disconnected
+                state = .unreachable(url)
             }
-        } catch {
-            lastError = error.localizedDescription
-            state = .disconnected
         }
     }
 
@@ -209,6 +259,15 @@ public final class AuthSession {
             try? await tokenStore.saveServerURL(parsed)
             self.serverURL = parsed
             self.systemInfo = info
+            // Still signed in there (the server had been unreachable): carry on. A sign-in for
+            // another server is dropped here, so its token never goes to this one.
+            if let creds = await client.currentCredentials() {
+                if LuneClient.isSameOrigin(creds.serverURL, as: parsed), !info.setupRequired,
+                   (try? await hydrateCurrentUser()) != nil {
+                    return info
+                }
+                await client.setCredentials(nil)
+            }
             if info.setupRequired {
                 self.state = .needsSetup(info)
             } else {
@@ -230,7 +289,7 @@ public final class AuthSession {
             state = .airlockPendingApproval(parsed)
             return nil
         } catch {
-            self.lastError = error.localizedDescription
+            self.lastError = error.plainMessage
             throw error
         }
     }
@@ -365,7 +424,7 @@ public final class AuthSession {
             )
             applyAuthenticatedUser(tokenResponse.user)
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.plainMessage
             throw error
         }
     }
@@ -407,7 +466,7 @@ public final class AuthSession {
             applyAuthenticatedUser(tokenResponse.user)
             return tokenResponse.user
         } catch {
-            lastError = error.localizedDescription
+            lastError = error.plainMessage
             throw error
         }
     }
@@ -527,7 +586,7 @@ public final class AuthSession {
 
     private func handleAirlockAdmissionLost(hadCredential: Bool) {
         switch state {
-        case .loading, .disconnected, .airlockPairing, .airlockPendingApproval:
+        case .loading, .disconnected, .unreachable, .airlockPairing, .airlockPendingApproval:
             return
         case .needsSetup, .signedOut, .pairing, .totpEnrollmentRequired, .signedIn:
             break
@@ -580,22 +639,22 @@ public final class AuthSession {
                     }
                     continue
                 case .deviceExpired, .deviceDenied, .unauthorized:
-                    lastError = error.localizedDescription
+                    lastError = error.plainMessage
                     state = .signedOut(systemInfo)
                     return
                 default:
-                    lastError = error.localizedDescription
+                    lastError = error.plainMessage
                     continue
                 }
             } catch {
                 if Task.isCancelled { return }
-                lastError = error.localizedDescription
+                lastError = error.plainMessage
                 continue
             }
         }
 
         if !Task.isCancelled {
-            lastError = LuneAPIError.deviceExpired.localizedDescription
+            lastError = LuneAPIError.deviceExpired.plainMessage
             state = .signedOut(systemInfo)
         }
     }

@@ -481,8 +481,10 @@ public actor LuneClient {
         try await send(method: "GET", path: "/healthz", authenticated: false)
     }
 
+    private static let systemInfoPath = "/api/v1/system/info"
+
     public func systemInfo() async throws -> SystemInfo {
-        let info: SystemInfo = try await send(method: "GET", path: "/api/v1/system/info", authenticated: false)
+        let info: SystemInfo = try await send(method: "GET", path: Self.systemInfoPath, authenticated: false)
         guard info.brand == "Lune" else {
             throw LuneAPIError.notLuneServer(info.brand)
         }
@@ -1854,6 +1856,10 @@ public actor LuneClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if normalizedPath == Self.systemInfoPath {
+            // The first thing asked at launch: a server that is off shouldn't hold the splash a minute.
+            request.timeoutInterval = 12
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bodyData {
             request.httpBody = bodyData

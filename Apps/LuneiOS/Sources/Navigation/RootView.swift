@@ -19,6 +19,9 @@ struct RootView: View {
             case .disconnected:
                 ServerConnectView()
 
+            case let .unreachable(serverURL):
+                ServerUnreachableView(serverURL: serverURL)
+
             case let .airlockPairing(prompt):
                 AirlockPairingView(prompt: prompt)
                     .id(prompt.reason)
