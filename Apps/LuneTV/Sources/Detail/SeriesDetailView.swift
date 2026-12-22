@@ -25,7 +25,8 @@ public struct SeriesDetailView: View {
     @State private var featuredEpisodeID: String?
     @State private var didSetInitialFocus = false
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
+    @Environment(\.dismiss) private var leave
     @State private var inWatchlist = false
     @State private var isFavorite = false
     @State private var isMutating = false
@@ -732,12 +733,22 @@ public struct SeriesDetailView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(LuneColor.warning)
-                Text(errorMessage ?? "Unable to load series.")
-                    .font(LuneFont.body)
+                Text(loadFailure?.heading ?? "Couldn’t load this title")
+                    .font(LuneFont.sectionTitle)
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
-                LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                    Task { await loadData() }
+                Text(loadFailure?.message ?? PlainMessages.somethingWrong)
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                if loadFailure?.isFinal == true {
+                    LunePrimaryButton("Go back", systemImage: "chevron.left") {
+                        leave()
+                    }
+                } else {
+                    LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                        Task { await loadData() }
+                    }
                 }
             }
         }
@@ -750,7 +761,7 @@ public struct SeriesDetailView: View {
         if detail == nil {
             isLoading = true
         }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.seriesDetail(libraryID: libraryID, title: seriesTitle)
             detail = loaded
@@ -775,7 +786,7 @@ public struct SeriesDetailView: View {
         } catch is CancellationError {
             return
         } catch {
-            errorMessage = error.plainMessage
+            loadFailure = DetailLoadFailure(error, title: seriesTitle)
             isLoading = false
         }
     }

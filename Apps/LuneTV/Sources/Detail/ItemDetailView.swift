@@ -26,7 +26,8 @@ public struct ItemDetailView: View {
     @State private var seasonNumberLabel: String?
     @State private var similar: SimilarItemsResponse?
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
+    @Environment(\.dismiss) private var leave
 
     @State private var inWatchlist = false
     @State private var isFavorite = false
@@ -849,12 +850,22 @@ public struct ItemDetailView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(LuneColor.warning)
-                Text(errorMessage ?? "Unable to load item.")
-                    .font(LuneFont.body)
+                Text(loadFailure?.heading ?? "Couldn’t load this title")
+                    .font(LuneFont.sectionTitle)
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
-                LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                    Task { await loadData() }
+                Text(loadFailure?.message ?? PlainMessages.somethingWrong)
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                if loadFailure?.isFinal == true {
+                    LunePrimaryButton("Go back", systemImage: "chevron.left") {
+                        leave()
+                    }
+                } else {
+                    LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                        Task { await loadData() }
+                    }
                 }
             }
         }
@@ -899,7 +910,7 @@ public struct ItemDetailView: View {
         if item == nil {
             isLoading = true
         }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.itemDetail(id: targetID)
             guard !Task.isCancelled, targetID == currentItemID else { return }
@@ -954,7 +965,7 @@ public struct ItemDetailView: View {
             return
         } catch {
             guard !Task.isCancelled, targetID == currentItemID else { return }
-            errorMessage = error.plainMessage
+            loadFailure = DetailLoadFailure(error, title: nil)
             isLoading = false
         }
     }

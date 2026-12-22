@@ -23,7 +23,7 @@ struct ItemDetailView: View {
     @State private var loadedSeasonKey: String?
     @State private var similar: SimilarItemsResponse?
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
 
     @State private var inWatchlist = false
     @State private var isFavorite = false
@@ -61,10 +61,10 @@ struct ItemDetailView: View {
                 LoadingStateView(message: "Loading details…")
             } else {
                 MessageStateView(
-                    title: "Couldn't load title",
-                    message: errorMessage ?? "Something went wrong.",
+                    title: loadFailure?.heading ?? "Couldn’t load this title",
+                    message: loadFailure?.message ?? PlainMessages.somethingWrong,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try again"
+                    actionTitle: loadFailure?.isFinal == true ? nil : "Try again"
                 ) {
                     Task { await loadData() }
                 }
@@ -494,7 +494,7 @@ struct ItemDetailView: View {
     private func loadData() async {
         let targetID = currentItemID
         if item == nil { isLoading = true }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.itemDetail(id: targetID)
             guard !Task.isCancelled, targetID == currentItemID else { return }
@@ -533,7 +533,7 @@ struct ItemDetailView: View {
             similar = similarResult
         } catch {
             guard !error.isCancellation, targetID == currentItemID else { return }
-            errorMessage = error.plainMessage
+            loadFailure = DetailLoadFailure(error, title: nil)
             isLoading = false
         }
     }
