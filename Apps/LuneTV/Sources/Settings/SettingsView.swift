@@ -88,6 +88,8 @@ struct SettingsView: View {
     @State private var watchTogetherPolicy: TogetherInvitePolicy?
     @State private var showAbout = false
     @State private var showForgetServerDialog = false
+    @State private var showSwitchServerDialog = false
+    @State private var showSignOutDialog = false
     @FocusState private var isSignOutFocused: Bool
     @FocusState private var isForgetServerFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -193,15 +195,8 @@ struct SettingsView: View {
                     .padding(.top, 2)
                 }
 
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(LuneColor.healthy)
-                        .frame(width: 9, height: 9)
-                    Text("Connected")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(LuneColor.inkSecondary)
-                }
-                .padding(.top, 4)
+                ServerStatusLabel()
+                    .padding(.top, 4)
 
                 if let url = session.serverURL {
                     Text(url.absoluteString)
@@ -622,10 +617,10 @@ struct SettingsView: View {
                             Spacer()
                             if !together.invites.isEmpty {
                                 Label(
-                                    "\(together.invites.count) Pending",
+                                    together.invites.count == 1 ? "1 invite" : "\(together.invites.count) invites",
                                     systemImage: "envelope.badge.fill"
                                 )
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(.secondary)
                             } else {
                                 Label("Enter code", systemImage: "person.2")
                                     .foregroundStyle(.secondary)
@@ -728,9 +723,15 @@ struct SettingsView: View {
                 }
 
                 Button("Switch server") {
-                    Task {
-                        await session.signOut(disconnectServer: true)
+                    showSwitchServerDialog = true
+                }
+                .confirmationDialog("Switch server?", isPresented: $showSwitchServerDialog, titleVisibility: .visible) {
+                    Button("Switch server") {
+                        Task { await session.signOut(disconnectServer: true) }
                     }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Signs you out here. You’ll need to sign in again, on this server too.")
                 }
 
                 Button {
@@ -757,15 +758,19 @@ struct SettingsView: View {
                 }
 
                 Button {
-                    Task {
-                        await session.signOut(disconnectServer: false)
-                    }
+                    showSignOutDialog = true
                 } label: {
                     Text("Sign out")
                         .fontWeight(isSignOutFocused ? .semibold : .regular)
                         .foregroundStyle(isSignOutFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }
                 .focused($isSignOutFocused)
+                .confirmationDialog("Sign out of Lune?", isPresented: $showSignOutDialog, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive) {
+                        Task { await session.signOut(disconnectServer: false) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
 
             Section {
@@ -1102,6 +1107,32 @@ private struct AboutSheet: View {
             }
             .frame(maxWidth: 920)
             .padding(60)
+        }
+    }
+}
+
+/// Whether the server answers right now, asked again while Settings is open.
+private struct ServerStatusLabel: View {
+    @Environment(AuthSession.self) private var session
+
+    /// nil until the first answer.
+    @State private var isReachable: Bool?
+
+    var body: some View {
+        Group {
+            switch isReachable {
+            case nil: LuneStatusDot("Checking…", tone: .idle)
+            case true?: LuneStatusDot("Connected", tone: .healthy)
+            case false?: LuneStatusDot("Can’t reach the server", tone: .danger)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                let answered = (try? await session.client.systemInfo()) != nil
+                guard !Task.isCancelled else { return }
+                isReachable = answered
+                try? await Task.sleep(for: .seconds(answered ? 30 : 10))
+            }
         }
     }
 }

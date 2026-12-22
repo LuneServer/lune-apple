@@ -407,7 +407,14 @@ struct SettingsView: View {
                 }
             }
             Button("Switch server") {
-                Task { await session.signOut(disconnectServer: true) }
+                confirmSwitchServer = true
+            }
+            .confirmationDialog("Switch server?", isPresented: $confirmSwitchServer, titleVisibility: .visible) {
+                Button("Switch server") {
+                    Task { await session.signOut(disconnectServer: true) }
+                }
+            } message: {
+                Text("Signs you out here. You’ll need to sign in again, on this server too.")
             }
             Button("Forget this server", role: .destructive) {
                 confirmForgetServer = true
