@@ -137,7 +137,7 @@ struct SignedInShellView: View {
         }
         .environment(\.luneShowSettings, { showSettings = true })
         .environment(\.luneShowNotifications, { showNotifications = true })
-        .appNotices(router)
+        .appNotices(router, isActive: !showSettings)
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }

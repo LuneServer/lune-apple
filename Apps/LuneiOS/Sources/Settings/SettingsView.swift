@@ -100,6 +100,7 @@ struct SettingsView: View {
                 Text(errorMessage ?? "")
             }
         }
+        .appNotices(router)
         .onAppear {
             guard !didLoadPrefs, session.currentUser != nil else { return }
             showSavedPreferences()

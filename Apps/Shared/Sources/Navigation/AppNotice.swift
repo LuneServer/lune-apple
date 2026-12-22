@@ -63,7 +63,8 @@ private struct AppNoticeModifier: ViewModifier {
                 }
             }
             .animation(.easeOut(duration: 0.22), value: router.notice)
-            .task(id: router.notice?.id) {
+            // Again when the sheet that showed it goes, so that it never stays up.
+            .task(id: isActive ? router.notice?.id : nil) {
                 guard isActive, let notice = router.notice else { return }
                 AccessibilityNotification.Announcement(notice.text).post()
                 try? await Task.sleep(for: .seconds(notice.seconds))
