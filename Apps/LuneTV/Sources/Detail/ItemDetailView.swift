@@ -266,16 +266,13 @@ public struct ItemDetailView: View {
         .padding(.top, 180)
         .frame(maxWidth: .infinity, minHeight: DetailPageMetrics.heroMinHeight, alignment: .bottomLeading)
         .background(alignment: .top) {
-            LuneArtworkImage(
-                path: item.backdropURL ?? item.posterURL,
-                contentMode: .fill,
-                alignment: .top,
-                fallbackMarkSize: 80,
+            LuneHeroPicture(
+                backdropPath: item.backdropURL,
+                posterPath: item.posterURL,
+                placement: DetailPageMetrics.heroPoster,
+                scrim: LuneHeroScrim(leftScrim: .soft, includeTopVignette: true),
                 onShown: { shownBackdrop = $0 }
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
             .luneFadesIntoRoom()
         }
         .clipped()

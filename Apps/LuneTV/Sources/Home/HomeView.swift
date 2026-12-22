@@ -285,7 +285,7 @@ struct HomeView: View {
         .modifier(HomeRoomSource(
             focus: focus,
             candidates: layout.candidates,
-            fallbackBackdrop: layout.fallback.flatMap { heroContent(for: $0)?.backdropPath }
+            fallbackBackdrop: layout.fallback.flatMap { heroContent(for: $0).flatMap { $0.backdropPath ?? $0.posterPath } }
         ))
         .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
             await loadHome()
@@ -498,7 +498,8 @@ struct HomeView: View {
             technicalPills: pills,
             isDualAudio: item.dualAudio ?? false,
             overview: item.overview,
-            backdropPath: item.backdropURL ?? item.posterURL,
+            backdropPath: item.backdropURL,
+            posterPath: item.posterURL,
             primaryLabel: isResuming ? "Resume" : "Play",
             primarySystemImage: "play.fill",
             playbackRequest: PlaybackLaunchRequest(
@@ -543,7 +544,8 @@ struct HomeView: View {
                 technicalPills: pills,
                 isDualAudio: series.dualAudio ?? false,
                 overview: series.overview,
-                backdropPath: series.backdropURL ?? series.posterURL,
+                backdropPath: series.backdropURL,
+                posterPath: series.posterURL,
                 primaryLabel: "Open series",
                 primarySystemImage: "play.tv",
                 playbackRequest: nil,
@@ -582,7 +584,8 @@ struct HomeView: View {
                 technicalPills: pills,
                 isDualAudio: item.dualAudio ?? false,
                 overview: item.overview,
-                backdropPath: item.backdropURL ?? item.posterURL,
+                backdropPath: item.backdropURL,
+                posterPath: item.posterURL,
                 primaryLabel: "Play",
                 primarySystemImage: "play.fill",
                 playbackRequest: PlaybackLaunchRequest(itemID: item.id, title: item.title),

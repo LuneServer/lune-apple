@@ -92,7 +92,9 @@ struct CollectionDetailView: View {
     }
 
     private func contentView(_ detail: CollectionDetailDTO) -> some View {
-        let backdropPath = detail.backdropURL ?? detail.items.first?.backdropURL ?? detail.posterURL
+        // With no wide picture the header stands on the room its poster lights; the poster is
+        // already beside the text.
+        let backdropPath = detail.backdropURL ?? detail.items.first?.backdropURL
 
         return ZStack(alignment: .top) {
             // Full-bleed atmospheric backdrop behind the safe-area ScrollView so the

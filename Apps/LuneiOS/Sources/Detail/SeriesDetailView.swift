@@ -179,7 +179,7 @@ struct SeriesDetailView: View {
     }
 
     private func hero(_ detail: SeriesDetailDTO) -> some View {
-        DetailHeroBand(artworkPath: detail.backdropURL ?? detail.posterURL, fallbackTitle: detail.title) {
+        DetailHeroBand(backdropPath: detail.backdropURL, posterPath: detail.posterURL, fallbackTitle: detail.title) {
             DetailTitle(title: detail.title, originalTitle: detail.originalTitle)
 
             MetadataRow(

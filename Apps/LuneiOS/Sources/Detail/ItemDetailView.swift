@@ -181,7 +181,7 @@ struct ItemDetailView: View {
     }
 
     private func hero(_ item: MediaItemDetailDTO) -> some View {
-        DetailHeroBand(artworkPath: item.backdropURL ?? item.posterURL, fallbackTitle: item.title) {
+        DetailHeroBand(backdropPath: item.backdropURL, posterPath: item.posterURL, fallbackTitle: item.title) {
             seriesBreadcrumb(item)
 
             DetailTitle(title: item.title, originalTitle: item.originalTitle)

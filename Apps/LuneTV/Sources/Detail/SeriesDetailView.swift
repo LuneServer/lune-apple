@@ -265,7 +265,6 @@ public struct SeriesDetailView: View {
         let displayOverview = (preview?.item.overview?.isEmpty == false)
             ? preview?.item.overview
             : detail.overview
-        let backdropPath = heroBackdropPath
 
         return VStack(alignment: .leading, spacing: 20) {
             if let episodeContext {
@@ -321,16 +320,13 @@ public struct SeriesDetailView: View {
         .padding(.top, 180)
         .frame(maxWidth: .infinity, minHeight: DetailPageMetrics.heroMinHeight, alignment: .bottomLeading)
         .background(alignment: .top) {
-            LuneArtworkImage(
-                path: backdropPath,
-                contentMode: .fill,
-                alignment: .top,
-                fallbackMarkSize: 80,
+            LuneHeroPicture(
+                backdropPath: preview?.item.backdropURL ?? detail.backdropURL,
+                posterPath: detail.posterURL,
+                placement: DetailPageMetrics.heroPoster,
+                scrim: LuneHeroScrim(leftScrim: .soft, includeTopVignette: true),
                 onShown: { shownBackdrop = $0 }
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
             .luneFadesIntoRoom()
         }
         .clipped()
