@@ -895,7 +895,7 @@ struct SettingsView: View {
                 _ = try await session.updatePreferences(snapshot)
                 router.notifyLibraryMutation()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

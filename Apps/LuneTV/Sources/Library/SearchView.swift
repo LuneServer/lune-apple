@@ -202,7 +202,7 @@ struct SearchView: View {
             hasSearched = true
         } catch {
             if !Task.isCancelled {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
 

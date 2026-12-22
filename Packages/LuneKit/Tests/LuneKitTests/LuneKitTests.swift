@@ -174,7 +174,7 @@ struct LuneAPIErrorTests {
         let totpErr = LuneAPIError.from(response: totpResp, data: totpBody)
         #expect(totpErr.isTOTPRequired == true)
         #expect(totpErr.httpStatus == 401)
-        #expect(totpErr.errorDescription == "two-factor authentication code required")
+        #expect(totpErr.errorDescription == "Type the code from your authenticator app.")
 
         // 2. Rate limited with Retry-After
         let rateResp = HTTPURLResponse(

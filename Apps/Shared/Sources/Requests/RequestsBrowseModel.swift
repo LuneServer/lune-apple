@@ -459,7 +459,7 @@ final class RequestsBrowseModel {
                 return
             } catch {
                 guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             if generation == loadGeneration {
                 isLoadingDiscover = false
@@ -484,7 +484,7 @@ final class RequestsBrowseModel {
                 return
             } catch {
                 guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }

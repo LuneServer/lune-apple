@@ -64,7 +64,7 @@ struct RecentLibraryView: View {
         do {
             entries = try await session.client.recentlyAdded(libraryID: libraryID, limit: 30)
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }
@@ -152,7 +152,7 @@ struct DiscoverView: View {
             let result = try await session.client.discoverLocal(kind: clientKind, value: value, sort: sort.rawValue, limit: 80)
             entries = result.series.map { .series($0) } + result.items.map { .item($0) }
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }
@@ -333,17 +333,8 @@ struct SearchView: View {
             itemResults = result.items
             hasSearched = true
         } catch {
-            if !Task.isCancelled, !error.isCancellation { errorMessage = error.localizedDescription }
+            if !Task.isCancelled, !error.isCancellation { errorMessage = error.plainMessage }
         }
         isSearching = false
-    }
-}
-
-extension Error {
-    /// `CancellationError` or a cancelled `URLSession` task: neither is a failure to show.
-    var isCancellation: Bool {
-        if self is CancellationError { return true }
-        if let urlError = self as? URLError, urlError.code == .cancelled { return true }
-        return false
     }
 }

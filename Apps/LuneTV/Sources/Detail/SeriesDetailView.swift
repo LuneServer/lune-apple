@@ -775,7 +775,7 @@ public struct SeriesDetailView: View {
         } catch is CancellationError {
             return
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
             isLoading = false
         }
     }

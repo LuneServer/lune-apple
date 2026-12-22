@@ -158,7 +158,7 @@ struct MyListView: View {
             watchlistItems = watchlist.items
             favoriteItems = favorites.items
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }

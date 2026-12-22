@@ -958,7 +958,7 @@ private struct TOTPEnrollmentNoticeView: View {
                                             do {
                                                 try await session.refreshUser()
                                             } catch {
-                                                errorMessage = error.localizedDescription
+                                                errorMessage = error.plainMessage
                                             }
                                             isChecking = false
                                         }

@@ -270,7 +270,7 @@ struct ProfileSwitcherView: View {
             profiles = try await session.client.listProfiles()
         } catch {
             if !Task.isCancelled {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
         isLoading = false
@@ -322,18 +322,18 @@ struct ProfileSwitcherView: View {
                 if pinTargetProfile == nil || authMode != requirement {
                     openPrompt(for: profile, mode: requirement)
                 } else {
-                    pinError = apiError.localizedDescription
+                    pinError = apiError.plainMessage
                 }
             } else if pinTargetProfile != nil {
-                pinError = apiError.localizedDescription
+                pinError = apiError.plainMessage
             } else {
-                errorMessage = apiError.localizedDescription
+                errorMessage = apiError.plainMessage
             }
         } catch {
             if pinTargetProfile != nil {
-                pinError = error.localizedDescription
+                pinError = error.plainMessage
             } else {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }
@@ -907,7 +907,7 @@ struct ProfileIconPickerSheet: View {
                 onUpdated?(icon.rawValue)
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

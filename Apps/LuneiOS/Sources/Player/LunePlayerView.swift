@@ -900,7 +900,7 @@ struct LunePlayerView: View {
             pip.attach(to: shared)
             pip.onRestore = { showHUDTemporarily() }
         } catch {
-            initError = error.localizedDescription
+            initError = error.plainMessage
             return
         }
 
@@ -1016,7 +1016,7 @@ struct LunePlayerView: View {
         } catch {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             guard !error.isCancellation else { return }
-            playerState = .error(error.localizedDescription)
+            playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
         }
 
         if let loaded = await detailFetch, activeItemID == itemID {

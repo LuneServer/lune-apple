@@ -150,7 +150,7 @@ struct MyListView: View {
             favoriteItems = fav.items
         } catch {
             if !Task.isCancelled {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
 

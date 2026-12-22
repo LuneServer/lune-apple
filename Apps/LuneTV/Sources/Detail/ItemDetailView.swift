@@ -954,7 +954,7 @@ public struct ItemDetailView: View {
             return
         } catch {
             guard !Task.isCancelled, targetID == currentItemID else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
             isLoading = false
         }
     }

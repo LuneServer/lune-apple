@@ -213,7 +213,7 @@ struct CreateProfileView: View {
                 onCreated(created)
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

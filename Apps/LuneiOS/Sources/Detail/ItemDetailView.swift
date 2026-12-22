@@ -533,7 +533,7 @@ struct ItemDetailView: View {
             similar = similarResult
         } catch {
             guard !error.isCancellation, targetID == currentItemID else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
             isLoading = false
         }
     }

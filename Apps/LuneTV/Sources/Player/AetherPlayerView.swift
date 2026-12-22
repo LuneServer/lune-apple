@@ -1607,7 +1607,7 @@ struct AetherPlayerView: View {
                 Task { await followRoomItem(itemID, startPositionMS: startMS) }
             }
         } catch {
-            initError = error.localizedDescription
+            initError = error.plainMessage
             return
         }
 
@@ -1728,7 +1728,7 @@ struct AetherPlayerView: View {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             return
         } catch {
-            playerState = .error(error.localizedDescription)
+            playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
         }
 
         if let loaded = await detailFetch {

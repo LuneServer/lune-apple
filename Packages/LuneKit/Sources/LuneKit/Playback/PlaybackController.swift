@@ -102,13 +102,11 @@ public final class PlaybackController {
             let desiredSeekMS: Int64? = (forceTranscode && (startPositionMS ?? 0) > 0) ? startPositionMS : nil
             try await attachPlan(negotiated, preferredSubtitleIndex: subtitleIndex, overrideSeekMS: desiredSeekMS)
             prefetchNextEpisode(itemID: itemID)
-        } catch is CancellationError {
-            return
-        } catch let error as URLError where error.code == .cancelled {
+        } catch where error.isCancellation {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             return
         } catch {
-            self.status = .failed(error.localizedDescription)
+            self.status = .failed(error.plainMessage ?? PlainMessages.somethingWrong)
         }
     }
 

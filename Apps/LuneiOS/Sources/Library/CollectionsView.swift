@@ -104,7 +104,7 @@ struct CollectionsView: View {
             nextOffset = response.collections.count
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
         if generation == loadGeneration { isLoading = false }
     }
@@ -219,7 +219,7 @@ struct CollectionDetailView: View {
         do {
             detail = try await session.client.getCollection(id: collectionID)
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }

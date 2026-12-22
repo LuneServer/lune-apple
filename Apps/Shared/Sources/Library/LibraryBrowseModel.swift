@@ -161,7 +161,7 @@ final class LibraryBrowseModel {
             }
         } catch {
             guard generation == loadGeneration else { return }
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         if generation == loadGeneration { isLoading = false }
     }

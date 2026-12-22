@@ -484,7 +484,7 @@ struct SettingsView: View {
                 _ = try await session.updatePreferences(snapshot)
                 router.notifyLibraryMutation()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }
@@ -628,7 +628,7 @@ struct AirlockPairDeviceView: View {
         } catch let error as LuneAPIError where error.httpStatus == 403 {
             errorMessage = "This account already has the most devices the server allows. Remove one on the web, then try again."
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
         isLoading = false
     }
@@ -815,7 +815,7 @@ struct ApproveDeviceView: View {
             let device = try await session.client.lookupDevice(userCode: code)
             withAnimation { pending = device }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 
@@ -837,7 +837,7 @@ struct ApproveDeviceView: View {
                 withAnimation { outcome = .denied }
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 }

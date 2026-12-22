@@ -193,7 +193,7 @@ struct DiscoverView: View {
             entries = result.series.map { .series($0) } + result.items.map { .item($0) }
         } catch {
             if !Task.isCancelled {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
 

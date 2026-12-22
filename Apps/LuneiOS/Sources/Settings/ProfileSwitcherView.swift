@@ -223,7 +223,7 @@ struct ProfileSwitcherView: View {
         do {
             profiles = try await session.client.listProfiles()
         } catch {
-            if !error.isCancellation { errorMessage = error.localizedDescription }
+            errorMessage = error.plainMessage
         }
         isLoading = false
     }
@@ -268,18 +268,18 @@ struct ProfileSwitcherView: View {
                 if promptTarget == nil || promptMode != requirement {
                     openPrompt(for: profile, mode: requirement)
                 } else {
-                    promptError = apiError.localizedDescription
+                    promptError = apiError.plainMessage
                 }
             } else if promptTarget != nil {
-                promptError = apiError.localizedDescription
+                promptError = apiError.plainMessage
             } else {
-                errorMessage = apiError.localizedDescription
+                errorMessage = apiError.plainMessage
             }
         } catch {
             if promptTarget != nil {
-                promptError = error.localizedDescription
+                promptError = error.plainMessage
             } else {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }
@@ -478,7 +478,7 @@ struct ProfileIconPickerSheet: View {
                 _ = try await session.updateAvatarIcon(icon.rawValue)
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

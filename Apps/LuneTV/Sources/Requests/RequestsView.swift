@@ -611,7 +611,7 @@ private struct RequestDiscoverSheet: View {
             currentRequestID = created.id
             onRequestCreated(created)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 
@@ -625,7 +625,7 @@ private struct RequestDiscoverSheet: View {
             currentRequestID = nil
             onRequestCancelled(id)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 }
@@ -743,7 +743,7 @@ private struct ExistingRequestSheet: View {
             try await session.client.deleteRequest(id: request.id)
             onDeleted(request.id)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 }
@@ -851,7 +851,7 @@ private struct RequestSearchSheet: View {
                     guard !Task.isCancelled else { return }
                     results = []
                     hasSearched = true
-                    errorMessage = error.localizedDescription
+                    errorMessage = error.plainMessage
                 }
             }
         }

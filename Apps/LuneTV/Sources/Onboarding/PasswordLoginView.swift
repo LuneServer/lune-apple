@@ -275,10 +275,10 @@ struct PasswordLoginView: View {
                     requiresTOTP = true
                     errorMessage = nil
                 } else {
-                    errorMessage = apiError.localizedDescription
+                    errorMessage = apiError.plainMessage
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSubmitting = false
         }

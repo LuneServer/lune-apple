@@ -177,7 +177,7 @@ struct AirlockPairingView: View {
             do {
                 try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
                 // A device-limit refusal leaves the code unused: keep it so it can be retried
                 // after a slot is freed. Any other failure means the code is spent or wrong.
                 if error as? AirlockPairError != .deviceLimitReached {

@@ -399,7 +399,7 @@ struct SeriesDetailView: View {
             }
         } catch {
             guard !error.isCancellation else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
             isLoading = false
         }
     }

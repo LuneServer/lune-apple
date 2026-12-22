@@ -201,7 +201,7 @@ struct ServerConnectView: View {
             do {
                 _ = try await session.connect(to: trimmed)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isConnecting = false
         }
@@ -396,10 +396,10 @@ struct SignInView: View {
                 if apiError.isTOTPRequired && !requiresTOTP {
                     requiresTOTP = true
                 } else {
-                    errorMessage = apiError.localizedDescription
+                    errorMessage = apiError.plainMessage
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSigningIn = false
         }
@@ -525,7 +525,7 @@ struct ServerNoticeView: View {
                 do {
                     try await session.refreshUser()
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = error.plainMessage
                 }
             }
             isChecking = false
@@ -656,7 +656,7 @@ struct AirlockPairingView: View {
             do {
                 try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
                 // A device-limit refusal leaves the code unused: keep it so it can be retried
                 // after a slot is freed. Any other failure means the code is spent or wrong.
                 if error as? AirlockPairError != .deviceLimitReached {
