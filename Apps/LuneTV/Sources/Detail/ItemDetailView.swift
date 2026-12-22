@@ -974,7 +974,9 @@ public struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite() async {
@@ -992,7 +994,9 @@ public struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func toggleWatched(_ item: MediaItemDetailDTO) async {
@@ -1011,9 +1015,11 @@ public struct ItemDetailView: View {
                 try await session.client.clearProgress(itemID: item.id)
             }
             isWatched = target
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleSeasonEpisodeWatched(_ ep: SeriesEpisodeDTO) async {
@@ -1031,9 +1037,11 @@ public struct ItemDetailView: View {
                     completed: true
                 )
             }
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(watched ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }
 

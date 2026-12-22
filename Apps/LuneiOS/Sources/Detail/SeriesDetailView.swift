@@ -417,7 +417,9 @@ struct SeriesDetailView: View {
             }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite(_ detail: SeriesDetailDTO) async {
@@ -433,7 +435,9 @@ struct SeriesDetailView: View {
             }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func markWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
@@ -447,7 +451,9 @@ struct SeriesDetailView: View {
                 completed: completed
             )
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(completed ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
@@ -460,7 +466,9 @@ struct SeriesDetailView: View {
                 _ = try await session.client.updateProgress(itemID: episode.item.id, positionMS: episode.item.durationMS, completed: true)
             }
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(episode.progress?.completed == true ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }
 
