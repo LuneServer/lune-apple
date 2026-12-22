@@ -13,10 +13,11 @@ enum LibraryBrowseEntry: Identifiable, Sendable, Hashable {
         }
     }
 
-    var sortTitle: String {
+    /// The title as the server sorts it.
+    var sortTitleKey: [UInt8] {
         switch self {
-        case let .series(s): return s.title
-        case let .item(i): return i.title
+        case let .series(s): return LibraryOrder.titleKey(s.title, isFilm: false)
+        case let .item(i): return LibraryOrder.titleKey(i.title, isFilm: true)
         }
     }
 
@@ -42,15 +43,33 @@ enum LibraryBrowseEntry: Identifiable, Sendable, Hashable {
         case let .item(i): return i.createdAt
         }
     }
+
+    /// Whether the server would list this before `other` when sorting by `sort`.
+    func goesBefore(_ other: LibraryBrowseEntry, sort: LibrarySortOption, ratingSource: RatingSource) -> Bool {
+        switch sort {
+        case .title: break
+        case .recent:
+            if sortAddedAt != other.sortAddedAt { return sortAddedAt > other.sortAddedAt }
+        case .year:
+            if sortYear != other.sortYear { return sortYear > other.sortYear }
+        case .rating:
+            let (mine, theirs) = (sortRating(ratingSource), other.sortRating(ratingSource))
+            if mine != theirs { return mine > theirs }
+        }
+        return LibraryOrder.goesBefore(sortTitleKey, other.sortTitleKey)
+    }
 }
 
 /// Library grid loading with infinite scroll, used by the tvOS and iOS `LibraryBrowseView`s:
-/// - favorites, series and the first items page are fetched concurrently;
-/// - `loadMore()` keeps paging until a page adds a visible card (pages of filtered-out episodes
-///   would otherwise stall the grid, since no new card's `onAppear` fires);
+/// - series (which the server lists whole) and the first page of films are fetched together and
+///   merged in the server's order; films loaded later only add to the end;
+/// - `loadMore()` keeps paging until a page adds a visible card (a page of titles that are all
+///   filtered out would otherwise stall the grid, since no new card's `onAppear` fires);
 /// - `loadGeneration` discards in-flight pages after a filter / sort reload;
 /// - a refresh with an unchanged library + filter key (the `libraryRefreshEpoch` bump after
-///   playback) is *soft*: it refetches as many items as are loaded so the grid keeps its depth.
+///   playback) is *soft*: it refetches as many titles as are loaded so the grid keeps its depth;
+/// - after a filter or sort change the old titles stay, dimmed (`isReplacing`), until the new ones
+///   are here, so the focused control on Apple TV keeps its place.
 @MainActor
 @Observable
 final class LibraryBrowseModel {
@@ -60,19 +79,37 @@ final class LibraryBrowseModel {
     private(set) var facets = LibraryFacets()
     private(set) var isLoading = true
     private(set) var isLoadingMore = false
+    /// The last page didn't load; scrolling back to the end tries again.
+    private(set) var loadMoreFailed = false
+    /// What's on screen belongs to the filter or sort before this one.
+    private(set) var isReplacing = false
     private(set) var errorMessage: String?
+    private(set) var hasMoreItems = false
 
-    @ObservationIgnored private var totalItemCount = 0
+    @ObservationIgnored private var seriesList: [LibraryBrowseEntry] = []
+    @ObservationIgnored private var films: [LibraryBrowseEntry] = []
+    /// The viewer's favorites, for servers that don't filter by them (up to v0.10.2).
+    @ObservationIgnored private var favorites: Favorites?
+    @ObservationIgnored private var query = MediaListQuery()
+    @ObservationIgnored private var sort = LibrarySortOption.title
+    @ObservationIgnored private var ratingSource = RatingSource.imdb
     @ObservationIgnored private var nextOffset = 0
     @ObservationIgnored private var loadGeneration = 0
-    @ObservationIgnored private var lastQueryKey: String?
+    @ObservationIgnored private var loadedKey: String?
+    @ObservationIgnored private var loadedEpoch = 0
+    @ObservationIgnored private var loadedAt = Date.distantPast
 
     let pageSize = 60
-    /// Server maximum for `GET /api/v1/items?limit=`.
-    private let maxPageSize = 200
+    /// Coming back to the page within this long shows what it had.
+    private static let freshSeconds: TimeInterval = 60
     /// Start fetching the next page once a card this close to the end appears (a couple of rows:
     /// 12 on the 6-column tvOS grid, 18 on the adaptive touch grid).
     let prefetchThreshold: Int
+
+    private struct Favorites: Sendable {
+        let itemIDs: Set<String>
+        let seriesTitles: Set<String>
+    }
 
     init(library: LibraryDTO, prefetchThreshold: Int) {
         self.library = library
@@ -86,117 +123,161 @@ final class LibraryBrowseModel {
 
     private var kind: String { library.kind.lowercased() }
 
-    func hasMoreItems(filter: LibraryFilterState) -> Bool {
-        guard kind != "shows" else { return false }
-        if kind == "anime" && filter.animeScope == .series { return false }
-        return nextOffset < totalItemCount && !filter.onlyFavorites
-    }
-
     func loadFacets(client: LuneClient) async {
         if let fetched = try? await client.libraryFacets(libraryID: library.id) {
             facets = fetched
         }
     }
 
-    /// Reloads for a filter / sort / epoch change. Same key as last time = soft refresh.
-    func refresh(client: LuneClient, filter: LibraryFilterState, ratingSource: RatingSource) async {
-        let queryKey = "\(library.id)|\(filter.hashValue)|\(ratingSource.rawValue)"
-        let isSoft = queryKey == lastQueryKey && !entries.isEmpty
-        lastQueryKey = queryKey
-        let limit = isSoft ? min(maxPageSize, max(pageSize, nextOffset)) : pageSize
-        await reload(client: client, filter: filter, ratingSource: ratingSource, firstPageLimit: limit)
-    }
+    /// Reloads for a filter / sort / epoch change. Same key as last time = soft refresh, and
+    /// nothing at all when it was loaded a moment ago, unless `force`d.
+    func refresh(
+        client: LuneClient,
+        filter: LibraryFilterState,
+        ratingSource: RatingSource,
+        epoch: Int,
+        force: Bool = false
+    ) async {
+        let key = "\(library.id)|\(filter.hashValue)|\(ratingSource.rawValue)"
+        let isSoft = key == loadedKey && !entries.isEmpty
+        if isSoft, !force, epoch == loadedEpoch, Date().timeIntervalSince(loadedAt) < Self.freshSeconds {
+            // The filter was changed and changed back before the other one loaded.
+            loadGeneration += 1
+            isLoading = false
+            isReplacing = false
+            isLoadingMore = false
+            return
+        }
 
-    private func reload(client: LuneClient, filter: LibraryFilterState, ratingSource: RatingSource, firstPageLimit: Int) async {
         loadGeneration += 1
         let generation = loadGeneration
         isLoadingMore = false
-        if entries.isEmpty { isLoading = true }
+        loadMoreFailed = false
         errorMessage = nil
+        isReplacing = !isSoft && !entries.isEmpty
+        if entries.isEmpty { isLoading = true }
 
         let wantsSeries = kind == "shows" || (kind == "anime" && filter.animeScope != .films)
-        let wantsItems = kind != "shows" && !(kind == "anime" && filter.animeScope == .series)
+        let wantsFilms = kind != "shows" && !(kind == "anime" && filter.animeScope == .series)
         let seriesQuery = seriesQuery(filter)
-        let itemsQuery = itemsQuery(filter, offset: 0, limit: firstPageLimit)
-        let onlyFavorites = filter.onlyFavorites
+        let filmQuery = filmQuery(filter)
+        // An old server pays no attention to the favorites filter: its long pages are searched instead.
+        let firstCount = filter.onlyFavorites ? PagedList.maxPageSize : pageSize
+        let count = isSoft ? max(firstCount, nextOffset) : firstCount
 
         do {
-            async let favoritesTask: [MediaItemSummaryDTO]? = onlyFavorites ? client.favorites(limit: 200).items : nil
-            async let seriesTask: [SeriesSummaryDTO]? = wantsSeries ? client.series(query: seriesQuery) : nil
-            async let itemsTask: ListItemsResponse? = wantsItems ? client.items(query: itemsQuery) : nil
-            let favs = try await favoritesTask
-            let fetchedSeries = try await seriesTask
-            let itemsResponse = try await itemsTask
+            async let favoritesTask = filter.onlyFavorites ? Self.favorites(client) : nil
+            async let seriesTask = wantsSeries ? client.seriesList(query: seriesQuery) : nil
+            async let filmsTask = wantsFilms ? Self.films(client, query: filmQuery, from: 0, count: count) : nil
+            let (favorites, series, page) = try await (favoritesTask, seriesTask, filmsTask)
             guard generation == loadGeneration else { return }
 
-            let favoriteItemIDs = favs.map { Set($0.map(\.id)) }
-            let favoriteSeriesTitles = favs.map { Set($0.compactMap { $0.seriesTitle?.lowercased() }) }
-            totalItemCount = 0
-            nextOffset = 0
+            self.favorites = favorites
+            self.query = filmQuery
+            self.sort = filter.sort
+            self.ratingSource = ratingSource
+            seriesList = (series?.series ?? [])
+                .filter { favorites?.seriesTitles.contains($0.title.lowercased()) ?? true }
+                .map { .series($0) }
+            films = visible(page?.items ?? [])
+            nextOffset = page?.items.count ?? 0
+            hasMoreItems = page.map { nextOffset < $0.total && !$0.items.isEmpty } ?? false
+            merge()
 
-            switch kind {
-            case "shows":
-                entries = filterSeries(fetchedSeries ?? [], favoriteTitles: favoriteSeriesTitles).map { .series($0) }
-            case "anime":
-                var combined: [LibraryBrowseEntry] = []
-                if let fetchedSeries {
-                    combined += filterSeries(fetchedSeries, favoriteTitles: favoriteSeriesTitles).map { .series($0) }
-                }
-                if let response = itemsResponse {
-                    totalItemCount = response.total
-                    nextOffset = response.items.count
-                    let films = response.items.filter { $0.kind != "episode" }
-                    combined += filterItems(films, favoriteIDs: favoriteItemIDs).map { .item($0) }
-                }
-                entries = sortMerged(combined, sort: filter.sort, ratingSource: ratingSource)
-            default:
-                if let response = itemsResponse {
-                    totalItemCount = response.total
-                    nextOffset = response.items.count
-                    let nonEpisodes = response.items.filter { $0.kind != "episode" }
-                    entries = filterItems(nonEpisodes, favoriteIDs: favoriteItemIDs).map { .item($0) }
-                } else {
-                    entries = []
-                }
-            }
+            loadedKey = key
+            loadedEpoch = epoch
+            loadedAt = Date()
+            isReplacing = false
+            isLoading = false
+            // Hardly anything matched so far: the grid would never scroll to its end.
+            if entries.count < prefetchThreshold, hasMoreItems { await loadMore(client: client) }
         } catch {
             guard generation == loadGeneration else { return }
-            if !Task.isCancelled { errorMessage = error.plainMessage }
+            // Left the page: the next visit starts over.
+            guard !error.isCancellation else { return }
+            errorMessage = error.plainMessage
+            if !isSoft {
+                // The old titles don't match the filter: say what went wrong instead.
+                entries = []
+                seriesList = []
+                films = []
+                hasMoreItems = false
+                loadedKey = nil
+            }
+            isReplacing = false
+            isLoading = false
         }
-        if generation == loadGeneration { isLoading = false }
     }
 
     /// Called from each card's `onAppear`; fetches the next page near the end of the grid.
-    func loadMoreIfNeeded(after entry: LibraryBrowseEntry, client: LuneClient, filter: LibraryFilterState) async {
+    func loadMoreIfNeeded(after entry: LibraryBrowseEntry, client: LuneClient) async {
         guard let index = entries.firstIndex(of: entry), index >= entries.count - prefetchThreshold else { return }
-        await loadMore(client: client, filter: filter)
+        await loadMore(client: client)
     }
 
-    private func loadMore(client: LuneClient, filter: LibraryFilterState) async {
-        guard hasMoreItems(filter: filter), !isLoadingMore, !isLoading else { return }
+    func loadMore(client: LuneClient) async {
+        guard hasMoreItems, !isLoadingMore, !isLoading, !isReplacing else { return }
         isLoadingMore = true
+        loadMoreFailed = false
         let generation = loadGeneration
+        let before = entries.count
         do {
-            while hasMoreItems(filter: filter) {
-                let response = try await client.items(query: itemsQuery(filter, offset: nextOffset, limit: pageSize))
+            while hasMoreItems, entries.count == before {
+                let count = favorites == nil ? pageSize : PagedList.maxPageSize
+                try await append(Self.films(client, query: query, from: nextOffset, count: count), generation: generation)
                 guard generation == loadGeneration else { return }
-                totalItemCount = response.total
-                nextOffset += response.items.count
-                let existing = Set(entries.map(\.id))
-                let unique = response.items
-                    .filter { $0.kind != "episode" }
-                    .map { LibraryBrowseEntry.item($0) }
-                    .filter { !existing.contains($0.id) }
-                entries.append(contentsOf: unique)
-                if !unique.isEmpty || response.items.isEmpty { break }
             }
         } catch {
-            // Keep the grid; the next card that appears retries.
+            guard generation == loadGeneration else { return }
+            loadMoreFailed = !error.isCancellation
         }
-        if generation == loadGeneration { isLoadingMore = false }
+        isLoadingMore = false
     }
 
-    // MARK: - Queries
+    private func append(_ page: ListItemsResponse, generation: Int) {
+        guard generation == loadGeneration else { return }
+        nextOffset += page.items.count
+        hasMoreItems = nextOffset < page.total && !page.items.isEmpty
+        let existing = Set(films.map(\.id))
+        films += visible(page.items).filter { !existing.contains($0.id) }
+        merge()
+    }
+
+    private func merge() {
+        let merged = LibraryOrder.merge(seriesList, films, secondIsComplete: !hasMoreItems) {
+            $0.goesBefore($1, sort: sort, ratingSource: ratingSource)
+        }
+        if merged != entries { entries = merged }
+    }
+
+    private func visible(_ items: [MediaItemSummaryDTO]) -> [LibraryBrowseEntry] {
+        items
+            // Servers up to v0.10.2 list episodes too; their series stands for them.
+            .filter { $0.kind != "episode" && favorites?.itemIDs.contains($0.id) ?? true }
+            .map { .item($0) }
+    }
+
+    // MARK: - Requests
+
+    private static func films(
+        _ client: LuneClient, query: MediaListQuery, from offset: Int, count: Int
+    ) async throws -> ListItemsResponse {
+        try await PagedList.items(from: offset, count: count) { start, limit in
+            var page = query
+            page.offset = start
+            page.limit = limit
+            if start > 0 { page.letters = nil }
+            return try await client.items(query: page)
+        }
+    }
+
+    private static func favorites(_ client: LuneClient) async throws -> Favorites {
+        let all = try await PagedList.items(count: .max) { try await client.favorites(limit: $1, offset: $0) }.items
+        return Favorites(
+            itemIDs: Set(all.map(\.id)),
+            seriesTitles: Set(all.compactMap { $0.seriesTitle?.lowercased() })
+        )
+    }
 
     private func seriesQuery(_ filter: LibraryFilterState) -> SeriesListQuery {
         SeriesListQuery(
@@ -207,45 +288,25 @@ final class LibraryBrowseModel {
             year: filter.year,
             decade: filter.decade,
             watched: filter.watched == .all ? nil : filter.watched.rawValue,
+            favorite: filter.onlyFavorites,
             sort: filter.sort.rawValue
         )
     }
 
-    private func itemsQuery(_ filter: LibraryFilterState, offset: Int, limit: Int) -> MediaListQuery {
+    private func filmQuery(_ filter: LibraryFilterState) -> MediaListQuery {
         MediaListQuery(
             libraryID: library.id,
+            // Older servers know this one, so an anime library's episodes stay out of its pages there too.
+            kind: kind == "anime" ? "movie" : nil,
             genre: filter.genre,
             contentRating: filter.contentRating,
             minRating: filter.minRating.map(Double.init),
             year: filter.year,
             decade: filter.decade,
             watched: filter.watched == .all ? nil : filter.watched.rawValue,
-            sort: filter.sort.rawValue,
-            limit: limit,
-            offset: offset
+            favorite: filter.onlyFavorites,
+            standalone: kind == "anime" ? nil : true,
+            sort: filter.sort.rawValue
         )
-    }
-
-    private func filterSeries(_ list: [SeriesSummaryDTO], favoriteTitles: Set<String>?) -> [SeriesSummaryDTO] {
-        guard let favoriteTitles else { return list }
-        return list.filter { favoriteTitles.contains($0.title.lowercased()) }
-    }
-
-    private func filterItems(_ list: [MediaItemSummaryDTO], favoriteIDs: Set<String>?) -> [MediaItemSummaryDTO] {
-        guard let favoriteIDs else { return list }
-        return list.filter { favoriteIDs.contains($0.id) }
-    }
-
-    private func sortMerged(_ list: [LibraryBrowseEntry], sort: LibrarySortOption, ratingSource: RatingSource) -> [LibraryBrowseEntry] {
-        switch sort {
-        case .title:
-            return list.sorted { $0.sortTitle.localizedCaseInsensitiveCompare($1.sortTitle) == .orderedAscending }
-        case .recent:
-            return list.sorted { $0.sortAddedAt > $1.sortAddedAt }
-        case .year:
-            return list.sorted { $0.sortYear > $1.sortYear }
-        case .rating:
-            return list.sorted { $0.sortRating(ratingSource) > $1.sortRating(ratingSource) }
-        }
     }
 }

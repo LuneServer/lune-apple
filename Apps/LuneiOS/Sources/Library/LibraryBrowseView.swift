@@ -78,7 +78,7 @@ struct LibraryBrowseView: View {
                     AccountToolbarItem()
                 }
             }
-            .refreshable { await refresh() }
+            .refreshable { await refresh(force: true) }
             .task(id: library.id) {
                 await model.loadFacets(client: session.client)
             }
@@ -94,8 +94,17 @@ struct LibraryBrowseView: View {
             }
     }
 
-    private func refresh() async {
-        await model.refresh(client: session.client, filter: filter, ratingSource: session.primaryRatingSource)
+    private func refresh(force: Bool = false) async {
+        await model.refresh(
+            client: session.client,
+            filter: filter,
+            ratingSource: session.primaryRatingSource,
+            epoch: router.libraryRefreshEpoch,
+            force: force
+        )
+        if let why = model.errorMessage, !model.entries.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh \(library.name). \(why)")
+        }
     }
 
     private static var pointerConnectionChanges: AnyPublisher<Notification, Never> {
@@ -128,15 +137,6 @@ struct LibraryBrowseView: View {
     private var content: some View {
         if model.isLoading && model.entries.isEmpty {
             LoadingStateView(message: "Loading \(library.name)…")
-        } else if let error = model.errorMessage, model.entries.isEmpty {
-            MessageStateView(
-                title: "Couldn't load \(library.name)",
-                message: error,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: "Try again"
-            ) {
-                Task { await refresh() }
-            }
         } else {
             HStack(alignment: .top, spacing: 0) {
                 if showsPreviewCard, let entry = preview.settled ?? model.entries.first {
@@ -194,7 +194,18 @@ struct LibraryBrowseView: View {
                         .padding(.horizontal, layout.horizontalInset)
                 }
 
-                if model.entries.isEmpty {
+                if let error = model.errorMessage, model.entries.isEmpty {
+                    // Under the filters, so whatever was just chosen can be changed back.
+                    MessageStateView(
+                        title: "Couldn't load \(library.name)",
+                        message: error,
+                        systemImage: "exclamationmark.triangle",
+                        actionTitle: "Try again"
+                    ) {
+                        Task { await refresh(force: true) }
+                    }
+                    .padding(.top, 60)
+                } else if model.entries.isEmpty {
                     emptyState
                 } else {
                     grid
@@ -214,23 +225,24 @@ struct LibraryBrowseView: View {
                     card(for: entry)
                         .onAppear {
                             guard prefetchIDs.contains(entry.id) else { return }
-                            Task { await model.loadMoreIfNeeded(after: entry, client: session.client, filter: filter) }
+                            Task { await model.loadMoreIfNeeded(after: entry, client: session.client) }
                         }
                 }
             }
             .padding(.horizontal, layout.horizontalInset)
 
-            if model.hasMoreItems(filter: filter) {
-                ProgressView()
-                    .opacity(model.isLoadingMore ? 1 : 0)
-                    .frame(height: 44)
+            if model.hasMoreItems {
+                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                    Task { await model.loadMore(client: session.client) }
+                }
             }
         }
+        .replacingTitles(model.isReplacing)
     }
 
     private var emptyState: some View {
         MessageStateView(
-            title: filter.hasActiveFilters ? "No matching titles" : "\(library.name) is Empty",
+            title: filter.hasActiveFilters ? "No matching titles" : "\(library.name) is empty",
             message: filter.hasActiveFilters
                 ? "Try adjusting or clearing your filters."
                 : "Scan this library on your Lune server to populate titles.",

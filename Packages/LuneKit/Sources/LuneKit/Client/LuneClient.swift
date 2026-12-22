@@ -670,13 +670,17 @@ public actor LuneClient {
     }
 
     public func series(query: SeriesListQuery = SeriesListQuery()) async throws -> [SeriesSummaryDTO] {
-        let response: ListSeriesResponse = try await send(
+        try await seriesList(query: query).series
+    }
+
+    /// `series(query:)` with the list's first letters, when asked for and the server has them.
+    public func seriesList(query: SeriesListQuery) async throws -> ListSeriesResponse {
+        try await send(
             method: "GET",
             path: "/api/v1/series",
             queryItems: query.queryItems(),
             authenticated: true
         )
-        return response.series
     }
 
     public func seriesDetail(libraryID: String? = nil, title: String) async throws -> SeriesDetailDTO {

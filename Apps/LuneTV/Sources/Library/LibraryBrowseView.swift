@@ -38,12 +38,17 @@ struct LibraryBrowseView: View {
         session.currentUser?.preferences.posterBadges
     }
 
-    private var hasMoreItems: Bool {
-        model.hasMoreItems(filter: filterState)
-    }
-
-    private func refresh() async {
-        await model.refresh(client: session.client, filter: filterState, ratingSource: session.primaryRatingSource)
+    private func refresh(force: Bool = false) async {
+        await model.refresh(
+            client: session.client,
+            filter: filterState,
+            ratingSource: session.primaryRatingSource,
+            epoch: router.libraryRefreshEpoch,
+            force: force
+        )
+        if let why = model.errorMessage, !model.entries.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh \(library.name). \(why)")
+        }
     }
 
     private func entry(withID id: String?) -> LibraryBrowseEntry? {
@@ -89,7 +94,7 @@ struct LibraryBrowseView: View {
             overview: (preview.settled ?? model.entries.first).flatMap { preview.overview(for: $0) },
             restingTitle: library.name,
             restingMeta: [
-                hasMoreItems ? nil : (model.entries.count == 1 ? "1 title" : "\(model.entries.count) titles"),
+                model.hasMoreItems ? nil : (model.entries.count == 1 ? "1 title" : "\(model.entries.count) titles"),
                 filterState.genre,
             ],
             isStartingPlayback: preview.isStartingPlayback
@@ -111,19 +116,29 @@ struct LibraryBrowseView: View {
                         .foregroundStyle(LuneColor.inkSecondary)
                 }
             } else if let errorMessage = model.errorMessage, model.entries.isEmpty {
-                VStack(spacing: 20) {
-                    LuneHorizonMark(size: 56)
-                    Text("Couldn't load \(library.name)")
-                        .font(LuneFont.sectionTitle)
-                        .foregroundStyle(LuneColor.ink)
-                    Text(errorMessage)
-                        .font(LuneFont.body)
-                        .foregroundStyle(LuneColor.inkSecondary)
-                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
-                        Task { await refresh() }
+                // With the filters, so whatever was just chosen can be changed back.
+                VStack(spacing: 0) {
+                    filterBar
+                        .padding(.top, 12)
+
+                    Spacer(minLength: 0)
+
+                    VStack(spacing: 20) {
+                        LuneHorizonMark(size: 56)
+                        Text("Couldn't load \(library.name)")
+                            .font(LuneFont.sectionTitle)
+                            .foregroundStyle(LuneColor.ink)
+                        Text(errorMessage)
+                            .font(LuneFont.body)
+                            .foregroundStyle(LuneColor.inkSecondary)
+                        LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
+                            Task { await refresh(force: true) }
+                        }
                     }
+                    .padding(60)
+
+                    Spacer(minLength: 0)
                 }
-                .padding(60)
             } else if model.entries.isEmpty {
                 VStack(spacing: 0) {
                     filterBar
@@ -174,8 +189,7 @@ struct LibraryBrowseView: View {
                                                 Task {
                                                     await model.loadMoreIfNeeded(
                                                         after: entry,
-                                                        client: session.client,
-                                                        filter: filterState
+                                                        client: session.client
                                                     )
                                                 }
                                             }
@@ -189,18 +203,11 @@ struct LibraryBrowseView: View {
                             // Non-focusable footer: never put a focusable control here that
                             // disables or removes itself while loading, or the Siri Remote
                             // loses focus and the grid appears frozen.
-                            if hasMoreItems {
-                                HStack {
-                                    Spacer()
-                                    ProgressView()
-                                        .tint(LuneColor.inkSecondary)
-                                        .opacity(model.isLoadingMore ? 1 : 0)
-                                    Spacer()
-                                }
-                                .frame(height: 60)
-                                .padding(.top, 12)
+                            if model.hasMoreItems {
+                                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
                             }
                         }
+                        .replacingTitles(model.isReplacing)
                         .padding(.bottom, 80)
                     }
                     // Clear of the band's fade, with room for a focused poster's lift; every focused
