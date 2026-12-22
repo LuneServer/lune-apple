@@ -54,7 +54,8 @@ public struct LunePlayerView: View {
     /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private func upNextPhase(for controller: PlaybackController) -> UpNextPhase? {
-        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed,
+              !controller.status.isStoppedForGood else { return nil }
         if playbackEnded { return .ended }
         return controller.isInClosingCredits ? .credits : nil
     }

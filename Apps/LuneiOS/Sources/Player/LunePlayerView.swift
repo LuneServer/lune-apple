@@ -147,9 +147,16 @@ struct LunePlayerView: View {
     }
 
     private var upNextPhase: UpNextPhase? {
-        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed, !hasStoppedForGood else { return nil }
         if playbackEnded { return .ended }
         return isInCredits ? .credits : nil
+    }
+
+    /// A card says why the video stopped.
+    private var hasStoppedForGood: Bool {
+        if stoppedByAdmin || endFailure != nil { return true }
+        if case .error = playerState { return true }
+        return false
     }
 
     /// What follows the clock, kept out of `body` so that only this runs as it moves.

@@ -14,6 +14,14 @@ public final class PlaybackController {
         case ended
         case stoppedByAdmin
         case failed(String)
+
+        /// A card says why the video stopped.
+        public var isStoppedForGood: Bool {
+            switch self {
+            case .stoppedByAdmin, .failed: true
+            default: false
+            }
+        }
     }
 
     public let player: AVPlayer

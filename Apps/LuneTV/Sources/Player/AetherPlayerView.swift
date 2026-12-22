@@ -213,7 +213,7 @@ struct AetherPlayerView: View {
     /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private var upNextPhase: UpNextPhase? {
-        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed, !hasBlockingPlaybackError else { return nil }
         if playbackEnded { return .ended }
         return isInCredits ? .credits : nil
     }
