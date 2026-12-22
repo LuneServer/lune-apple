@@ -50,6 +50,10 @@ final class AetherTogetherSync {
     @ObservationIgnored private var seenSeq: UInt64?
     @ObservationIgnored private var seenActionAt: Date?
     @ObservationIgnored private var followRequestedItemID: String?
+    @ObservationIgnored private var playbackFailed = false
+    /// Members whose video stopped working, already announced for `toldFailedItemID`.
+    @ObservationIgnored private var toldFailedIDs: Set<String> = []
+    @ObservationIgnored private var toldFailedItemID: String?
 
     var isActive: Bool { session != nil }
 
@@ -71,10 +75,11 @@ final class AetherTogetherSync {
         session = next
         seenSeq = next?.room.seq
         seenActionAt = next?.room.lastAction?.at
-        guard next != nil else {
+        guard let next else {
             resetRate()
             return
         }
+        next.report(playbackFailed: playbackFailed)
         tick()
         loopTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -114,6 +119,12 @@ final class AetherTogetherSync {
         isSeeking = seeking
     }
 
+    /// This player has given up on the title (or is trying again): the room stops waiting for it.
+    func notePlaybackFailed(_ failed: Bool) {
+        playbackFailed = failed
+        session?.report(playbackFailed: failed)
+    }
+
     func noteClock(_ seconds: Double) {
         estimator.sample(seconds, at: Self.now())
     }
@@ -145,6 +156,7 @@ final class AetherTogetherSync {
             seenSeq = room.seq
             tick()
         }
+        announceFailedMembers(in: room, memberID: session.memberID)
         if let action = room.lastAction, action.at != seenActionAt {
             seenActionAt = action.at
             guard action.memberID != session.memberID else { return }
@@ -158,6 +170,22 @@ final class AetherTogetherSync {
             case .ready, .unready, .stall, .resume, .unknown: break
             }
         }
+    }
+
+    /// Says once per title when the video stops working for someone else. The lobby and the panel
+    /// show it beside their name.
+    private func announceFailedMembers(in room: TogetherRoom, memberID: String) {
+        if toldFailedItemID != room.itemID {
+            toldFailedItemID = room.itemID
+            toldFailedIDs = []
+        }
+        let news = room.members.filter {
+            $0.playbackFailed && $0.status != .away && $0.id != memberID && !toldFailedIDs.contains($0.id)
+        }
+        guard !news.isEmpty else { return }
+        toldFailedIDs.formUnion(news.map(\.id))
+        guard room.state != .lobby else { return }
+        showNotice("The video won’t play for \(TogetherText.names(news.map(\.displayName)))", seconds: 6)
     }
 
     // MARK: - Sync loop

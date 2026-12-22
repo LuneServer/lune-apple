@@ -442,13 +442,12 @@ public struct SeriesDetailView: View {
 
                     if session.systemInfo?.watchTogetherEnabled == true {
                         LuneSecondaryGlassButton(
-                            "Watch Together",
-                            systemImage: isStartingTogether ? "ellipsis" : "person.2",
+                            isStartingTogether ? "Opening the room…" : "Watch Together",
+                            systemImage: "person.2",
                             minHeight: 60
                         ) {
                             startWatchTogether(detail: detail, episode: ep)
                         }
-                        .disabled(isStartingTogether)
                         .focused($defaultFocusTarget, equals: .together)
                         .glassEffectID("series-together", in: actionNamespace)
                     }

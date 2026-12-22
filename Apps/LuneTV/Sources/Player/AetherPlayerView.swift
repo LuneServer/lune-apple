@@ -86,23 +86,19 @@ struct AetherPlayerView: View {
 
     // Watch Together: while in a room, the room (not this player) decides when to play and where.
     @State private var togetherSync = AetherTogetherSync()
-    @State private var didRevealTogetherLobby = false
     @State private var showTogetherPanel = false
 
     private var isInTogetherLobby: Bool {
         together.activeSession?.room.state == .lobby
     }
 
-    private var isTogetherLobbyMediaReady: Bool {
-        guard let membership = together.activeSession else { return false }
-        if !membership.canWatch { return true }
-        guard plan != nil else { return false }
-        switch playerState {
-        case .paused, .playing, .seeking, .ended:
-            return true
-        case .idle, .loading, .error:
-            return false
-        }
+    /// The film has ended in a room with nothing lined up: everyone stays together on the end
+    /// screen instead of being dropped out one by one.
+    private var isAtTogetherEnd: Bool {
+        together.activeSession != nil
+            && playerState == .ended
+            && !isUpNextVisible
+            && !hasBlockingPlaybackError
     }
 
     private var hasBlockingPlaybackError: Bool {
@@ -361,7 +357,7 @@ struct AetherPlayerView: View {
                     .ignoresSafeArea()
                     // While the Up Next card holds focus the catcher stays out of the way, so
                     // up/down can't drop focus onto an invisible full-screen target.
-                    .focusable(!isHUDVisible && !isUpNextVisible, interactions: .activate)
+                    .focusable(!isHUDVisible && !isUpNextVisible && !isAtTogetherEnd, interactions: .activate)
                     .focused($hudFocus, equals: .surface)
                     .focusEffectDisabled()
                     .onTapGesture {
@@ -416,7 +412,7 @@ struct AetherPlayerView: View {
                 }
 
                 // Liquid Glass Transport HUD (hidden while the Watch Together lobby is showing)
-                if isHUDVisible && !isInTogetherLobby {
+                if isHUDVisible && !isInTogetherLobby && !isAtTogetherEnd {
                     hudOverlay(engine: engine)
                         .transition(.opacity)
                 }
@@ -481,17 +477,15 @@ struct AetherPlayerView: View {
 
             // Persistent cinema-dark scrim while the lobby (or its Invite panel) is active, so
             // switching between the lobby card and the right-hand panel never slides or flashes it.
-            if isInTogetherLobby,
-               didRevealTogetherLobby || isTogetherLobbyMediaReady,
-               !hasBlockingPlaybackError {
+            if isInTogetherLobby || isAtTogetherEnd, !hasBlockingPlaybackError {
                 LuneColor.scrimInk.opacity(0.60)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
 
-            // Wait for the initial media load (and tvOS HDMI Match Frame Rate / Dynamic Range switch)
-            // before revealing the lobby card so it fades in once over the paused frame.
+            // The lobby shows at once and says that the video is still loading: people can already be
+            // invited, and an empty screen would look stuck.
             if let membership = together.activeSession,
                membership.room.state == .lobby,
                !showTogetherPanel,
@@ -504,14 +498,37 @@ struct AetherPlayerView: View {
                             showInfoPanel = false
                             showTogetherPanel = true
                         }
-                    )
-                    .transition(.opacity)
-                } else {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(LuneColor.ink)
-                        .allowsHitTesting(false)
-                }
+                    },
+                    onLeave: {
+                        leaveTogether()
+                        teardownAndStop(resetDisplayCriteria: true)
+                        router.dismissPlayback()
+                    }
+                )
+                .transition(.opacity)
+            }
+
+            if isAtTogetherEnd, !showTogetherPanel, let membership = together.activeSession {
+                WatchTogetherEndView(
+                    session: membership,
+                    nextEpisodeLabel: nextEpisode.map { next in
+                        DetailFormatting.episodeCode(
+                            season: next.seasonNumber,
+                            episode: next.episodeNumber,
+                            absolute: next.absoluteEpisodeNumber
+                        ).map { "Play \($0)" } ?? "Play next"
+                    },
+                    onPlayNext: {
+                        guard let nextEpisode else { return }
+                        Task { await playNextEpisode(nextEpisode) }
+                    },
+                    onLeave: {
+                        leaveTogether()
+                        teardownAndStop(resetDisplayCriteria: true)
+                        router.dismissPlayback()
+                    }
+                )
+                .transition(.opacity)
             }
 
             if let membership = together.activeSession,
@@ -533,6 +550,7 @@ struct AetherPlayerView: View {
                         }
                     }
                 )
+                .equatable()
                 .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
                 .padding(.top, 48)
                 .padding(.trailing, 48)
@@ -552,7 +570,6 @@ struct AetherPlayerView: View {
         .onChange(of: showInfoPanel) { _, isOpen in
             guard isOpen else {
                 restoreFocus()
-                .equatable()
                 return
             }
             // The swipe that opened the panel is still being resolved by the focus engine and
@@ -661,7 +678,7 @@ struct AetherPlayerView: View {
                     if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
                         // Up Next counts down over the last frame, then plays the next episode.
                         playbackEnded = true
-                    } else {
+                    } else if together.activeSession == nil {
                         teardownAndStop(resetDisplayCriteria: true)
                         router.dismissPlayback()
                     }
@@ -676,14 +693,14 @@ struct AetherPlayerView: View {
         }
         // Watch Together: follow the app's membership, the room's updates and its closing.
         .onChange(of: together.activeSession?.roomID, initial: true) { _, _ in
-            didRevealTogetherLobby = false
             togetherSync.bind(together.activeSession)
         }
-        .onChange(of: isTogetherLobbyMediaReady, initial: true) { _, ready in
-            guard isInTogetherLobby, ready, !didRevealTogetherLobby else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
-                didRevealTogetherLobby = true
-            }
+        .onChange(of: hasBlockingPlaybackError, initial: true) { _, failed in
+            togetherSync.notePlaybackFailed(failed)
+        }
+        .onChange(of: isAtTogetherEnd) { _, atEnd in
+            // The end screen takes focus itself; hand it back when the room moves on.
+            if !atEnd { restoreFocus() }
         }
         .onChange(of: together.activeSession?.room) { _, room in
             togetherSync.roomDidChange()
@@ -1493,8 +1510,8 @@ struct AetherPlayerView: View {
     }
 
     private func restoreFocus() {
-        if showTogetherPanel || isInTogetherLobby {
-            // The panel or lobby controls hold focus (they pull focus onto themselves when they appear).
+        if showTogetherPanel || isInTogetherLobby || isAtTogetherEnd {
+            // The panel, lobby or end screen controls hold focus (they pull focus onto themselves when they appear).
             return
         }
         if isHUDVisible {
@@ -1780,7 +1797,7 @@ struct AetherPlayerView: View {
         upNextDismissed = true
         upNextCountdown = nil
         cancelAutoSkip()
-        if phase == .ended {
+        if phase == .ended && together.activeSession == nil {
             teardownAndStop(resetDisplayCriteria: true)
             router.dismissPlayback()
         }
