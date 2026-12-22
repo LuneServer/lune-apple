@@ -17,7 +17,7 @@ struct RequestsView: View {
     @State private var selectedRequest: MediaRequestDTO?
 
     private var isAdmin: Bool {
-        session.currentUser?.role == "admin"
+        session.currentUser?.isAdmin == true
     }
 
     private let gridColumns = Array(
@@ -104,7 +104,9 @@ struct RequestsView: View {
         .sheet(item: $selectedRequest) { req in
             ExistingRequestSheet(
                 request: req,
-                canDelete: req.status == "pending" || isAdmin,
+                tab: model.activeTab,
+                isAdmin: isAdmin,
+                onReviewed: { model.applyReviewedRequest($0) },
                 onDeleted: { deletedID in
                     selectedRequest = nil
                     model.applyCancelledRequest(requestID: deletedID)
@@ -177,7 +179,7 @@ struct RequestsView: View {
                     systemImage: "tag",
                     isActive: model.filters.genreID != nil
                 ) {
-                    Button("All Genres") { model.filters.genreID = nil }
+                    Button("All genres") { model.filters.genreID = nil }
                     ForEach(model.availableGenres) { genre in
                         Button {
                             model.filters.genreID = genre.id
@@ -277,7 +279,7 @@ struct RequestsView: View {
 
                 // Not in Library toggle
                 LuneSecondaryGlassButton(
-                    "Not in Library",
+                    "Not in library",
                     systemImage: model.hideInLibrary ? "checkmark.circle.fill" : "line.3.horizontal.decrease.circle",
                     isActive: model.hideInLibrary
                 ) {
@@ -313,7 +315,7 @@ struct RequestsView: View {
                     ForEach(model.visibleDiscoverItems) { item in
                         LunePosterCard(
                             title: item.title,
-                            subtitle: RequestsFormat.discoverSubtitle(for: item),
+                            subtitle: RequestsFormat.discoverSubtitle(for: item, isAdmin: isAdmin),
                             artworkPath: item.posterURL,
                             badges: RequestsFormat.typeBadges(for: item),
                             trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),
@@ -348,33 +350,44 @@ struct RequestsView: View {
         if model.isLoadingRequests && model.requestsList.isEmpty {
             loadingState("Loading requests…")
         } else if model.requestsList.isEmpty {
-            emptyState(
-                title: model.requestsEmptyTitle,
-                message: "Browse Trending, Movies, TV Shows, or Anime above to request titles for your server."
-            )
+            let empty = model.requestsEmptyState
+            emptyState(title: empty.title, message: empty.message)
         } else {
-            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 56) {
-                ForEach(model.requestsList) { req in
-                    LunePosterCard(
-                        title: req.title,
-                        subtitle: RequestsFormat.requestSubtitle(for: req, showsRequester: model.activeTab == .allRequests),
-                        artworkPath: req.posterURL,
-                        badges: [RequestsFormat.statusBadge(for: req.status)]
-                    ) {
-                        selectedRequest = req
+            ForEach(model.requestGroups) { group in
+                VStack(alignment: .leading, spacing: 24) {
+                    if let title = group.section?.title {
+                        Text(title)
+                            .font(LuneFont.sectionTitle)
+                            .foregroundStyle(LuneColor.ink)
                     }
-                    .onAppear {
-                        guard model.hasMoreRequests else { return }
-                        Task { await model.loadMoreRequestsIfNeeded(after: req, client: session.client) }
-                    }
+                    requestCards(group.requests)
                 }
+                // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
+                .padding(.horizontal, LuneSpacing.tabRootGridInset)
+                .focusSection()
             }
-            // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
-            .padding(.horizontal, LuneSpacing.tabRootGridInset)
-            .focusSection()
 
             if model.hasMoreRequests {
                 LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
+            }
+        }
+    }
+
+    private func requestCards(_ requests: [MediaRequestDTO]) -> some View {
+        LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 56) {
+            ForEach(requests) { req in
+                LunePosterCard(
+                    title: req.title,
+                    subtitle: RequestsFormat.requestSubtitle(for: req, in: model.activeTab),
+                    artworkPath: req.posterURL,
+                    badges: RequestsFormat.liveBadge(for: req)
+                ) {
+                    selectedRequest = req
+                }
+                .onAppear {
+                    guard model.hasMoreRequests else { return }
+                    Task { await model.loadMoreRequestsIfNeeded(after: req, client: session.client) }
+                }
             }
         }
     }
@@ -560,9 +573,9 @@ private struct RequestDiscoverSheet: View {
                     LuneRatingBadgesView(items: ratingBadges)
                 }
                 if item.inLibrary {
-                    LuneGlassPill("In Library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
+                    LuneGlassPill("In library", systemImage: "checkmark.circle.fill", foregroundColor: LuneColor.healthy)
                 } else if let status = currentStatus, !status.isEmpty {
-                    RequestStatusLabel(status: status)
+                    RequestStatusLabel(text: RequestWords.discoverText(status: status, isAdmin: session.currentUser?.isAdmin == true))
                 }
             }
             .fixedSize()
@@ -642,14 +655,38 @@ private struct RequestDiscoverSheet: View {
 // MARK: - Existing Request Detail Sheet
 
 private struct ExistingRequestSheet: View {
-    let request: MediaRequestDTO
-    let canDelete: Bool
+    @State private var request: MediaRequestDTO
+    let tab: RequestsSectionTab
+    /// As the server says. It checks again on every answer, so this only decides what is offered.
+    let isAdmin: Bool
+    let onReviewed: (MediaRequestDTO) -> Void
     let onDeleted: (String) -> Void
 
+    init(
+        request: MediaRequestDTO,
+        tab: RequestsSectionTab,
+        isAdmin: Bool,
+        onReviewed: @escaping (MediaRequestDTO) -> Void,
+        onDeleted: @escaping (String) -> Void
+    ) {
+        _request = State(initialValue: request)
+        self.tab = tab
+        self.isAdmin = isAdmin
+        self.onReviewed = onReviewed
+        self.onDeleted = onDeleted
+    }
+
+    private var canDelete: Bool { request.status == "pending" || isAdmin }
+    private var canReview: Bool { isAdmin && request.status == "pending" }
+    private var canSendAgain: Bool { isAdmin && request.status == "failed" }
+
     @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
 
-    @State private var isDeleting = false
+    @State private var isBusy = false
+    @State private var isRemoving = false
+    @State private var isAskingToDecline = false
     @State private var errorMessage: String?
 
     private enum SheetFocus: Hashable { case primary }
@@ -674,7 +711,7 @@ private struct ExistingRequestSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     // Status sits under the title as a dot beside words, never as a kicker above it.
-                    RequestStatusLabel(status: request.status)
+                    RequestStatusLabel(text: RequestsFormat.statusText(for: request, in: tab))
                         .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 14) {
@@ -689,13 +726,6 @@ private struct ExistingRequestSheet: View {
                             .foregroundStyle(LuneColor.inkSecondary)
                     }
                     .fixedSize(horizontal: false, vertical: true)
-
-                    if let note = request.statusNote, !note.isEmpty {
-                        Text(note)
-                            .font(LuneFont.body)
-                            .foregroundStyle(LuneColor.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
 
                     if let overview = request.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !overview.isEmpty {
@@ -713,21 +743,36 @@ private struct ExistingRequestSheet: View {
 
                     GlassEffectContainer(spacing: 20) {
                         HStack(spacing: 20) {
+                            if canReview || canSendAgain {
+                                LunePrimaryButton(canSendAgain ? "Try again" : "Approve", systemImage: canSendAgain ? "arrow.clockwise" : "checkmark") {
+                                    Task { await approve() }
+                                }
+                                .focused($defaultFocus, equals: .primary)
+                            }
+                            if canReview {
+                                LuneSecondaryGlassButton("Decline", systemImage: "xmark", minHeight: 60) {
+                                    isAskingToDecline = true
+                                }
+                            }
                             if canDelete {
                                 LuneSecondaryGlassButton(
-                                    isDeleting ? "Removing…" : "Remove request",
+                                    isRemoving ? "Removing…" : "Remove request",
                                     systemImage: "trash",
                                     minHeight: 60
                                 ) {
                                     Task { await deleteRequest() }
                                 }
-                                .luneBusy(isDeleting)
                             }
-                            LunePrimaryButton("Done") {
-                                dismiss()
+                            if canReview || canSendAgain {
+                                LuneSecondaryGlassButton("Close", minHeight: 60) { dismiss() }
+                            } else {
+                                LunePrimaryButton("Done") {
+                                    dismiss()
+                                }
+                                .focused($defaultFocus, equals: .primary)
                             }
-                            .focused($defaultFocus, equals: .primary)
                         }
+                        .luneBusy(isBusy)
                     }
                     .padding(.top, 12)
                     .fixedSize(horizontal: false, vertical: true)
@@ -738,16 +783,57 @@ private struct ExistingRequestSheet: View {
             .padding(.horizontal, 100)
             .padding(.vertical, 60)
         }
+        .confirmationDialog("Decline \(request.title)?", isPresented: $isAskingToDecline, titleVisibility: .visible) {
+            Button("Decline", role: .destructive) { Task { await decline(note: nil) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(request.displayName) will see that it was declined.")
+        }
         .defaultFocus($defaultFocus, .primary)
         .onAppear {
             defaultFocus = .primary
         }
     }
 
-    private func deleteRequest() async {
-        isDeleting = true
+    /// Approves it, or sends an approved one that failed (again).
+    private func approve() async {
+        await review(notice: "Approved \(request.title).") { try await session.client.approveRequest(id: request.id) }
+    }
+
+    private func decline(note: String?) async {
+        await review(notice: "Declined \(request.title).") { try await session.client.declineRequest(id: request.id, note: note) }
+    }
+
+    private func review(notice: String, _ send: () async throws -> MediaRequestDTO) async {
+        guard !isBusy else { return }
+        isBusy = true
         errorMessage = nil
-        defer { isDeleting = false }
+        defer { isBusy = false }
+        do {
+            let updated = try await send()
+            onReviewed(updated)
+            if updated.status == "failed" {
+                // Approved, but it never reached the download app.
+                request = updated
+                errorMessage = "Approved, but not sent. \(updated.adminText().label)."
+            } else {
+                router.showNotice(notice)
+                dismiss()
+            }
+        } catch {
+            errorMessage = error.plainMessage
+        }
+    }
+
+    private func deleteRequest() async {
+        guard !isBusy else { return }
+        isBusy = true
+        isRemoving = true
+        errorMessage = nil
+        defer {
+            isBusy = false
+            isRemoving = false
+        }
         do {
             try await session.client.deleteRequest(id: request.id)
             onDeleted(request.id)
@@ -817,7 +903,7 @@ private struct RequestSearchSheet: View {
                             ForEach(results) { item in
                                 LunePosterCard(
                                     title: item.title,
-                                    subtitle: RequestsFormat.discoverSubtitle(for: item),
+                                    subtitle: RequestsFormat.discoverSubtitle(for: item, isAdmin: session.currentUser?.isAdmin == true),
                                     artworkPath: item.posterURL,
                                     badges: RequestsFormat.typeBadges(for: item),
                                     trailingBadges: RequestsFormat.ratingBadges(for: item, activeSources: session.activeRatingSources),

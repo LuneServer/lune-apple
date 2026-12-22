@@ -1230,6 +1230,32 @@ public actor LuneClient {
         )
     }
 
+    private struct EmptyBody: Encodable, Sendable {}
+
+    private struct DeclineBody: Encodable, Sendable {
+        let note: String?
+    }
+
+    /// Admins only: the server answers 403 to anyone else.
+    public func approveRequest(id: String) async throws -> MediaRequestDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/admin/requests/\(encodePathSegment(id))/approve",
+            body: EmptyBody(),
+            authenticated: true
+        )
+    }
+
+    /// Admins only. `note` is shown to the person who asked.
+    public func declineRequest(id: String, note: String? = nil) async throws -> MediaRequestDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/admin/requests/\(encodePathSegment(id))/decline",
+            body: DeclineBody(note: note),
+            authenticated: true
+        )
+    }
+
     // MARK: - 10. Collections
 
     public func listCollections(
