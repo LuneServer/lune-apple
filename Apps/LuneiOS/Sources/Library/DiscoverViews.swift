@@ -187,7 +187,7 @@ struct SearchView: View {
                         .padding(.top, 60)
                 } else if hasSearched && seriesResults.isEmpty && itemResults.isEmpty && !isSearching {
                     MessageStateView(
-                        title: "No Results for \"\(trimmedQuery)\"",
+                        title: "No results for \"\(trimmedQuery)\"",
                         message: "Try another title, original title, or browse by genre."
                     )
                     .padding(.top, 60)

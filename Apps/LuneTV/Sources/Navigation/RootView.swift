@@ -202,7 +202,7 @@ private struct SignedInShellView: View {
         // tvOS 27+: Settings opens from the sidebar footer as a full-screen page (Menu closes it).
         .fullScreenCover(isPresented: $bindableRouter.showSettings) {
             SettingsView(user: session.currentUser ?? user)
-                // Only one cover can be up per presenter, so Settings' "Switch Profile" presents
+                // Only one cover can be up per presenter, so Settings' "Switch profile" presents
                 // the switcher on top of Settings rather than from the shell.
                 .fullScreenCover(isPresented: profileSwitcherPresented(whileSettings: true)) {
                     ProfileSwitcherView()
@@ -267,7 +267,7 @@ private struct SignedInShellView: View {
             }
         }
         .alert(
-            "Watch Together Invite",
+            "Watch Together invite",
             isPresented: Binding(
                 get: {
                     together.incomingInvite != nil

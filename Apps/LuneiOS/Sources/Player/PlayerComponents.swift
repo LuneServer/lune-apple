@@ -7,7 +7,7 @@ import LuneUI
 
 // MARK: - Skip Pill
 
-/// "Skip Intro" / "Skipping Intro in 3" over the bottom-trailing corner, with Keep Watching while
+/// "Skip intro" / "Skipping Intro in 3" over the bottom-trailing corner, with Keep Watching while
 /// an automatic skip counts down.
 struct PlayerSkipPill: View {
     let label: String
@@ -192,7 +192,7 @@ private struct UpNextPlayNextLabel: View {
 
 // MARK: - Error Card
 
-/// "Playback Error" (with Retry) / "Playback Stopped" over the player.
+/// "Couldn’t play this" (with Retry) / "Playback stopped" over the player.
 struct PlayerErrorCard: View {
     let title: String
     let message: String
@@ -275,7 +275,7 @@ struct PlayerSubtitleStyleMenu: View {
                     }
                 }
             }
-            Menu("Colour") {
+            Menu("Color") {
                 ForEach(SubtitleStyle.Color.allCases, id: \.self) { color in
                     PlayerCheckButton(title: color.displayName, isOn: current.color == color) {
                         var next = current

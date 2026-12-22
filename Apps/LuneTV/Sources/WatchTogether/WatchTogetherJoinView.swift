@@ -47,7 +47,7 @@ struct WatchTogetherJoinView: View {
 
                         if !together.invites.isEmpty {
                             VStack(alignment: .leading, spacing: 14) {
-                                Text("PENDING INVITES")
+                                Text("Pending invites")
                                     .font(LuneFont.pill)
                                     .tracking(1.4)
                                     .foregroundStyle(LuneColor.inkSecondary)
@@ -133,7 +133,7 @@ struct WatchTogetherJoinView: View {
 
                     if !joinable.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
-                            Text("IN YOUR HOUSEHOLD")
+                            Text("In your household")
                                 .font(LuneFont.pill)
                                 .tracking(1.4)
                                 .foregroundStyle(LuneColor.inkSecondary)

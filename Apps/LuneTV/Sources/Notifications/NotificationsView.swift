@@ -152,7 +152,7 @@ struct NotificationsView: View {
         Form {
             if !pendingInvites.isEmpty {
                 Section {
-                    SettingsSectionHeader("Watch Together Invites")
+                    SettingsSectionHeader("Watch Together invites")
                     ForEach(pendingInvites) { invite in
                         inviteRow(invite)
                     }

@@ -630,7 +630,7 @@ struct LunePlayerView: View {
     }
 
     /// Size and colour pickers plus Background / Outline toggles; applies at once and saves to
-    /// the synced preferences (the tvOS "Subtitle Style" submenu).
+    /// the synced preferences (the tvOS "Subtitle style" submenu).
     private var subtitleStyleMenu: some View {
         PlayerSubtitleStyleMenu(current: subtitleStyle, onSelect: selectSubtitleStyle)
     }

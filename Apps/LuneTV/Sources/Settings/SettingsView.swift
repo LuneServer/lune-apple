@@ -497,14 +497,14 @@ struct SettingsView: View {
                     showSubtitleColorDialog = true
                 } label: {
                     HStack {
-                        Text("Colour")
+                        Text("Color")
                         Spacer()
                         Text(prefs.effectiveSubtitleStyle.color.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle colour",
+                    "Subtitle color",
                     isPresented: $showSubtitleColorDialog,
                     titleVisibility: .visible
                 ) {
@@ -651,7 +651,7 @@ struct SettingsView: View {
                         Button("Anyone on this server") {
                             updateWatchTogetherPolicy(.everyone)
                         }
-                        Button("Only my favourites") {
+                        Button("Only my favorites") {
                             updateWatchTogetherPolicy(.favourites)
                         }
                         Button("Nobody") {
@@ -799,7 +799,7 @@ struct SettingsView: View {
     private func watchTogetherPolicyLabel(_ policy: TogetherInvitePolicy) -> String {
         switch policy {
         case .everyone: return "Anyone on this server"
-        case .favourites: return "Only my favourites"
+        case .favourites: return "Only my favorites"
         case .nobody: return "Nobody"
         }
     }

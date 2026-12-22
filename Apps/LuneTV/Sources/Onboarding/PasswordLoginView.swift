@@ -154,7 +154,7 @@ struct PasswordLoginView: View {
                             HStack(spacing: 18) {
                                 LunePrimaryButton(
                                     isSubmitting
-                                        ? "Signing In…"
+                                        ? "Signing in…"
                                         : (requiresTOTP ? "Verify & sign in" : "Sign in"),
                                     systemImage: isSubmitting ? nil : "arrow.right"
                                 ) {

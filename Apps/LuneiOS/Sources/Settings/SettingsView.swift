@@ -83,7 +83,7 @@ struct SettingsView: View {
                 AirlockPairDeviceView()
             }
             .task {
-                // "Pair a Device" only makes sense on servers running Airlock.
+                // "Pair a device" only makes sense on servers running Airlock.
                 airlockEnabled = (try? await session.client.airlockStatus())?.enabled ?? false
             }
             .alert("Couldn't save", isPresented: Binding(
@@ -147,7 +147,7 @@ struct SettingsView: View {
         } header: {
             Text("Display")
         } footer: {
-            Text("Match System follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
+            Text("Match system follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
         }
     }
 
@@ -265,7 +265,7 @@ struct SettingsView: View {
                     Text(size.displayName).tag(size)
                 }
             }
-            Picker("Colour", selection: styleBinding(\.color)) {
+            Picker("Color", selection: styleBinding(\.color)) {
                 ForEach(SubtitleStyle.Color.allCases) { color in
                     Text(color.displayName).tag(color)
                 }
@@ -373,7 +373,7 @@ struct SettingsView: View {
             }
         } footer: {
             Text(airlockEnabled
-                ? "Pair a Device gives a TV or phone outside your home one code that lets it in and signs it in. Sign In an Apple TV approves the code an Apple TV shows."
+                ? "Pair a device gives a TV or phone outside your home one code that lets it in and signs it in. Sign in an Apple TV approves the code an Apple TV shows."
                 : "Enter the code your Apple TV shows to sign it in to this account.")
         }
     }

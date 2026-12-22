@@ -60,7 +60,7 @@ struct SearchView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
-                    Text("No Results for \"\(trimmedQuery)\"")
+                    Text("No results for \"\(trimmedQuery)\"")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text("Try another title, original title, or browse by genre.")

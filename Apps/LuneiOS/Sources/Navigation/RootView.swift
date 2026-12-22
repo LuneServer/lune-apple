@@ -625,7 +625,7 @@ struct AccountToolbarItem: ToolbarContent {
                     size: 30
                 )
             }
-            .accessibilityLabel("Account and Settings")
+            .accessibilityLabel("Account and settings")
         }
     }
 }

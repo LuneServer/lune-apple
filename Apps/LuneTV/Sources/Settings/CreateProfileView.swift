@@ -162,7 +162,7 @@ struct CreateProfileView: View {
                     isPresented: $showRatingDialog,
                     titleVisibility: .visible
                 ) {
-                    Button(isKids ? "\(Self.kidsDefaultRating) (Kids default)" : "No Limit") {
+                    Button(isKids ? "\(Self.kidsDefaultRating) (Kids default)" : "No limit") {
                         maxRating = nil
                     }
                     ForEach(Self.ratings, id: \.self) { rating in

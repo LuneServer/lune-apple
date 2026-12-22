@@ -2101,7 +2101,7 @@ private struct AetherTrackMenuButton: UIViewRepresentable {
     let title: String
     let systemImage: String
     let items: [AetherMenuItem]
-    /// Extra submenu below the items (the Subtitles menu's "Subtitle Style").
+    /// Extra submenu below the items (the Subtitles menu's "Subtitle style").
     var trailingMenu: UIMenu? = nil
     /// Rebuilds the menu when the trailing submenu's state changes.
     var trailingKey: SubtitleStyle? = nil

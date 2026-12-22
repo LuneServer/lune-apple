@@ -1102,7 +1102,7 @@ private struct InlineTracksPanel: View {
         VStack(alignment: .leading, spacing: LuneSpacing.fieldGroupGap) {
             if !audioTracks.isEmpty {
                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
-                    Text("AUDIO")
+                    Text("Audio")
                         .font(.system(size: 14, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(LuneColor.inkMuted)
@@ -1132,7 +1132,7 @@ private struct InlineTracksPanel: View {
 
             if !subtitles.isEmpty {
                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
-                    Text("SUBTITLES")
+                    Text("Subtitles")
                         .font(.system(size: 14, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(LuneColor.inkMuted)
@@ -1209,17 +1209,17 @@ private struct InlineMediaInfoPanel: View {
             ],
             spacing: 18
         ) {
-            specCell(label: "VIDEO", value: videoSummary)
-            specCell(label: "AUDIO", value: audioSummary)
-            specCell(label: "FILE", value: fileSummary)
-            specCell(label: "SUBTITLES", value: subtitleSummary)
+            specCell(label: "Video", value: videoSummary)
+            specCell(label: "Audio", value: audioSummary)
+            specCell(label: "File", value: fileSummary)
+            specCell(label: "Subtitles", value: subtitleSummary)
 
             if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
-                specCell(label: "EDITION", value: edition)
+                specCell(label: "Edition", value: edition)
             }
 
             if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
-                specCell(label: "RELEASE", value: releaseGroup)
+                specCell(label: "Release", value: releaseGroup)
             }
         }
     }

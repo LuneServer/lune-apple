@@ -196,7 +196,7 @@ struct HomeView: View {
                             }
 
                             if !rows.watchlist.isEmpty {
-                                MediaShelfView(title: "My Watchlist", itemSpacing: 36) {
+                                MediaShelfView(title: "My watchlist", itemSpacing: 36) {
                                     ForEach(rows.watchlist) { item in
                                         LunePosterCard(
                                             title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,

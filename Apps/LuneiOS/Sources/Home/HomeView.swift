@@ -171,7 +171,7 @@ struct HomeView: View {
                 }
 
                 if !rows.watchlist.isEmpty {
-                    MediaShelf(title: "My Watchlist") {
+                    MediaShelf(title: "My watchlist") {
                         ForEach(rows.watchlist) { item in
                             Button {
                                 navigate(.item(id: item.id))
