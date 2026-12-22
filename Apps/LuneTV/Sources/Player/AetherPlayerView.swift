@@ -1697,6 +1697,8 @@ struct AetherPlayerView: View {
             engine = shared
             togetherSync.engine = shared
             togetherSync.isUserScrubbing = { scrubTarget != nil }
+            togetherSync.playedTo = { watched.seconds }
+            togetherSync.onReplay = { replay(fromMS: $0) }
             togetherSync.onFollowItem = { itemID, startMS in
                 Task { await followRoomItem(itemID, startPositionMS: startMS) }
             }

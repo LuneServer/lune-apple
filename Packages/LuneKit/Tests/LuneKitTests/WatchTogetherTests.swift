@@ -32,6 +32,7 @@ private func player(
     playing: Bool,
     seeking: Bool = false,
     buffering: Bool = false,
+    ended: Bool = false,
     rate: Double = 1
 ) -> TogetherPlayerSnapshot {
     TogetherPlayerSnapshot(
@@ -41,6 +42,7 @@ private func player(
         isPlaying: playing,
         isSeeking: seeking,
         isBuffering: buffering,
+        hasEnded: ended,
         rate: rate
     )
 }
@@ -286,6 +288,24 @@ struct TogetherSyncPlannerTests {
         let settled = state.tick(room: room, serverNowMS: 0, canWatch: true, player: player(position: 10, playing: false), now: 2)
         #expect(settled.status == .ready)
         #expect(settled.epoch == 3)
+    }
+
+    @Test("A film that has ended here is opened again only when the room goes back into it")
+    func replaysAfterTheEnd() {
+        var state = TogetherSyncState()
+        let atEnd = makeRoom(epoch: 1, positionMS: 100_000, anchorMS: 0)
+        // The room's clock runs on past a file that stops early: nothing to seek, nobody to wait for.
+        let ended = state.tick(room: atEnd, serverNowMS: 20_000, canWatch: true, player: player(position: 100, playing: false, ended: true), now: 0)
+        #expect(ended.transport == .none)
+        #expect(ended.status == .ready)
+        #expect(ended.epoch == 1)
+        let near = makeRoom(epoch: 2, positionMS: 97_000, anchorMS: 0)
+        #expect(state.tick(room: near, serverNowMS: 0, canWatch: true, player: player(position: 100, playing: false, ended: true), now: 5).transport == .none)
+        let rewound = makeRoom(epoch: 3, positionMS: 40_000, anchorMS: 0)
+        let back = state.tick(room: rewound, serverNowMS: 0, canWatch: true, player: player(position: 100, playing: false, ended: true), now: 10)
+        #expect(back.transport == .replay(fromSeconds: 40))
+        #expect(back.status == .loading)
+        #expect(back.epoch != 3)
     }
 
     @Test("Stalled while the room plays reports buffering")

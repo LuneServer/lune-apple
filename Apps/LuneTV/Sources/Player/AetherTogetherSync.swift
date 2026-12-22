@@ -35,6 +35,14 @@ final class AetherTogetherSync {
     /// Switches the player to the room's item, starting at the given position (ms).
     @ObservationIgnored var onFollowItem: @MainActor (_ itemID: String, _ startPositionMS: Int64) -> Void = { _, _ in }
 
+    /// How far the film was really watched, in seconds. The clock can't say once it has ended: a file
+    /// that is shorter than it states jumps to the stated length.
+    @ObservationIgnored var playedTo: @MainActor () -> Double = { 0 }
+    /// Opens the film that has ended again, at the given position (ms), because the room went back.
+    @ObservationIgnored var onReplay: @MainActor (_ positionMS: Int64) -> Void = { _ in }
+    /// `onReplay` was called and the engine still shows the film that ended.
+    @ObservationIgnored private var isReplaying = false
+
     @ObservationIgnored private var engineState: PlaybackState = .idle
     @ObservationIgnored private var isBuffering = false
     @ObservationIgnored private var isSeeking = false
@@ -107,6 +115,7 @@ final class AetherTogetherSync {
 
     func noteEngineState(_ state: PlaybackState) {
         engineState = state
+        if state != .ended { isReplaying = false }
         updateAdvancing()
     }
 
@@ -138,6 +147,7 @@ final class AetherTogetherSync {
     func noteItemLoading(_ itemID: String) {
         localItemID = itemID
         syncState.resetEpoch()
+        isReplaying = false
         if followRequestedItemID == itemID { followRequestedItemID = nil }
     }
 
@@ -199,14 +209,15 @@ final class AetherTogetherSync {
 
         let loaded: Bool = {
             switch engineState {
-            case .playing, .paused, .seeking, .ended: return hasPlan
+            case .playing, .paused, .seeking: return hasPlan
+            case .ended: return hasPlan && !isReplaying
             default: return false
             }
         }()
         let snapshot = TogetherPlayerSnapshot(
             itemID: localItemID,
             isLoaded: loaded,
-            positionSeconds: estimator.position(at: now),
+            positionSeconds: engineState == .ended ? playedTo() : estimator.position(at: now),
             isPlaying: engineState == .playing,
             isSeeking: isSeeking || engineState == .seeking,
             isBuffering: isBuffering,
@@ -228,6 +239,12 @@ final class AetherTogetherSync {
         case .play: engine.play()
         case .pause: engine.pause()
         case .seek(let seconds): performSeek(to: seconds, engine: engine)
+        case .replay(let seconds):
+            // One that broke off stays on its card, where Try again picks up at the room's position.
+            if !playbackFailed {
+                isReplaying = true
+                onReplay(Int64(seconds * 1000))
+            }
         }
         if let rate = decision.rate { applyRate(rate, engine: engine) }
 

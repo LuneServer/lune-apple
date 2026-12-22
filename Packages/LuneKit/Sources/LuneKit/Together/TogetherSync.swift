@@ -210,7 +210,7 @@ public struct TogetherPlayerSnapshot: Sendable, Equatable {
     public var itemID: String?
     /// Media is loaded and the engine is in a steady play/pause state.
     public var isLoaded: Bool
-    /// Absolute media position, in seconds.
+    /// Absolute media position, in seconds. Once the film has ended, how far it was watched.
     public var positionSeconds: Double
     /// The player intends to play (not paused).
     public var isPlaying: Bool
@@ -248,6 +248,8 @@ public struct TogetherSyncDecision: Sendable, Equatable {
         case play
         case pause
         case seek(toSeconds: Double)
+        /// The film has ended here and the room has gone back: open it again at this position.
+        case replay(fromSeconds: Double)
     }
 
     public var transport: Transport = .none
@@ -299,6 +301,8 @@ public struct TogetherSyncState: Sendable, Equatable {
     public static let pauseHold = 2.0
     /// A local seek holds corrections this long.
     public static let seekHold = 2.5
+    /// How far the room must be behind the end before a film that has ended here is opened again.
+    public static let replaySlack = 5.0
     /// Rate changes smaller than this aren't applied.
     public static let rateEpsilon = 0.004
 
@@ -373,6 +377,25 @@ public struct TogetherSyncState: Sendable, Equatable {
         let settling = player.isSeeking || seekInFlight || now - lastSeekAt < Self.seekCooldown
         let tolerance = wantPlaying ? Self.playingSeekTolerance : Self.pausedSeekTolerance
 
+        if player.hasEnded {
+            // An ended film can't seek or play on. There is nothing to wait for, unless the room
+            // has gone back into the film.
+            rateController.reset()
+            var decision = TogetherSyncDecision(status: .ready, positionMS: positionMS, epoch: reportedEpoch, isCountingDown: countingDown)
+            if player.rate != 1 { decision.rate = 1 }
+            if drift > Self.replaySlack {
+                decision.status = .loading
+                if !held && !settling {
+                    lastSeekAt = now
+                    decision.transport = .replay(fromSeconds: expected)
+                }
+            } else {
+                syncedEpoch = Int64(room.epoch)
+                decision.epoch = reportedEpoch
+            }
+            return decision
+        }
+
         var decision = TogetherSyncDecision(status: .loading, positionMS: positionMS, epoch: reportedEpoch, isCountingDown: countingDown)
 
         if !held && !isUserScrubbing {
@@ -380,7 +403,7 @@ public struct TogetherSyncState: Sendable, Equatable {
                 lastSeekAt = now
                 decision.transport = .seek(toSeconds: expected)
             } else if wantPlaying {
-                if !player.isPlaying && !player.hasEnded && !settling {
+                if !player.isPlaying && !settling {
                     decision.transport = .play
                 }
                 let rate = rateController.rate(forDrift: drift)
