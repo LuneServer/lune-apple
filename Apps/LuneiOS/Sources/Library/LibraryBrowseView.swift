@@ -28,6 +28,8 @@ struct LibraryBrowseView: View {
     /// A trackpad or mouse is connected, or the pointer has hovered a poster.
     @State private var hasPointer = !GCMouse.mice().isEmpty
     @State private var contentWidth: CGFloat = 0
+    /// A count, as a new jump can start before the one it replaces has ended.
+    @State private var jumpsUnderway = 0
 
     /// Narrower than this (Split View, Slide Over, a small Stage Manager window) the card would
     /// squeeze the wall to a couple of columns.
@@ -170,6 +172,7 @@ struct LibraryBrowseView: View {
     private var wall: some View {
         ScrollViewReader { scroll in
             titles
+                .environment(\.luneArtworkSizesAfterLayout, jumpsUnderway > 0)
                 .overlay(alignment: .trailing) {
                     // No room for the alphabet beside a landscape iPhone's wall.
                     if let letters = model.letters, !model.entries.isEmpty, verticalSizeClass != .compact {
@@ -186,6 +189,8 @@ struct LibraryBrowseView: View {
         let id = await model.firstEntry(of: letter, client: session.client)
         guard !Task.isCancelled else { return }
         if let id {
+            jumpsUnderway += 1
+            defer { jumpsUnderway -= 1 }
             // The wall has to take in the new titles before it can scroll to one; the second time
             // corrects for rows it had only guessed the height of.
             for _ in 0..<2 {
@@ -193,6 +198,7 @@ struct LibraryBrowseView: View {
                 guard !Task.isCancelled else { return }
                 scroll.scrollTo(id, anchor: .top)
             }
+            try? await Task.sleep(for: .milliseconds(100))
         } else if model.loadMoreFailed {
             router.showNotice("Couldn\u{2019}t load titles under \(TitleLetters.glyph(letter)). Try again.")
         }
