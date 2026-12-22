@@ -75,9 +75,9 @@ struct TopShelfStoreTests {
 
         // Next Up is newer, so it comes first in combined order
         #expect(snapshot.sections[0].items[0].itemID == "ep-2")
-        #expect(snapshot.sections[0].items[0].title == "Andor · S01E02")
+        #expect(snapshot.sections[0].items[0].title == "Andor · S1 E2")
         #expect(snapshot.sections[0].items[0].carouselTitle == "Andor")
-        #expect(snapshot.sections[0].items[0].contextTitle == "Next up · S01E02 · The Arrival")
+        #expect(snapshot.sections[0].items[0].contextTitle == "Next up · S1 E2 · The Arrival")
         #expect(snapshot.sections[0].items[0].playbackProgress == 0)
 
         #expect(snapshot.sections[0].items[1].itemID == "mov-1")
@@ -194,7 +194,7 @@ struct TopShelfStoreTests {
         let cardJPEG = try #require(TopShelfImageProcessor.prepareShelfCardJPEG(
             from: pngData as Data,
             title: "Meridian Station",
-            subtitle: "S02E04 · Signal Drift",
+            subtitle: "S2 E4 · Signal Drift",
             badge: "31m left",
             hasProgress: true
         ))

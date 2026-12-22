@@ -29,7 +29,7 @@ public enum LuneFont {
     /// 22pt Medium — Dot-joined meta lines (`LuneMetaLine`) and context lines on artwork.
     public static let meta = Font.system(size: 22, weight: .medium)
 
-    /// 19pt Regular — Card metadata (`S01E04 · 48m`, `2024 · 12 eps`).
+    /// 19pt Regular — Card metadata (`S1 E4 · 48m`, `2024 · 12 eps`).
     public static let cardSubtitle = Font.system(size: 19, weight: .regular)
 
     /// 27pt Regular — Detail overview and synopsis copy.
@@ -62,7 +62,7 @@ public enum LuneFont {
     /// Subheadline Medium — Dot-joined meta lines (`LuneMetaLine`) and context lines on artwork.
     public static let meta = Font.subheadline.weight(.medium)
 
-    /// Caption 1 — Card metadata (`S01E04 · 48m`).
+    /// Caption 1 — Card metadata (`S1 E4 · 48m`).
     public static let cardSubtitle = Font.caption
 
     /// Body — Detail overview and synopsis copy.

@@ -76,16 +76,7 @@ enum LuneShellFormat {
     }
 
     static func episodeCode(season: Int?, episode: Int?, absolute: Int? = nil) -> String? {
-        if let season, let episode {
-            return String(format: "S%02dE%02d", season, episode)
-        }
-        if let episode {
-            return String(format: "E%02d", episode)
-        }
-        if let absolute {
-            return String(format: "EP %02d", absolute)
-        }
-        return nil
+        EpisodeCode.format(season: season, episode: episode, absolute: absolute)
     }
 
     static func cardSubtitle(for item: MediaItemSummaryDTO) -> String? {
@@ -111,7 +102,7 @@ enum LuneShellFormat {
         return item.title
     }
 
-    /// Recently Added subtitle: a lone new episode reads "S01E05 · Title" (just the code when the
+    /// Recently Added subtitle: a lone new episode reads "S1 E5 · Title" (just the code when the
     /// title is only a placeholder copy of it); other items use `cardSubtitle(for:)`.
     static func recentCardSubtitle(for item: MediaItemSummaryDTO) -> String? {
         guard item.kind == "episode", let code = episodeCode(
@@ -122,7 +113,7 @@ enum LuneShellFormat {
             return cardSubtitle(for: item)
         }
         let title = item.title.trimmingCharacters(in: .whitespaces)
-        if title.isEmpty || title.uppercased() == code { return code }
+        if title.isEmpty || EpisodeCode.isRepeated(by: title, code: code) { return code }
         return "\(code) · \(title)"
     }
 

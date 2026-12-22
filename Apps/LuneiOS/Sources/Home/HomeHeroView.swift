@@ -37,7 +37,7 @@ struct HomeHeroContent: Hashable {
             if let code { parts.append(code) }
             // Skip titles that only repeat the series name or the code (no metadata yet).
             let title = item.title.trimmingCharacters(in: .whitespaces)
-            if !title.isEmpty, title != displayTitle, title.uppercased() != code {
+            if !title.isEmpty, title != displayTitle, !(code.map { EpisodeCode.isRepeated(by: title, code: $0) } ?? false) {
                 parts.append(title)
             }
         } else if let year = item.year, year > 0 {

@@ -380,7 +380,7 @@ struct HomeView: View {
 // MARK: - Recently Added Card
 
 /// A Recently Added entry: a batch of new episodes shows the series poster with "N New Episodes";
-/// a single item is titled by its series for an episode with `S01E05 · Title`. Both show the
+/// a single item is titled by its series for an episode with `S1 E5 · Title`. Both show the
 /// watched check when `watched` is true. Same rules as tvOS and lune-web.
 struct RecentEntryCard: View {
     let entry: RecentlyAddedEntryDTO

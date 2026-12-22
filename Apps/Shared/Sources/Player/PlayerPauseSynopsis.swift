@@ -20,7 +20,7 @@ struct PlayerPauseSynopsis: Equatable {
     static let reason = "Paused"
 
     let title: String
-    /// `Series · S01E03` (or the year for a film), then the time left.
+    /// `Series · S1 E3` (or the year for a film), then the time left.
     let metaParts: [String]
     let overview: String?
 
@@ -33,7 +33,7 @@ struct PlayerPauseSynopsis: Equatable {
 
         var parts: [String] = []
         if detail.kind == "episode" {
-            // Same "Series · S01E03" line as the transport HUD, so the paused screen reads alike.
+            // Same "Series · S1 E3" line as the transport HUD, so the paused screen reads alike.
             if let series = detail.seriesTitle, !series.isEmpty { parts.append(series) }
             if let code = DetailFormatting.episodeCode(
                 season: detail.seasonNumber,

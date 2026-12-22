@@ -431,7 +431,9 @@ struct HomeView: View {
         // Continue Watching shows the time left rather than the full runtime.
         let timeLabel = LuneShellFormat.formatRemaining(progress: entry.progress, itemDurationMS: item.durationMS)
             ?? LuneShellFormat.formatDuration(ms: item.durationMS)
-        let cardSub: String? = item.kind == "episode" ? item.title : timeLabel
+        // A title that only repeats the code (no metadata yet) is left off.
+        let repeatsCode = epCode.map { EpisodeCode.isRepeated(by: item.title, code: $0) } ?? false
+        let cardSub: String? = item.kind == "episode" ? (repeatsCode ? nil : item.title) : timeLabel
 
         LuneBackdropCard(
             title: cardTitle,
@@ -526,14 +528,16 @@ struct HomeView: View {
 
         var subtitleParts: [String] = []
         if isEpisode {
-            if let code = LuneShellFormat.episodeCode(
+            let code = LuneShellFormat.episodeCode(
                 season: item.seasonNumber,
                 episode: item.episodeNumber,
                 absolute: item.absoluteEpisodeNumber
-            ) {
+            )
+            if let code {
                 subtitleParts.append(code)
             }
-            if !item.title.isEmpty && item.title != displayTitle {
+            if !item.title.isEmpty && item.title != displayTitle
+                && !(code.map { EpisodeCode.isRepeated(by: item.title, code: $0) } ?? false) {
                 subtitleParts.append(item.title)
             }
         } else if let year = item.year, year > 0 {

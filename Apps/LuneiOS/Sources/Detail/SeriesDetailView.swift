@@ -58,7 +58,7 @@ struct SeriesDetailView: View {
         )
         let hasProgress = (episode.progress?.positionMS ?? 0) > 0 && episode.progress?.completed != true
         let verb = hasProgress ? "Resume" : "Play"
-        return code.map { "\(verb) \($0)" } ?? verb
+        return code.map { "\(verb) \(EpisodeCode.unbreakable($0))" } ?? verb
     }
 
     private var allWatched: Bool {

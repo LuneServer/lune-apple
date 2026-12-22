@@ -88,7 +88,7 @@ struct HeroBannerView: View {
                 .lineLimit(2)
                 .frame(maxWidth: 1020, alignment: .leading)
 
-            // Reason-first tabular meta line ("Continue watching · S01E02 · 22m left"), then
+            // Reason-first tabular meta line ("Continue watching · S1 E2 · 22m left"), then
             // ratings and technical pills (lune-web's stage order).
             HStack(spacing: 12) {
                 LuneMetaLine(reason: content.reason, content.subtitleParts)

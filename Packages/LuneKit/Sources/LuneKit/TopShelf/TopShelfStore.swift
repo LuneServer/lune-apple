@@ -86,7 +86,7 @@ public enum TopShelfDeepLink: Hashable, Sendable {
 public struct TopShelfEntry: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let itemID: String
-    /// Concise card title for sectioned shelves (e.g. `"Andor · S01E02"` or `"Blade Runner"`).
+    /// Concise card title for sectioned shelves (e.g. `"Andor · S1 E2"` or `"Blade Runner"`).
     public let title: String
     /// Primary display title for full-bleed carousel (e.g. series name or movie title).
     public let carouselTitle: String?
@@ -107,7 +107,7 @@ public struct TopShelfEntry: Codable, Hashable, Sendable, Identifiable {
     public let imageFilename: String?
     /// Optional pre-composited 16:9 card image (with scrim, title & badge) for the sectioned shelf.
     public let cardImageFilename: String?
-    /// Secondary subtitle line for sectioned shelf cards (e.g. `"S02E04 · Signal Drift"`).
+    /// Secondary subtitle line for sectioned shelf cards (e.g. `"S2 E4 · Signal Drift"`).
     public let cardSubtitle: String?
     /// Top-right pill text for sectioned shelf cards (e.g. `"31m left"` or `"NEXT UP"`).
     public let cardBadge: String?
@@ -349,7 +349,7 @@ public struct TopShelfStore: Sendable {
     public static func buildTitle(for item: MediaItemSummaryDTO) -> String {
         if item.kind == "episode" {
             let series = item.seriesTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let code = episodeCode(
+            let code = EpisodeCode.format(
                 season: item.seasonNumber,
                 episode: item.episodeNumber,
                 absolute: item.absoluteEpisodeNumber
@@ -361,28 +361,29 @@ public struct TopShelfStore: Sendable {
                 return series
             }
             if let code {
-                return "\(code) · \(item.title)"
+                return EpisodeCode.isRepeated(by: item.title, code: code) ? code : "\(code) · \(item.title)"
             }
         }
         return item.title
     }
 
     /// Formats the context line above the title in the full-bleed carousel: the reason first, in
-    /// sentence case like Home's hero (`"Next up · S01E02 · The Arrival"`, `"Continue watching · 42m left"`).
+    /// sentence case like Home's hero (`"Next up · S1 E2 · The Arrival"`, `"Continue watching · 42m left"`).
     public static func buildContextTitle(for upNext: HomeUpNextItem) -> String {
         let item = upNext.item
         var parts: [String] = [upNext.isNextUp ? "Next up" : "Continue watching"]
 
         if item.kind == "episode" {
-            if let code = episodeCode(
+            let code = EpisodeCode.format(
                 season: item.seasonNumber,
                 episode: item.episodeNumber,
                 absolute: item.absoluteEpisodeNumber
-            ) {
+            )
+            if let code {
                 parts.append(code)
             }
             let epTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !epTitle.isEmpty, epTitle.uppercased() != parts.last?.uppercased() {
+            if !epTitle.isEmpty, !(code.map { EpisodeCode.isRepeated(by: epTitle, code: $0) } ?? false) {
                 parts.append(epTitle)
             }
         }
@@ -424,13 +425,13 @@ public struct TopShelfStore: Sendable {
 
             let cardSubtitle: String?
             if item.kind == "episode" {
-                let code = episodeCode(
+                let code = EpisodeCode.format(
                     season: item.seasonNumber,
                     episode: item.episodeNumber,
                     absolute: item.absoluteEpisodeNumber
                 )
                 let epTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let code, !epTitle.isEmpty, epTitle.uppercased() != code.uppercased() {
+                if let code, !epTitle.isEmpty, !EpisodeCode.isRepeated(by: epTitle, code: code) {
                     cardSubtitle = "\(code) · \(epTitle)"
                 } else {
                     cardSubtitle = code ?? (epTitle.isEmpty ? nil : epTitle)
@@ -528,19 +529,6 @@ public struct TopShelfStore: Sendable {
         }
 
         return (TopShelfSnapshot(updatedAt: updatedAt, sections: sections), artworkPaths)
-    }
-
-    private static func episodeCode(season: Int?, episode: Int?, absolute: Int?) -> String? {
-        if let season, let episode {
-            return String(format: "S%02dE%02d", season, episode)
-        }
-        if let episode {
-            return String(format: "E%02d", episode)
-        }
-        if let absolute {
-            return String(format: "EP %02d", absolute)
-        }
-        return nil
     }
 
     private static func formatRemaining(progress: ProgressDTO?, itemDurationMS: Int64) -> String? {
