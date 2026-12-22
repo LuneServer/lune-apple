@@ -8,6 +8,7 @@ import LuneUI
 /// Shown only when `requests_enabled` is on and the user may request.
 struct RequestsView: View {
     @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
     @Environment(\.luneNavigate) private var navigate
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -23,6 +24,13 @@ struct RequestsView: View {
         session.currentUser?.role == "admin"
     }
 
+    private func load(force: Bool = false) async {
+        await model.loadCurrentTab(client: session.client, ratingSource: session.primaryRatingSource, force: force)
+        if let why = model.errorMessage, !model.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh requests. \(why)")
+        }
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18, pinnedViews: []) {
@@ -31,13 +39,13 @@ struct RequestsView: View {
                     DiscoverFilterBar(model: model, ratingSource: session.primaryRatingSource)
                 }
 
-                if let errorMessage = model.errorMessage, model.discoverItems.isEmpty && model.requestsList.isEmpty {
+                if let errorMessage = model.errorMessage, model.isEmpty {
                     MessageStateView(
                         title: "Couldn't load requests",
                         message: errorMessage,
                         systemImage: "exclamationmark.triangle",
                         actionTitle: "Try again",
-                        action: { Task { await model.loadCurrentTab(client: session.client) } }
+                        action: { Task { await load(force: true) } }
                     )
                     .padding(.top, 60)
                 } else if model.activeTab.isDiscover {
@@ -51,7 +59,7 @@ struct RequestsView: View {
         .background(LuneColor.canvas.ignoresSafeArea())
         .navigationTitle("Requests")
         .refreshable {
-            await model.loadCurrentTab(client: session.client)
+            await load(force: true)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -63,8 +71,8 @@ struct RequestsView: View {
             }
             AccountToolbarItem()
         }
-        .task(id: model.reloadKey(ratingSource: session.primaryRatingSource)) {
-            await model.loadCurrentTab(client: session.client)
+        .task(id: "\(model.reloadKey(ratingSource: session.primaryRatingSource))|\(router.libraryRefreshEpoch)") {
+            await load()
         }
         .onChange(of: model.hideInLibrary) { _, isHiding in
             if isHiding && model.activeTab.isDiscover && model.visibleDiscoverItems.isEmpty && model.hasMoreDiscoverPages {
@@ -174,12 +182,12 @@ struct RequestsView: View {
                 }
             }
             .padding(.horizontal, layout.horizontalInset)
+            .replacingTitles(model.isReplacing)
 
             if model.hasMoreDiscoverPages {
-                ProgressView()
-                    .opacity(model.isLoadingMore ? 1 : 0)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
+                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                    Task { await model.loadNextPageIfNeeded(client: session.client) }
+                }
             }
         }
     }
@@ -211,9 +219,19 @@ struct RequestsView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .onAppear {
+                        guard model.hasMoreRequests else { return }
+                        Task { await model.loadMoreRequestsIfNeeded(after: request, client: session.client) }
+                    }
                 }
             }
             .padding(.horizontal, layout.horizontalInset)
+
+            if model.hasMoreRequests {
+                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                    Task { await model.loadMoreRequests(client: session.client) }
+                }
+            }
         }
     }
 }

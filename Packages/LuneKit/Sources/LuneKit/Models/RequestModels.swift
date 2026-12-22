@@ -233,15 +233,19 @@ public struct MediaRequestDTO: Codable, Sendable, Hashable, Identifiable {
 public struct ListRequestsResponse: Codable, Sendable, Hashable {
     public let requests: [MediaRequestDTO]
     public let pendingCount: Int
+    /// nil from servers up to v0.10.2, which can't page this list.
+    public let hasMore: Bool?
 
-    public init(requests: [MediaRequestDTO], pendingCount: Int) {
+    public init(requests: [MediaRequestDTO], pendingCount: Int, hasMore: Bool? = nil) {
         self.requests = requests
         self.pendingCount = pendingCount
+        self.hasMore = hasMore
     }
 
     enum CodingKeys: String, CodingKey {
         case requests
         case pendingCount = "pending_count"
+        case hasMore = "has_more"
     }
 }
 

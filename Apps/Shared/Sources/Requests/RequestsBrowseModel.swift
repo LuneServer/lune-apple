@@ -349,6 +349,19 @@ final class RequestsBrowseModel {
     private(set) var isLoadingMore = false
     private(set) var isLoadingRequests = false
     private(set) var errorMessage: String?
+    /// The titles on screen belong to the tab or filters before these.
+    private(set) var isReplacing = false
+    private(set) var hasMoreRequests = false
+    private(set) var loadMoreFailed = false
+    /// What `discoverItems` / `requestsList` were loaded for.
+    private var loadedDiscoverKey: String?
+    private var loadedRequestsTab: RequestsSectionTab?
+    private var discoverLoadedAt = Date.distantPast
+    /// Coming back to Discover within this long keeps the pages (and the place) it had.
+    private static let discoverFreshSeconds: TimeInterval = 600
+    private static let requestsPageSize = 200
+    /// Where the next page of requests starts.
+    private var requestsOffset = 0
 
     /// The Discover page to request next (the server's `next_page`, which can skip pages it
     /// already read into one response) and whether it exists.
@@ -375,6 +388,9 @@ final class RequestsBrowseModel {
         let badgeTab: RequestsSectionTab = isAdmin ? .allRequests : .myRequests
         return tab == badgeTab ? "\(tab.label) (\(pendingCount))" : tab.label
     }
+
+    /// Whether the tab on screen has nothing to show.
+    var isEmpty: Bool { activeTab.isDiscover ? discoverItems.isEmpty : requestsList.isEmpty }
 
     var visibleDiscoverItems: [AnnotatedDiscoverItem] {
         guard hideInLibrary else { return discoverItems }
@@ -441,18 +457,31 @@ final class RequestsBrowseModel {
         )
     }
 
-    func loadCurrentTab(client: LuneClient) async {
+    /// Loads the tab on screen. Titles of another tab or filter stay, dimmed, until the new ones are
+    /// here; if they can't be loaded, they go, so an old answer never looks like the new one.
+    func loadCurrentTab(client: LuneClient, ratingSource: RatingSource, force: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         isLoadingMore = false
+        loadMoreFailed = false
         errorMessage = nil
+        isLoadingDiscover = false
+        isLoadingRequests = false
+        isReplacing = false
         if activeTab.isDiscover {
+            let key = "\(activeTab.rawValue)|\(filters.hashValue)|\(ratingSource.rawValue)"
+            if !force, key == loadedDiscoverKey, !discoverItems.isEmpty,
+               Date().timeIntervalSince(discoverLoadedAt) < Self.discoverFreshSeconds { return }
             isLoadingDiscover = true
+            isReplacing = key != loadedDiscoverKey && !discoverItems.isEmpty
             let query = discoverQuery(tab: activeTab.rawValue, page: 1)
             do {
                 let result = try await client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
                 discoverItems = result.results
+                loadedDiscoverKey = key
+                discoverLoadedAt = Date()
+                isReplacing = false
                 nextDiscoverPage = result.resolvedNextPage(requested: 1)
                 hasMoreDiscoverPages = result.resolvedHasMore
             } catch is CancellationError {
@@ -460,6 +489,12 @@ final class RequestsBrowseModel {
             } catch {
                 guard generation == loadGeneration else { return }
                 errorMessage = error.plainMessage
+                if key != loadedDiscoverKey {
+                    discoverItems = []
+                    hasMoreDiscoverPages = false
+                    loadedDiscoverKey = nil
+                }
+                isReplacing = false
             }
             if generation == loadGeneration {
                 isLoadingDiscover = false
@@ -471,15 +506,29 @@ final class RequestsBrowseModel {
             }
         } else {
             isLoadingRequests = true
+            let tab = activeTab
+            // The two lists hold different people's requests: never show one under the other's name.
+            if loadedRequestsTab != tab { requestsList = [] }
             defer {
                 if generation == loadGeneration { isLoadingRequests = false }
             }
-            let scope = activeTab == .allRequests ? "all" : "mine"
             do {
-                let response = try await client.listRequests(scope: scope, limit: 100)
-                guard generation == loadGeneration else { return }
-                requestsList = response.requests
-                pendingCount = response.pendingCount
+                // As many as are on screen, so a refresh keeps the place.
+                var loaded: [MediaRequestDTO] = []
+                var pending = 0
+                var more = true
+                while more, loaded.count < max(1, requestsList.count) {
+                    let page = try await requestsPage(client, tab: tab, offset: loaded.count)
+                    guard generation == loadGeneration else { return }
+                    loaded += page.requests
+                    pending = page.pendingCount
+                    more = page.hasMore == true && !page.requests.isEmpty
+                }
+                requestsList = Self.unique(loaded)
+                requestsOffset = loaded.count
+                hasMoreRequests = more
+                pendingCount = pending
+                loadedRequestsTab = tab
             } catch is CancellationError {
                 return
             } catch {
@@ -489,10 +538,48 @@ final class RequestsBrowseModel {
         }
     }
 
+    private func requestsPage(_ client: LuneClient, tab: RequestsSectionTab, offset: Int) async throws -> ListRequestsResponse {
+        try await client.listRequests(
+            scope: tab == .allRequests ? "all" : "mine",
+            limit: Self.requestsPageSize,
+            offset: offset
+        )
+    }
+
+    private static func unique(_ requests: [MediaRequestDTO]) -> [MediaRequestDTO] {
+        var seen = Set<String>()
+        return requests.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Call when a request near the end of the list appears.
+    func loadMoreRequestsIfNeeded(after request: MediaRequestDTO, client: LuneClient) async {
+        guard hasMoreRequests, requestsList.suffix(Self.prefetchThreshold).contains(where: { $0.id == request.id }) else { return }
+        await loadMoreRequests(client: client)
+    }
+
+    func loadMoreRequests(client: LuneClient) async {
+        guard hasMoreRequests, !isLoadingMore, !isLoadingRequests, !activeTab.isDiscover else { return }
+        isLoadingMore = true
+        loadMoreFailed = false
+        let generation = loadGeneration
+        do {
+            let page = try await requestsPage(client, tab: activeTab, offset: requestsOffset)
+            guard generation == loadGeneration else { return }
+            requestsOffset += page.requests.count
+            requestsList = Self.unique(requestsList + page.requests)
+            hasMoreRequests = page.hasMore == true && !page.requests.isEmpty
+        } catch {
+            guard generation == loadGeneration else { return }
+            loadMoreFailed = !error.isCancellation
+        }
+        isLoadingMore = false
+    }
+
     /// Call when a card near the end appears, or when "Not in Library" hides everything loaded.
     func loadNextPageIfNeeded(client: LuneClient) async {
         guard hasMoreDiscoverPages, !isLoadingMore, !isLoadingDiscover else { return }
         isLoadingMore = true
+        loadMoreFailed = false
         let generation = loadGeneration
         let tab = activeTab.rawValue
 
@@ -518,6 +605,7 @@ final class RequestsBrowseModel {
             }
         } catch {
             // Keep existing items on pagination failure; the next card that scrolls in retries.
+            if generation == loadGeneration { loadMoreFailed = !error.isCancellation }
         }
 
         if generation == loadGeneration {
@@ -541,12 +629,16 @@ final class RequestsBrowseModel {
     }
 
     func applyCancelledRequest(requestID: String) {
+        // Only a request still waiting for approval was in the count.
+        let status = requestsList.first { $0.id == requestID }?.status
+            ?? discoverItems.first { $0.requestID == requestID }?.requestStatus
+        if status?.lowercased() == "pending" { pendingCount = max(0, pendingCount - 1) }
+        if requestsList.contains(where: { $0.id == requestID }) { requestsOffset = max(0, requestsOffset - 1) }
         discoverItems = discoverItems.map { item in
             guard item.requestID == requestID else { return item }
             return item.withRequest(id: nil, status: nil)
         }
         requestsList.removeAll { $0.id == requestID }
-        pendingCount = max(0, pendingCount - 1)
     }
 
     /// The current copy of a Discover title (after its request state changed).

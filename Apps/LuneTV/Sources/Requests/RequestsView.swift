@@ -6,6 +6,7 @@ import LuneUI
 /// Shown only when `systemInfo.requests_enabled == true` and the user has request permissions.
 struct RequestsView: View {
     @Environment(AuthSession.self) private var session
+    @Environment(AppRouter.self) private var router
     @Environment(\.luneNavigate) private var navigate
 
     @State private var model = RequestsBrowseModel()
@@ -24,6 +25,13 @@ struct RequestsView: View {
         count: 6
     )
 
+    private func load(force: Bool = false) async {
+        await model.loadCurrentTab(client: session.client, ratingSource: session.primaryRatingSource, force: force)
+        if let why = model.errorMessage, !model.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh requests. \(why)")
+        }
+    }
+
     var body: some View {
         ZStack {
             LuneColor.canvas.ignoresSafeArea()
@@ -32,7 +40,7 @@ struct RequestsView: View {
                 VStack(alignment: .leading, spacing: 36) {
                     headerAndControls
 
-                    if let errorMessage = model.errorMessage, model.discoverItems.isEmpty && model.requestsList.isEmpty {
+                    if let errorMessage = model.errorMessage, model.isEmpty {
                         errorState(errorMessage)
                     } else if model.activeTab.isDiscover {
                         discoverGridContent
@@ -45,8 +53,8 @@ struct RequestsView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .task(id: model.reloadKey(ratingSource: session.primaryRatingSource)) {
-            await model.loadCurrentTab(client: session.client)
+        .task(id: "\(model.reloadKey(ratingSource: session.primaryRatingSource))|\(router.libraryRefreshEpoch)") {
+            await load()
         }
         .onChange(of: model.hideInLibrary) { _, isHiding in
             if isHiding && model.activeTab.isDiscover && model.visibleDiscoverItems.isEmpty && model.hasMoreDiscoverPages {
@@ -322,19 +330,12 @@ struct RequestsView: View {
                 }
                 // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
                 .padding(.horizontal, LuneSpacing.tabRootGridInset)
+                .replacingTitles(model.isReplacing)
                 .focusSection()
 
                 // Non-focusable footer matching LibraryBrowseView so focus never drops.
                 if model.hasMoreDiscoverPages {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                            .tint(LuneColor.inkSecondary)
-                            .opacity(model.isLoadingMore ? 1 : 0)
-                        Spacer()
-                    }
-                    .frame(height: 60)
-                    .padding(.top, 12)
+                    LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
                 }
             }
         }
@@ -362,11 +363,19 @@ struct RequestsView: View {
                     ) {
                         selectedRequest = req
                     }
+                    .onAppear {
+                        guard model.hasMoreRequests else { return }
+                        Task { await model.loadMoreRequestsIfNeeded(after: req, client: session.client) }
+                    }
                 }
             }
             // Must fit the 1760pt tvOS safe area: see `LuneSpacing.tabRootGridInset`.
             .padding(.horizontal, LuneSpacing.tabRootGridInset)
             .focusSection()
+
+            if model.hasMoreRequests {
+                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
+            }
         }
     }
 
@@ -412,7 +421,7 @@ struct RequestsView: View {
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
                 LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
-                    Task { await model.loadCurrentTab(client: session.client) }
+                    Task { await load(force: true) }
                 }
             }
         }

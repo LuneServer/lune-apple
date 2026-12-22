@@ -1192,13 +1192,15 @@ public actor LuneClient {
     public func listRequests(
         scope: String? = nil,
         status: String? = nil,
-        limit: Int = 100
+        limit: Int = 100,
+        offset: Int = 0
     ) async throws -> ListRequestsResponse {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(min(200, max(1, limit))))]
         if let scope, !scope.isEmpty { items.append(.init(name: "scope", value: scope)) }
         if let status, !status.isEmpty { items.append(.init(name: "status", value: status)) }
         return try await send(
             method: "GET",
+        if offset > 0 { items.append(.init(name: "offset", value: String(offset))) }
             path: "/api/v1/requests",
             queryItems: items,
             authenticated: true
