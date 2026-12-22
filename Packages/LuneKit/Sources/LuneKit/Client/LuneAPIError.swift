@@ -330,3 +330,17 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         return nil
     }
 }
+
+extension LuneAPIError {
+    private static let wrongPasswordDetail = "invalid username or password"
+
+    /// The server checked a password the person typed, and it was wrong.
+    public var isWrongPassword: Bool {
+        guard case let .unauthorized(detail) = self else { return false }
+        return detail.localizedCaseInsensitiveContains(Self.wrongPasswordDetail)
+    }
+
+    static func isWrongPassword(_ body: Data) -> Bool {
+        String(decoding: body, as: UTF8.self).localizedCaseInsensitiveContains(wrongPasswordDetail)
+    }
+}

@@ -937,6 +937,37 @@ public actor LuneClient {
 
     // MARK: - 7. User Profile & Preferences
 
+    public enum ChangePasswordError: Error {
+        case wrongPassword
+    }
+
+    private struct ChangePasswordBody: Encodable, Sendable {
+        let currentPassword: String
+        let newPassword: String
+
+        enum CodingKeys: String, CodingKey {
+            case currentPassword = "current_password"
+            case newPassword = "new_password"
+        }
+    }
+
+    private struct ChangePasswordAnswer: Decodable, Sendable {}
+
+    /// Changes the signed-in person's password. The server signs out their other devices and keeps
+    /// this one. Throws `ChangePasswordError.wrongPassword` when `current` isn't their password.
+    public func changePassword(current: String, new: String) async throws {
+        do {
+            let _: ChangePasswordAnswer = try await send(
+                method: "POST",
+                path: "/api/v1/users/me/password",
+                body: ChangePasswordBody(currentPassword: current, newPassword: new),
+                authenticated: true
+            )
+        } catch let error as LuneAPIError where error.isWrongPassword {
+            throw ChangePasswordError.wrongPassword
+        }
+    }
+
     public func userProfile() async throws -> UserProfileDTO {
         try await send(method: "GET", path: "/api/v1/users/me", authenticated: true)
     }
@@ -1843,6 +1874,9 @@ public actor LuneClient {
 
         let (data, response) = try await executeDataRequest(request)
 
+        // A wrong password in the request is not an old sign-in: refreshing and sending it again would
+        // count as a second wrong try.
+        let isWrongPassword = response.statusCode == 401 && LuneAPIError.isWrongPassword(data)
         // A PIN / owner-approval 401 is answered by the user, not by refreshing tokens.
         let isPINChallenge = response.statusCode == 401 && (
             LuneAPIError.profileAuthChallenge(in: response) != nil
@@ -1851,7 +1885,7 @@ public actor LuneClient {
                 .lowercased() == "true"
         )
 
-        if authenticated, response.statusCode == 401, !isPINChallenge, let creds = credentials {
+        if authenticated, response.statusCode == 401, !isPINChallenge, !isWrongPassword, let creds = credentials {
             let newToken: String
             if let existingRefresh = refreshTokenAtAttempt, existingRefresh != creds.refreshToken {
                 // Another concurrent request already rotated the tokens.

@@ -36,6 +36,8 @@ struct SettingsView: View {
     @State private var showAirlockPair = false
     @State private var airlockEnabled = false
     @State private var confirmSignOut = false
+    @State private var confirmSwitchServer = false
+    @State private var showPasswordForm = false
     @State private var confirmForgetServer = false
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
     @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
@@ -75,6 +77,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showAvatarPicker) {
                 ProfileIconPickerSheet()
+            }
+            .sheet(isPresented: $showPasswordForm) {
+                ChangePasswordView()
             }
             .sheet(isPresented: $showApproveDevice) {
                 ApproveDeviceView()
@@ -133,6 +138,15 @@ struct SettingsView: View {
                 router.showProfileSwitcher = true
             } label: {
                 Label("Switch profile", systemImage: "person.2")
+            }
+
+            // Kids and household profiles sign in through their owner and have no password.
+            if !user.isKids, !user.isManaged {
+                Button {
+                    showPasswordForm = true
+                } label: {
+                    Label("Change password", systemImage: "key")
+                }
             }
         }
     }
