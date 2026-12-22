@@ -67,7 +67,8 @@ enum LibraryBrowseEntry: Identifiable, Sendable, Hashable {
 ///   filtered out would otherwise stall the grid, since no new card's `onAppear` fires);
 /// - `loadGeneration` discards in-flight pages after a filter / sort reload;
 /// - a refresh with an unchanged library + filter key (the `libraryRefreshEpoch` bump after
-///   playback) is *soft*: it refetches as many titles as are loaded so the grid keeps its depth;
+///   playback) is *soft*: it refetches as many titles as are loaded so the grid keeps its depth,
+///   also when paging or a jump loads more while it is on its way;
 /// - after a filter or sort change the old titles stay, dimmed (`isReplacing`), until the new ones
 ///   are here, so the focused control on Apple TV keeps its place.
 @MainActor
@@ -163,9 +164,11 @@ final class LibraryBrowseModel {
 
         loadGeneration += 1
         let generation = loadGeneration
-        pageGeneration += 1
-        isLoadingMore = false
-        loadingLetter = nil
+        if !isSoft {
+            pageGeneration += 1
+            isLoadingMore = false
+            loadingLetter = nil
+        }
         loadMoreFailed = false
         errorMessage = nil
         isReplacing = !isSoft && !entries.isEmpty
@@ -183,8 +186,21 @@ final class LibraryBrowseModel {
             async let favoritesTask = filter.onlyFavorites ? Self.favorites(client) : nil
             async let seriesTask = wantsSeries ? client.seriesList(query: seriesQuery) : nil
             async let filmsTask = wantsFilms ? Self.films(client, query: filmQuery, from: 0, count: count) : nil
-            let (favorites, series, page) = try await (favoritesTask, seriesTask, filmsTask)
+            var (favorites, series, page) = try await (favoritesTask, seriesTask, filmsTask)
             guard generation == loadGeneration else { return }
+            // More was loaded meanwhile: catch up with it first, or those titles would go again.
+            var reached = page?.items.count ?? 0
+            while isSoft, let loaded = page, reached < min(nextOffset, loaded.total) {
+                let rest = try await Self.films(client, query: filmQuery, from: reached, count: nextOffset - reached)
+                guard generation == loadGeneration else { return }
+                guard !rest.items.isEmpty else { break }
+                reached += rest.items.count
+                let known = Set(loaded.items.map(\.id))
+                page = ListItemsResponse(
+                    items: loaded.items + rest.items.filter { !known.contains($0.id) }, total: rest.total,
+                    limit: loaded.limit, offset: loaded.offset, letters: loaded.letters
+                )
+            }
 
             self.favorites = favorites
             self.query = filmQuery
@@ -194,7 +210,7 @@ final class LibraryBrowseModel {
                 .filter { favorites?.seriesTitles.contains($0.title.lowercased()) ?? true }
                 .map { .series($0) }
             films = visible(page?.items ?? [])
-            nextOffset = page?.items.count ?? 0
+            nextOffset = reached
             hasMoreItems = page.map { nextOffset < $0.total && !$0.items.isEmpty } ?? false
             letters = TitleLetters(
                 series: series?.letters, films: page?.letters, wantsSeries: wantsSeries, wantsFilms: wantsFilms
@@ -242,7 +258,8 @@ final class LibraryBrowseModel {
         do {
             while hasMoreItems, entries.count == before {
                 let count = favorites == nil ? pageSize : PagedList.maxPageSize
-                try await append(Self.films(client, query: query, from: nextOffset, count: count), generation: generation)
+                let start = nextOffset
+                try await append(Self.films(client, query: query, from: start, count: count), from: start, generation: generation)
                 guard generation == pageGeneration else { return }
             }
         } catch {
@@ -271,24 +288,28 @@ final class LibraryBrowseModel {
             }
             do {
                 // A page more than needed, so the letter's first row isn't the last one.
-                let count = needed - nextOffset + pageSize
-                try await append(Self.films(client, query: query, from: nextOffset, count: count), generation: generation)
+                let start = nextOffset
+                let count = needed - start + pageSize
+                try await append(Self.films(client, query: query, from: start, count: count), from: start, generation: generation)
             } catch {
                 if generation == pageGeneration { loadMoreFailed = !error.isCancellation }
                 return nil
             }
             guard generation == pageGeneration, !Task.isCancelled else { return nil }
         }
+        // A refresh may have moved the letters meanwhile.
+        let current = self.letters ?? letters
         let first = [
-            letters.seriesOffset(letter).flatMap { seriesList.indices.contains($0) ? seriesList[$0] : nil },
-            letters.filmOffset(letter).flatMap { films.indices.contains($0) ? films[$0] : nil },
+            current.seriesOffset(letter).flatMap { seriesList.indices.contains($0) ? seriesList[$0] : nil },
+            current.filmOffset(letter).flatMap { films.indices.contains($0) ? films[$0] : nil },
         ].compactMap { $0 }
         return first.min { $0.goesBefore($1, sort: sort, ratingSource: ratingSource) }?.id
     }
 
-    private func append(_ page: ListItemsResponse, generation: Int) {
-        guard generation == pageGeneration else { return }
-        nextOffset += page.items.count
+    private func append(_ page: ListItemsResponse, from start: Int, generation: Int) {
+        // A refresh that found fewer titles leaves a gap before this page: it is asked for again.
+        guard generation == pageGeneration, start <= nextOffset else { return }
+        nextOffset = max(nextOffset, start + page.items.count)
         hasMoreItems = nextOffset < page.total && !page.items.isEmpty
         let existing = Set(films.map(\.id))
         films += visible(page.items).filter { !existing.contains($0.id) }
