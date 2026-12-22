@@ -69,7 +69,7 @@ public final class PlaybackController {
     /// Set by the view: admins get told where to look when a file is damaged.
     public var isAdmin = false
     /// Whether the title was already watched when it was opened. nil until the view knows.
-    public var wasWatched: Bool?
+    private var wasWatched: Bool?
 
     private struct LoadRequest {
         let itemID: String
@@ -182,6 +182,12 @@ public final class PlaybackController {
         } else {
             play()
         }
+    }
+
+    /// The title's details have loaded. Only the first answer counts: playing a watched title again
+    /// clears its mark on the server, so a later load (another quality, Retry) can't tell any more.
+    public func noteOpened(alreadyWatched: Bool) {
+        if wasWatched == nil { wasWatched = alreadyWatched }
     }
 
     public func play() {
@@ -608,17 +614,16 @@ public final class PlaybackController {
                 progressSyncTask?.cancel()
                 brokeOff = true
                 status = .failed(failure.message(isAdmin: isAdmin))
-                let unfinished = StreamEnding.mayMarkUnfinished(
-                    positionSeconds: watched.seconds,
+                let mark = StreamEnding.watchedMark(
+                    playedSeconds: watched.playedSeconds,
                     durationSeconds: Double(plan.durationMS) / 1000.0,
                     segments: plan.segments,
-                    // Not known (the title's details never loaded): leave it to the server.
-                    wasWatched: wasWatched ?? true
+                    wasWatched: wasWatched
                 )
                 _ = try? await client.updateProgress(
                     itemID: itemID,
                     positionMS: Int64(watched.seconds * 1000.0),
-                    completed: unfinished ? false : nil,
+                    completed: mark,
                     sessionID: plan.sessionID
                 )
                 return

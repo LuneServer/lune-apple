@@ -51,28 +51,34 @@ public enum StreamEnding {
         statedDurationMS > 0 && Double(statedDurationMS) / 1000.0 - positionSeconds > slackSeconds
     }
 
-    /// Whether a proven failure may save the film as unfinished: never once it was played to its
-    /// credits or 92%, nor if it was already watched when it was opened.
-    public static func mayMarkUnfinished(
-        positionSeconds: Double,
+    /// The watched mark to save when a proven failure stops the film. Watched if it already was
+    /// when it was opened, or if it really played into its credits or to 92%; the server would
+    /// otherwise work it out from the position alone and take the mark away. nil, leaving it to the
+    /// server, when it isn't known whether the film was watched before.
+    public static func watchedMark(
+        playedSeconds: Double,
         durationSeconds: Double,
         segments: [SkipSegment],
-        wasWatched: Bool
-    ) -> Bool {
-        if wasWatched { return false }
-        if durationSeconds > 0, positionSeconds / durationSeconds >= watchedFraction { return false }
-        let positionMS = Int64(positionSeconds * 1000)
-        return !segments.contains { $0.isCredits && positionMS >= $0.startMS }
+        wasWatched: Bool?
+    ) -> Bool? {
+        if wasWatched == true { return true }
+        if durationSeconds > 0, playedSeconds / durationSeconds >= watchedFraction { return true }
+        let playedMS = Int64(playedSeconds * 1000)
+        if segments.contains(where: { $0.isCredits && playedMS >= $0.startMS }) { return true }
+        return wasWatched == nil ? nil : false
     }
 }
 
-/// The last moment really watched, in seconds of the film. Seeking doesn't count until something
-/// plays there, and neither does a jump to the stated length where a file breaks off.
+/// How far a film has been watched, in seconds. A jump to the stated length, where a file breaks
+/// off, doesn't count.
 public struct WatchedPosition: Sendable {
     /// How far ahead of the clock playback may move, for late ticks and small gaps.
     private static let jumpSlack: Double = 1
 
+    /// Where a retry should pick up: the last moment watched, or where the viewer went since.
     public private(set) var seconds: Double
+    /// The last moment that really played. Opening or seeking somewhere doesn't move it.
+    public private(set) var playedSeconds: Double = 0
     private var last: Double
     private var lastAt: Double
 
@@ -86,7 +92,10 @@ public struct WatchedPosition: Sendable {
         guard position.isFinite else { return }
         let step = position - last
         let possible = max(0, now - lastAt) * max(1, rate) + Self.jumpSlack
-        if step > 0, step <= possible { seconds = position }
+        if step > 0, step <= possible {
+            seconds = position
+            playedSeconds = position
+        }
         last = position
         lastAt = now
     }

@@ -352,7 +352,7 @@ public struct LunePlayerView: View {
         }
         if let loaded = await detailFetch, activeItemID == request.itemID {
             itemDetail = loaded
-            activeController.wasWatched = loaded.progress?.completed == true
+            activeController.noteOpened(alreadyWatched: loaded.progress?.completed == true)
             if activeTitle == nil {
                 activeTitle = loaded.title
             }
@@ -375,7 +375,7 @@ public struct LunePlayerView: View {
         )
         if let loaded = await detailFetch, activeItemID == next.id {
             itemDetail = loaded
-            controller.wasWatched = loaded.progress?.completed == true
+            controller.noteOpened(alreadyWatched: loaded.progress?.completed == true)
         }
     }
 }

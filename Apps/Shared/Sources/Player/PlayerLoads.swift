@@ -19,6 +19,7 @@ final class PlayerLoads {
     private(set) var isClosed = false
     /// The title the engine last really started. Until it matches, the clock still shows the one before.
     private var loadedItemID: String?
+    private var opened: (itemID: String, wasWatched: Bool)?
     private var token = 0
 
     /// Starts a load and makes any earlier one stale. nil once the screen has closed.
@@ -48,6 +49,17 @@ final class PlayerLoads {
     /// The viewer picked a track: Retry keeps it.
     func pickAudio(_ index: Int) { start?.audioStreamIndex = index }
     func pickSubtitle(_ subtitle: AetherSubtitleStart) { start?.subtitle = subtitle }
+
+    /// The title's details have loaded. Only the first answer counts: playing a watched title again
+    /// clears its mark on the server, so a later load (another quality, Retry) can't tell any more.
+    func noteOpened(_ itemID: String, alreadyWatched: Bool) {
+        if opened?.itemID != itemID { opened = (itemID, alreadyWatched) }
+    }
+
+    /// Whether `itemID` was already watched when it was opened. nil when its details never loaded.
+    func wasWatched(_ itemID: String) -> Bool? {
+        opened?.itemID == itemID ? opened?.wasWatched : nil
+    }
 
     /// True the first time only.
     func close() -> Bool {

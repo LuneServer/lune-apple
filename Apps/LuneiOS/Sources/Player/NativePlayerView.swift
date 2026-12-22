@@ -485,7 +485,7 @@ struct NativePlayerView: View {
         }
         if let loaded = await detailFetch, activeItemID == request.itemID {
             itemDetail = loaded
-            activeController.wasWatched = loaded.progress?.completed == true
+            activeController.noteOpened(alreadyWatched: loaded.progress?.completed == true)
             if activeTitle == nil { activeTitle = loaded.title }
         }
     }
@@ -502,7 +502,7 @@ struct NativePlayerView: View {
         await controller.load(itemID: next.id, startPositionMS: 0, maxBitrate: selectedMaxBitrate)
         if let loaded = await detailFetch, activeItemID == next.id {
             itemDetail = loaded
-            controller.wasWatched = loaded.progress?.completed == true
+            controller.noteOpened(alreadyWatched: loaded.progress?.completed == true)
         }
     }
 }

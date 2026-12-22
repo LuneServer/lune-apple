@@ -1651,16 +1651,16 @@ struct AetherPlayerView: View {
     private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
         progressSyncTask?.cancel()
         endFailure = failure
-        let unfinished = StreamEnding.mayMarkUnfinished(
-            positionSeconds: watched.seconds,
+        let mark = StreamEnding.watchedMark(
+            playedSeconds: watched.playedSeconds,
             durationSeconds: Double(plan.durationMS) / 1000.0,
             segments: resolvedSegments,
-            wasWatched: itemDetail?.progress?.completed == true
+            wasWatched: loads.wasWatched(activeItemID)
         )
         _ = try? await session.client.updateProgress(
             itemID: activeItemID,
             positionMS: Int64(watched.seconds * 1000),
-            completed: unfinished ? false : nil,
+            completed: mark,
             sessionID: plan.sessionID
         )
     }
@@ -1844,6 +1844,7 @@ struct AetherPlayerView: View {
 
         if let loaded = await detailFetch, loads.isCurrent(token) {
             itemDetail = loaded
+            loads.noteOpened(itemID, alreadyWatched: loaded.progress?.completed == true)
             let provider = artworkProvider
             let scale = displayScale
             Task { await PlayerInfoTabView.warmPoster(for: loaded, provider: provider, displayScale: scale) }
