@@ -18,20 +18,10 @@ struct HomeView: View {
     @Environment(\.luneArtworkFetcher) private var artworkFetcher
 
     @State private var feed: HomeFeed
-    /// Up-next card that currently holds focus (updates on every focus move).
-    @State private var focusedUpNextKey: String?
-    /// Up-next card the hero is featuring. Follows `focusedUpNextKey` after a short
-    /// debounce and stays put when focus leaves the row, so Resume plays what was last hovered.
-    @State private var featuredUpNextKey: String?
-    /// The hero backdrop actually on screen (reported as it starts to fade in), which lights the
-    /// room: following the hero's path instead lit the room before the picture had loaded.
-    @State private var shownHeroBackdrop: String?
-    /// Whether any button in the hero banner currently holds focus.
-    @State private var isHeroFocused = false
-    /// Key of the currently focused card in the pinned first Up Next shelf, if any.
-    @State private var focusedPinnedUpNextKey: String?
-    /// Whether the vertical scroll view is currently scrolled past offset 0.
-    @State private var isScrolledPastTop = false
+    /// Where focus is, and what the hero shows because of it. This view never reads it in `body`:
+    /// it changes on every press of the remote, and only the hero, the room and the scroll pin
+    /// follow it (`HomeHero`, `HomeRoomSource`, `HomeFocusFollower`).
+    @State private var focus = HomeFocus()
 
     private static let topAnchorID = "home-top-anchor"
     /// Pinned Hero + first Up Next shelf height (`1040pt` + `44pt` stack spacing = `1084pt`)
@@ -41,11 +31,6 @@ struct HomeView: View {
     private static let heroToUpNextSpacing: CGFloat = 24
     private static let upNextCardWidth: CGFloat = 420
     private static let upNextCardHeight: CGFloat = 236
-
-    private struct TopScrollPinKey: Equatable {
-        let isTopSectionFocused: Bool
-        let isScrolledPastTop: Bool
-    }
 
     private struct UpNextRow: Identifiable {
         let title: String
@@ -111,73 +96,56 @@ struct HomeView: View {
         return rows
     }
 
-    private static func upNextKey(_ entry: HomeUpNextItem) -> String {
-        "\(entry.isNextUp ? "next" : "resume"):\(entry.item.id)"
-    }
 
     private var showWatchTogetherInvites: Bool {
         session.systemInfo?.watchTogetherEnabled == true && !together.invites.isEmpty
     }
 
-    /// Whether the first Up Next shelf sits directly below the hero (no Watch Together invites
-    /// pushing it down) and should keep the hero pinned at scroll offset 0 while focused.
-    private var canPinFirstUpNextShelf: Bool {
-        heroContent != nil && !showWatchTogetherInvites && !upNextRows.isEmpty
+    /// What Home shows, worked out once each time it is drawn.
+    private struct Layout {
+        let candidates: [HomeUpNextItem]
+        let upNextRows: [UpNextRow]
+        /// The hero's title when nothing is in progress: an unwatched pick, else the newest arrival.
+        let fallback: HomeFallbackFeature?
+        /// Watchlist and Recently Added with whatever the hero and up-next rows show left out.
+        let rows: HomeRows
+        /// Whether the first Up Next shelf sits directly below the hero (no Watch Together invites
+        /// pushing it down) and should keep the hero pinned at scroll offset 0 while focused.
+        let pinsFirstShelf: Bool
+
+        var hasHero: Bool { !candidates.isEmpty || fallback != nil }
+
+        /// Up-next shelves below the pinned top section (empty when only one shelf exists and it's
+        /// pinned, or all rows when Watch Together invites push Continue Watching down).
+        var remainingUpNextRows: [UpNextRow] {
+            pinsFirstShelf ? Array(upNextRows.dropFirst()) : upNextRows
+        }
     }
 
-    /// Up-next shelves below the pinned top section (empty when only one shelf exists and it's
-    /// pinned, or all rows when Watch Together invites push Continue Watching down).
-    private var remainingUpNextRows: [UpNextRow] {
-        canPinFirstUpNextShelf ? Array(upNextRows.dropFirst()) : upNextRows
-    }
-
-    /// True while focus sits in either the hero banner or the pinned first Up Next shelf.
-    private var isTopSectionFocused: Bool {
-        isHeroFocused || (canPinFirstUpNextShelf && focusedPinnedUpNextKey != nil)
-    }
-
-    /// The hero's title when nothing is in progress: an unwatched pick, else the newest arrival.
-    private var fallbackFeature: HomeFallbackFeature? {
-        HomeFallbackFeature.choose(picks: feed.unwatchedPicks, shelves: feed.libraryShelves)
-    }
-
-    private var heroContent: HeroBannerContent? {
+    private var layout: Layout {
         let candidates = heroUpNextCandidates
-        if let featuredUpNextKey,
-           let featured = candidates.first(where: { Self.upNextKey($0) == featuredUpNextKey }) {
-            return makeHero(from: featured)
-        }
-        if let first = candidates.first {
-            return makeHero(from: first)
-        }
-        switch fallbackFeature {
-        case let .pick(item):
-            return makeHero(
-                from: HomeUpNextItem(item: item, progress: nil, lastPlayedAt: item.createdAt, isNextUp: false),
-                reason: HomeFallbackFeature.pickReason
-            )
-        case let .recent(entry, libraryName):
-            return makeHero(from: entry, libraryName: libraryName)
-        case nil:
-            return nil
-        }
-    }
-
-    /// Watchlist and Recently Added with whatever the hero and up-next rows show left out.
-    private var dedupedRows: HomeRows {
-        HomeRows(
-            upNext: heroUpNextCandidates,
-            fallback: fallbackFeature,
-            watchlist: feed.watchlistItems,
-            shelves: feed.libraryShelves
+        let rows = upNextRows
+        let fallback = HomeFallbackFeature.choose(picks: feed.unwatchedPicks, shelves: feed.libraryShelves)
+        return Layout(
+            candidates: candidates,
+            upNextRows: rows,
+            fallback: fallback,
+            rows: HomeRows(
+                upNext: candidates,
+                fallback: fallback,
+                watchlist: feed.watchlistItems,
+                shelves: feed.libraryShelves
+            ),
+            pinsFirstShelf: !showWatchTogetherInvites && !rows.isEmpty
         )
     }
 
     var body: some View {
+        let layout = layout
         ZStack {
             LuneAmbientBackground().ignoresSafeArea()
 
-            if feed.isLoading && heroContent == nil {
+            if feed.isLoading && !layout.hasHero {
                 VStack(spacing: 24) {
                     ProgressView()
                         .tint(LuneColor.inkSecondary)
@@ -185,36 +153,36 @@ struct HomeView: View {
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(LuneColor.inkSecondary)
                 }
-            } else if let errorMessage = feed.errorMessage, heroContent == nil {
+            } else if let errorMessage = feed.errorMessage, !layout.hasHero {
                 emptyState(
                     title: "Couldn't load Home",
                     message: errorMessage,
                     showRetry: true
                 )
-            } else if heroContent == nil && feed.libraryShelves.allSatisfy(\.entries.isEmpty) && feed.watchlistItems.isEmpty {
+            } else if !layout.hasHero && feed.libraryShelves.allSatisfy(\.entries.isEmpty) && feed.watchlistItems.isEmpty {
                 emptyState(
                     title: "Your library is ready",
                     message: "Add movies, shows, or anime to your Lune server to start watching.",
                     showRetry: true
                 )
             } else {
-                let rows = dedupedRows
+                let rows = layout.rows
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         // Not lazy: a LazyVStack estimates the height of shelves it hasn't built yet, and a
                         // quick run of Down presses scrolled to that estimate, past the real end, leaving the
                         // last shelf stranded mid-screen until focus moved sideways.
                         VStack(alignment: .leading, spacing: Self.shelfStackSpacing) {
-                            if let hero = heroContent {
-                                if canPinFirstUpNextShelf, let firstRow = upNextRows.first {
+                            if layout.hasHero {
+                                if layout.pinsFirstShelf, let firstRow = layout.upNextRows.first {
                                     VStack(alignment: .leading, spacing: Self.heroToUpNextSpacing) {
-                                        heroBanner(hero)
+                                        hero(layout)
                                         upNextShelf(firstRow, isPinnedToHero: true)
                                     }
                                     .frame(minHeight: Self.pinnedTopSectionMinHeight, alignment: .top)
                                     .id(Self.topAnchorID)
                                 } else {
-                                    heroBanner(hero)
+                                    hero(layout)
                                         .id(Self.topAnchorID)
                                 }
                             }
@@ -223,7 +191,7 @@ struct HomeView: View {
                                 watchTogetherInvitesShelf
                             }
 
-                            ForEach(remainingUpNextRows) { row in
+                            ForEach(layout.remainingUpNextRows) { row in
                                 upNextShelf(row, isPinnedToHero: false)
                             }
 
@@ -297,50 +265,28 @@ struct HomeView: View {
                     .onScrollGeometryChange(for: Bool.self) { geometry in
                         geometry.contentOffset.y + geometry.contentInsets.top > 1
                     } action: { _, scrolled in
-                        isScrolledPastTop = scrolled
+                        focus.isScrolledPastTop = scrolled
                     }
-                    .onChange(of: canPinFirstUpNextShelf) { _, canPin in
+                    .onChange(of: layout.pinsFirstShelf) { _, canPin in
                         if !canPin {
-                            focusedPinnedUpNextKey = nil
+                            focus.pinnedCard = nil
                         }
                     }
-                    .task(id: TopScrollPinKey(
-                        isTopSectionFocused: isTopSectionFocused,
-                        isScrolledPastTop: isScrolledPastTop
-                    )) {
-                        guard isTopSectionFocused, isScrolledPastTop else { return }
-                        // Brief settle window so focus moving downward off Continue Watching
-                        // cancels this task before firing, while returning upward from lower
-                        // shelves (or any focus-engine nudge) glides cleanly back to offset 0.
-                        try? await Task.sleep(for: .milliseconds(50))
-                        guard !Task.isCancelled, isTopSectionFocused, isScrolledPastTop else { return }
-                        withAnimation(.easeOut(duration: 0.32)) {
-                            scrollProxy.scrollTo(Self.topAnchorID, anchor: .top)
+                    .background {
+                        HomeFocusFollower(focus: focus, pinsFirstShelf: layout.pinsFirstShelf) {
+                            withAnimation(.easeOut(duration: 0.32)) {
+                                scrollProxy.scrollTo(Self.topAnchorID, anchor: .top)
+                            }
                         }
-                    }
-                    .task(id: focusedUpNextKey) {
-                        // Debounce so sweeping across the row doesn't thrash the hero backdrop.
-                        guard let key = focusedUpNextKey, key != featuredUpNextKey else { return }
-                        try? await Task.sleep(for: .milliseconds(220))
-                        guard !Task.isCancelled else { return }
-                        // No withAnimation: the hero text switches instantly, and only the
-                        // backdrop cross-fades (LuneArtworkImage animates its own swap). Animating
-                        // the whole hero double-exposed both titles, and if focus moved up mid-fade
-                        // the user landed on a ghosted, still-changing hero.
-                        featuredUpNextKey = key
                     }
                 }
             }
         }
-        // The hero's picture as it appears (so the room changes with it), or a focused card in the
-        // shelves below; the up-next rows change the hero, so their cards don't light it directly.
-        // The hero's next picture is rendered ahead, from the moment focus lands on its card.
-        .luneAmbientSource(
-            heroRoomPath,
-            upcoming: upcomingHeroBackdrop,
-            followsFocus: true,
-            immediate: true
-        )
+        .modifier(HomeRoomSource(
+            focus: focus,
+            candidates: layout.candidates,
+            fallbackBackdrop: layout.fallback.flatMap { heroContent(for: $0)?.backdropPath }
+        ))
         .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
             await loadHome()
         }
@@ -359,15 +305,29 @@ struct HomeView: View {
 
     // MARK: - Hero, Shelves, Cards & Empty State
 
-    private func heroBanner(_ hero: HeroBannerContent) -> some View {
-        HeroBannerView(
-            content: hero,
+    private func hero(_ layout: Layout) -> some View {
+        HomeHero(
+            focus: focus,
+            candidates: layout.candidates,
+            fallback: layout.candidates.isEmpty ? layout.fallback.flatMap(heroContent(for:)) : nil,
             primaryFocus: heroFocus,
-            onFocusChange: { isHeroFocused = $0 },
-            onBackdropShown: { shownHeroBackdrop = $0 },
-            onPrimaryAction: { playOrOpen(hero) },
-            onDetailsAction: { navigate(hero.detailDestination) }
+            makeContent: { makeHero(from: $0) },
+            onPrimaryAction: playOrOpen,
+            onDetailsAction: { navigate($0.detailDestination) }
         )
+    }
+
+    /// What the hero shows when nothing is in progress.
+    private func heroContent(for fallback: HomeFallbackFeature) -> HeroBannerContent? {
+        switch fallback {
+        case let .pick(item):
+            makeHero(
+                from: HomeUpNextItem(item: item, progress: nil, lastPlayedAt: item.createdAt, isNextUp: false),
+                reason: HomeFallbackFeature.pickReason
+            )
+        case let .recent(entry, libraryName):
+            makeHero(from: entry, libraryName: libraryName)
+        }
     }
 
     private func playOrOpen(_ hero: HeroBannerContent) {
@@ -392,27 +352,10 @@ struct HomeView: View {
         .luneAmbientFocusSourcesIgnored()
     }
 
-    /// What lights the room from the hero: the backdrop on screen once it has appeared (so the
-    /// room never runs ahead of the picture), nothing when the hero has no backdrop.
-    private var heroRoomPath: String? {
-        guard let path = heroContent?.backdropPath, !path.isEmpty else { return nil }
-        return shownHeroBackdrop ?? path
-    }
-
-    /// The picture the hero is about to show: the focused up-next card's as soon as focus lands,
-    /// before the hero's debounce, so the room has it rendered by the time the hero swaps.
-    private var upcomingHeroBackdrop: String? {
-        if let focusedUpNextKey,
-           let focused = heroUpNextCandidates.first(where: { Self.upNextKey($0) == focusedUpNextKey }) {
-            return makeHero(from: focused).backdropPath
-        }
-        return heroContent?.backdropPath
-    }
-
     @ViewBuilder
     private func upNextCard(_ entry: HomeUpNextItem, isPinnedToHero: Bool) -> some View {
         let item = entry.item
-        let key = Self.upNextKey(entry)
+        let key = HomeFocus.key(entry)
         let cardTitle = item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title
         let epCode = LuneShellFormat.episodeCode(
             season: item.seasonNumber,
@@ -437,23 +380,7 @@ struct HomeView: View {
             trailingBadge: entry.isNextUp ? "Up next" : timeLabel,
             width: Self.upNextCardWidth,
             height: Self.upNextCardHeight,
-            onFocusChange: { focused in
-                if focused {
-                    focusedUpNextKey = key
-                } else if focusedUpNextKey == key {
-                    // Focus left the row (e.g. up to the hero) before the debounce fired:
-                    // clearing the key cancels the pending swap, so the hero never
-                    // cross-fades under the user as focus lands on its buttons.
-                    focusedUpNextKey = nil
-                }
-                if isPinnedToHero {
-                    if focused {
-                        focusedPinnedUpNextKey = key
-                    } else if focusedPinnedUpNextKey == key {
-                        focusedPinnedUpNextKey = nil
-                    }
-                }
-            }
+            onFocusChange: { focus.cardFocusChanged(key, $0, isPinnedToHero: isPinnedToHero) }
         ) {
             if isRemoved {
                 feed.undoRemoval()
@@ -675,11 +602,11 @@ struct HomeView: View {
     }
 
     private func prunePinnedFocusIfNeeded() {
-        guard let focusedKey = focusedPinnedUpNextKey else { return }
-        let stillInFirstRow = canPinFirstUpNextShelf
-            && (upNextRows.first?.entries.contains { Self.upNextKey($0) == focusedKey } ?? false)
+        guard let focusedKey = focus.pinnedCard else { return }
+        let stillInFirstRow = !showWatchTogetherInvites
+            && (upNextRows.first?.entries.contains { HomeFocus.key($0) == focusedKey } ?? false)
         if !stillInFirstRow {
-            focusedPinnedUpNextKey = nil
+            focus.pinnedCard = nil
         }
     }
 
