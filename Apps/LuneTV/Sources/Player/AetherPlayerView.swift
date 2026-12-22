@@ -121,6 +121,10 @@ struct AetherPlayerView: View {
         return false
     }
 
+    /// Nothing here is left to steer: the film has ended, or a card says why it stopped. The remote
+    /// then belongs to the buttons on screen, never to the film or the room.
+    private var isPictureOver: Bool { hasBlockingPlaybackError || playerState == .ended }
+
     private enum HUDFocusTarget: Hashable {
         case surface
         case timeline
@@ -149,6 +153,12 @@ struct AetherPlayerView: View {
     /// Focus on the Up Next card's buttons, kept apart from `hudFocus` because the card is a
     /// shared view. `restoreFocus()` hands it `.playNow` whenever the card shows with the HUD hidden.
     @FocusState private var upNextFocus: UpNextOverlayView.Focus?
+    @FocusState private var cardFocus: CardFocus?
+
+    private enum CardFocus: Hashable {
+        case retry
+        case close
+    }
 
     init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -290,6 +300,8 @@ struct AetherPlayerView: View {
 
     private var isScrubbing: Bool { scrubTarget != nil }
 
+    private var isHUDShown: Bool { isHUDVisible && !isPictureOver }
+
     // MARK: Pause synopsis
 
     private var pauseSynopsis: PlayerPauseSynopsis? {
@@ -388,19 +400,19 @@ struct AetherPlayerView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
-                    // While the Up Next card holds focus the catcher stays out of the way, so
-                    // up/down can't drop focus onto an invisible full-screen target.
-                    .focusable(!isHUDVisible && !isUpNextVisible && !isAtTogetherEnd, interactions: .activate)
+                    // While a card holds focus the catcher stays out of the way, so up/down can't
+                    // drop focus onto an invisible full-screen target.
+                    .focusable(
+                        !isHUDShown && !isUpNextVisible && !isAtTogetherEnd && !hasBlockingPlaybackError,
+                        interactions: .activate
+                    )
                     .focused($hudFocus, equals: .surface)
                     .focusEffectDisabled()
-                    .onTapGesture {
-                        // Also the click that dismisses the pause synopsis: it only shows the HUD.
-                        showHUDTemporarily()
-                    }
+                    .onTapGesture { remote(.select) }
 
                 // Raw touch-surface pans and arrow clicks, which `.onMoveCommand` can't tell apart.
                 RemoteInputObserver(
-                    onPan: handleRemotePan,
+                    onPan: { remote(.pan($0)) },
                     onArrowPress: { _ in lastArrowPressAt = .now }
                 )
                 .frame(width: 0, height: 0)
@@ -419,7 +431,7 @@ struct AetherPlayerView: View {
 
                 // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
                 // countdown it reads "Skipping Intro in 3"; select skips now, Menu keeps watching.
-                if let segment = activeSkipSegment, !isHUDVisible {
+                if let segment = activeSkipSegment, !isHUDVisible, !isPictureOver {
                     VStack {
                         Spacer()
                         HStack {
@@ -446,8 +458,8 @@ struct AetherPlayerView: View {
                     .transition(.opacity)
                 }
 
-                // Liquid Glass Transport HUD (hidden while the Watch Together lobby is showing)
-                if isHUDVisible && !isInTogetherLobby && !isAtTogetherEnd {
+                // Liquid Glass Transport HUD
+                if isHUDShown && !isInTogetherLobby {
                     hudOverlay(engine: engine)
                         .transition(.opacity)
                 }
@@ -616,6 +628,15 @@ struct AetherPlayerView: View {
                 hudFocus = .infoTab(entryTab)
             }
         }
+        .onChange(of: isPictureOver) { _, isOver in
+            // A swipe or a preview still under way ends here with the picture.
+            isRemotePanning = false
+            panIsScrubbing = false
+            if isOver { scrubTarget = nil }
+            restoreFocus()
+            // What takes focus next only appears in this same update, so ask again after it.
+            Task { @MainActor in restoreFocus() }
+        }
         .onChange(of: activeSkipSegment?.id) { _, _ in
             if !isHUDVisible { restoreFocus() }
         }
@@ -665,27 +686,9 @@ struct AetherPlayerView: View {
                 withAnimation(LuneMotion.ui) { isHUDVisible = true }
             }
         }
-        .onPlayPauseCommand {
-            // Up Next has no transport controls; its buttons take select.
-            if isUpNextVisible { return }
-            // Play/Pause on the pause synopsis brings the controls back and resumes (through the
-            // room when in one): it is a play button, not just a wake-up press.
-            if consumeInputForPauseSynopsis() {
-                togglePlayPause()
-                return
-            }
-            if isScrubbing {
-                commitScrub()
-            } else {
-                togglePlayPause()
-            }
-        }
-        .onMoveCommand { direction in
-            handleRemoteMove(direction)
-        }
-        .onExitCommand {
-            handleExitCommand()
-        }
+        .onPlayPauseCommand { remote(.playPause) }
+        .onMoveCommand { remote(.move($0)) }
+        .onExitCommand { remote(.menu) }
         .task(id: request.id) {
             await startInitialPlayback()
         }
@@ -719,8 +722,14 @@ struct AetherPlayerView: View {
             // The end screen went with the room, and there is no film to go back to.
             if roomID == nil, isAtEnd, !loads.isClosed { closePlayer() }
         }
-        .onChange(of: hasBlockingPlaybackError, initial: true) { _, failed in
+        .onChange(of: hasBlockingPlaybackError, initial: true) { hadFailed, failed in
             togetherSync.notePlaybackFailed(failed)
+            guard failed != hadFailed else { return }
+            if failed {
+                showTogetherPanel = false
+                showInfoPanel = false
+            }
+            restoreFocus()
         }
         .onChange(of: isAtTogetherEnd) { _, atEnd in
             // The end screen takes focus itself; hand it back when the room moves on.
@@ -1200,15 +1209,22 @@ struct AetherPlayerView: View {
                             LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
                                 retry()
                             }
+                            .focused($cardFocus, equals: .retry)
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
                             closePlayer()
                         }
+                        .focused($cardFocus, equals: .close)
                     }
                 }
                 .padding(.top, 8)
             }
+        }
+        .focusSection()
+        .onAppear {
+            let target: CardFocus = canRetry ? .retry : .close
+            Task { @MainActor in cardFocus = target }
         }
     }
 
@@ -1281,6 +1297,53 @@ struct AetherPlayerView: View {
     }
 
     // MARK: - Remote Actions
+
+    private enum RemoteInput {
+        case select
+        case playPause
+        case menu
+        case move(MoveCommandDirection)
+        case pan(RemoteInputObserver.PanPhase)
+    }
+
+    /// Every press and swipe that no button takes comes through here, so that none of them can
+    /// reach the film or the room while something else is on screen.
+    private func remote(_ input: RemoteInput) {
+        switch input {
+        case .menu:
+            handleExitCommand()
+        case _ where isPictureOver:
+            break
+        case .playPause:
+            handlePlayPause()
+        case _ where isInTogetherLobby:
+            // Only Play/Pause means anything in the lobby: it is this member's vote to start.
+            break
+        case .select:
+            // Also the click that dismisses the pause synopsis: it only shows the HUD.
+            showHUDTemporarily()
+        case .move(let direction):
+            handleRemoteMove(direction)
+        case .pan(let phase):
+            handleRemotePan(phase)
+        }
+    }
+
+    private func handlePlayPause() {
+        // Up Next has no transport controls; its buttons take select.
+        if isUpNextVisible { return }
+        // Play/Pause on the pause synopsis brings the controls back and resumes (through the
+        // room when in one): it is a play button, not just a wake-up press.
+        if consumeInputForPauseSynopsis() {
+            togglePlayPause()
+            return
+        }
+        if isScrubbing {
+            commitScrub()
+        } else {
+            togglePlayPause()
+        }
+    }
 
     private func togglePlayPause() {
         guard let engine else { return }
@@ -1494,6 +1557,10 @@ struct AetherPlayerView: View {
             dismissUpNext(phase)
             return
         }
+        if isPictureOver {
+            closePlayer()
+            return
+        }
         if isScrubbing {
             // Back out of the preview: stay on the paused frame.
             scrubTarget = nil
@@ -1532,7 +1599,11 @@ struct AetherPlayerView: View {
             // The panel, lobby or end screen controls hold focus (they pull focus onto themselves when they appear).
             return
         }
-        if isHUDVisible {
+        if hasBlockingPlaybackError {
+            if cardFocus == nil { cardFocus = stoppedByAdmin || initError != nil ? .close : .retry }
+            return
+        }
+        if isHUDShown {
             if showInfoPanel, !availableInfoTabs.isEmpty {
                 let tabs = availableInfoTabs
                 hudFocus = .infoTab(tabs.contains(selectedInfoTab) ? selectedInfoTab : tabs[0])
@@ -1542,7 +1613,7 @@ struct AetherPlayerView: View {
         } else if isUpNextVisible {
             if upNextFocus == nil { upNextFocus = .playNow }
         } else {
-            hudFocus = activeSkipSegment != nil ? .skipChapter : .surface
+            hudFocus = activeSkipSegment != nil && !isPictureOver ? .skipChapter : .surface
         }
     }
 
