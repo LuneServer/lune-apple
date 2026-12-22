@@ -224,8 +224,8 @@ private struct WatchTogetherInviteSection: View, Equatable {
     @State private var username = ""
     @State private var usernameNote: WatchTogetherInviteNote?
     @State private var isSendingUsername = false
-    /// People and groups invited from here, by row key, ahead of the room's own update.
-    @State private var sentKeys: Set<String> = []
+    /// Invitations sent from here ahead of the room's own update: who each row's went to.
+    @State private var sent: [String: Set<String>] = [:]
     /// What went wrong with a row's invitation, shown under that person's or group's name.
     @State private var rowNotes: [String: String] = [:]
 
@@ -274,10 +274,10 @@ private struct WatchTogetherInviteSection: View, Equatable {
                             }
                             WatchTogetherInviteGroupRow(
                                 group: group,
-                                state: everyoneIn || sentKeys.contains(key) ? .invited : .open,
+                                state: everyoneIn || sent[key] != nil ? .invited : .open,
                                 note: rowNotes[key]
                             ) {
-                                invite(key: key, groupIDs: [group.id])
+                                invite(key: key, to: Set(group.members.map(\.userID)), groupIDs: [group.id])
                             }
                             .equatable()
                         }
@@ -293,10 +293,10 @@ private struct WatchTogetherInviteSection: View, Equatable {
                                 person: person,
                                 state: hereUserIDs.contains(person.userID)
                                     ? .here
-                                    : (invitedUserIDs.contains(person.userID) || sentKeys.contains(key) ? .invited : .open),
+                                    : (invitedUserIDs.contains(person.userID) || sent[key] != nil ? .invited : .open),
                                 note: rowNotes[key],
                                 onToggleFavourite: { toggleFavourite(person) },
-                                onInvite: { invite(key: key, userIDs: [person.userID]) }
+                                onInvite: { invite(key: key, to: [person.userID], userIDs: [person.userID]) }
                             )
                             .equatable()
                         }
@@ -307,6 +307,11 @@ private struct WatchTogetherInviteSection: View, Equatable {
                     .font(.system(size: 19, weight: .regular))
                     .foregroundStyle(LuneColor.inkSecondary)
             }
+        }
+        .onChange(of: hereUserIDs.union(invitedUserIDs)) { before, now in
+            // Someone declined or left: they can be invited again.
+            let gone = before.subtracting(now)
+            sent = sent.filter { $0.value.isDisjoint(with: gone) }
         }
     }
 
@@ -375,9 +380,9 @@ private struct WatchTogetherInviteSection: View, Equatable {
         }
     }
 
-    private func invite(key: String, userIDs: [String]? = nil, groupIDs: [String]? = nil) {
-        guard !sentKeys.contains(key) else { return }
-        sentKeys.insert(key)
+    private func invite(key: String, to people: Set<String>, userIDs: [String]? = nil, groupIDs: [String]? = nil) {
+        guard sent[key] == nil else { return }
+        sent[key] = people
         rowNotes[key] = nil
         Task {
             do {
@@ -385,9 +390,9 @@ private struct WatchTogetherInviteSection: View, Equatable {
                 let problems = results.compactMap(Self.problem)
                 if !problems.isEmpty { rowNotes[key] = problems.joined(separator: " ") }
                 // Nobody could be invited: the button offers it again.
-                if problems.count == results.count { sentKeys.remove(key) }
+                if problems.count == results.count { sent[key] = nil }
             } catch {
-                sentKeys.remove(key)
+                sent[key] = nil
                 rowNotes[key] = Self.failure(error)
             }
         }
