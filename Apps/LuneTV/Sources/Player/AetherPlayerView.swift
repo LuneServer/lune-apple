@@ -103,9 +103,11 @@ struct AetherPlayerView: View {
 
     /// The film has ended in a room with nothing lined up: everyone stays together on the end
     /// screen instead of being dropped out one by one.
-    private var isAtTogetherEnd: Bool {
-        together.activeSession != nil
-            && playerState == .ended
+    private var isAtTogetherEnd: Bool { together.activeSession != nil && isAtEnd }
+
+    /// The film is over and nothing follows it.
+    private var isAtEnd: Bool {
+        playerState == .ended
             && !isUpNextVisible
             && !isCheckingEnd
             // Up Next is about to count down; it appears once the film is saved as watched.
@@ -712,8 +714,10 @@ struct AetherPlayerView: View {
             }
         }
         // Watch Together: follow the app's membership, the room's updates and its closing.
-        .onChange(of: together.activeSession?.roomID, initial: true) { _, _ in
+        .onChange(of: together.activeSession?.roomID, initial: true) { _, roomID in
             togetherSync.bind(together.activeSession)
+            // The end screen went with the room, and there is no film to go back to.
+            if roomID == nil, isAtEnd, !loads.isClosed { closePlayer() }
         }
         .onChange(of: hasBlockingPlaybackError, initial: true) { _, failed in
             togetherSync.notePlaybackFailed(failed)
