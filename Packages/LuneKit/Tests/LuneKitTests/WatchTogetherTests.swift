@@ -405,3 +405,81 @@ struct TogetherDTOTests {
         #expect(sse?.type == ServerEvent.togetherInvites)
     }
 }
+
+private func member(
+    _ name: String,
+    ready: Bool = false,
+    status: TogetherMemberStatus = .ready,
+    canWatch: Bool = true,
+    failed: Bool = false,
+    isHost: Bool = false
+) -> TogetherMember {
+    TogetherMember(
+        id: name, userID: name, displayName: name, isHost: isHost, status: status,
+        canWatch: canWatch, startReady: ready, playbackFailed: failed
+    )
+}
+
+@Suite("Watch Together sentences")
+struct TogetherTextTests {
+    private func lobby(_ members: [TogetherMember]) -> TogetherRoom {
+        TogetherRoom(
+            id: "room", code: "ABCDEF", seq: 1, epoch: 0, itemID: "item-1", state: .lobby,
+            positionMS: 0, anchorServerTimeMS: 0, serverTimeMS: 0, hostMemberID: "Me", members: members
+        )
+    }
+
+    @Test("Joins names in plain words")
+    func names() {
+        #expect(TogetherText.names(["Sam"]) == "Sam")
+        #expect(TogetherText.names(["Sam", "Jo"]) == "Sam and Jo")
+        #expect(TogetherText.names(["Sam", "Jo", "Ana"]) == "Sam, Jo and Ana")
+        #expect(TogetherText.names(["Sam", "Jo", "Ana", "Kai"]) == "Sam, Jo and 2 others")
+    }
+
+    @Test("Says what happens next in the lobby")
+    func lobbyLine() {
+        #expect(TogetherText.lobbyLine(room: lobby([member("Me")]), memberID: "Me").hasPrefix("It’s just you"))
+        #expect(TogetherText.lobbyLine(room: lobby([member("Me"), member("Sam")]), memberID: "Me")
+            == "It starts when everyone is ready.")
+        #expect(TogetherText.lobbyLine(room: lobby([member("Me", ready: true), member("Sam")]), memberID: "Me")
+            == "Waiting for Sam.")
+        #expect(TogetherText.lobbyLine(
+            room: lobby([member("Me", ready: true), member("Sam", status: .away)]), memberID: "Me"
+        ) == "Starting…")
+        #expect(TogetherText.lobbyLine(room: lobby([member("Me"), member("Sam", failed: true)]), memberID: "Me")
+            == "The video won’t play for Sam. You can start without them.")
+        #expect(TogetherText.lobbyLine(room: lobby([member("Me", canWatch: false), member("Sam")]), memberID: "Me")
+            .hasPrefix("Your profile can’t watch this title."))
+    }
+
+    @Test("The word under a name")
+    func status() {
+        #expect(TogetherText.lobbyStatus(member("Sam")) == nil)
+        #expect(TogetherText.lobbyStatus(member("Sam", ready: true)) == "Ready")
+        #expect(TogetherText.lobbyStatus(member("Sam", ready: true, status: .away)) == "Away")
+        #expect(TogetherText.lobbyStatus(member("Sam", failed: true)) == "Can’t play")
+        #expect(TogetherText.lobbyStatus(member("Sam", canWatch: false)) == "Can’t watch")
+    }
+}
+
+@Suite("Watch Together playback failure")
+struct TogetherPlaybackFailedTests {
+    @Test("A member from an older server hasn't failed")
+    func decodesWithoutField() throws {
+        let old = #"{"id":"m","user_id":"u","display_name":"Sam","is_host":false,"status":"ready","can_watch":true,"position_ms":0}"#
+        #expect(try JSONDecoder().decode(TogetherMember.self, from: Data(old.utf8)).playbackFailed == false)
+        let new = old.replacingOccurrences(of: "\"position_ms\"", with: "\"playback_failed\":true,\"position_ms\"")
+        #expect(try JSONDecoder().decode(TogetherMember.self, from: Data(new.utf8)).playbackFailed)
+    }
+
+    @Test("The room doesn't wait for a member whose video failed")
+    func waitingOn() {
+        let room = TogetherRoom(
+            id: "room", code: "ABCDEF", seq: 1, epoch: 0, itemID: "item-1", state: .waiting,
+            positionMS: 0, anchorServerTimeMS: 0, serverTimeMS: 0,
+            members: [member("Sam", status: .loading, failed: true), member("Jo", status: .loading)]
+        )
+        #expect(room.waitingOn.map(\.id) == ["Jo"])
+    }
+}

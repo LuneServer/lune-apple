@@ -285,13 +285,7 @@ final class WatchTogetherCoordinator {
         return description.prefix(1).uppercased() + description.dropFirst()
     }
 
-    /// "Sam", "Sam and Ana", "Sam, Ana and 2 more".
     static func formatNames(_ names: [String]) -> String {
-        switch names.count {
-        case 0: return ""
-        case 1: return names[0]
-        case 2: return "\(names[0]) and \(names[1])"
-        default: return "\(names[0]), \(names[1]) and \(names.count - 2) more"
-        }
+        TogetherText.names(names)
     }
 }

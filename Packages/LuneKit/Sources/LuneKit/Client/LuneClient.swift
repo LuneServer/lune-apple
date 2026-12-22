@@ -1427,12 +1427,18 @@ public actor LuneClient {
         id: String,
         status: TogetherLocalStatus,
         positionMS: Int64,
-        epoch: UInt64
+        epoch: UInt64,
+        playbackFailed: Bool = false
     ) async throws -> TogetherHeartbeatAck {
         try await send(
             method: "POST",
             path: "/api/v1/together/\(encodePathSegment(id))/heartbeat",
-            body: TogetherHeartbeatRequest(status: status, positionMS: max(0, positionMS), epoch: epoch),
+            body: TogetherHeartbeatRequest(
+                status: status,
+                positionMS: max(0, positionMS),
+                epoch: epoch,
+                playbackFailed: playbackFailed ? true : nil
+            ),
             authenticated: true
         )
     }
