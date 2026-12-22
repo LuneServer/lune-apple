@@ -73,6 +73,15 @@ struct AetherPlayerView: View {
     /// The file played to the end and Up Next is counting down over its last frame.
     @State private var playbackEnded = false
     @State private var stoppedByAdmin = false
+    @State private var loads = PlayerLoads()
+    /// The last moment really watched, for a stream that breaks off.
+    @State private var watched = WatchedPosition()
+    /// The server is being asked whether a stream that ended early was the whole film.
+    @State private var isCheckingEnd = false
+    /// The stream broke off and the server has proven why.
+    @State private var endFailure: StreamFailure?
+    /// The film ran to its end, wherever its file says that is.
+    @State private var didFinish = false
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
 
@@ -98,13 +107,14 @@ struct AetherPlayerView: View {
         together.activeSession != nil
             && playerState == .ended
             && !isUpNextVisible
+            && !isCheckingEnd
             // Up Next is about to count down; it appears once the film is saved as watched.
             && !(nextEpisode != nil && autoplayNextEnabled && !upNextDismissed)
             && !hasBlockingPlaybackError
     }
 
     private var hasBlockingPlaybackError: Bool {
-        if stoppedByAdmin || initError != nil { return true }
+        if stoppedByAdmin || initError != nil || endFailure != nil { return true }
         if case .error = playerState { return true }
         return false
     }
@@ -503,8 +513,7 @@ struct AetherPlayerView: View {
                     },
                     onLeave: {
                         leaveTogether()
-                        teardownAndStop(resetDisplayCriteria: true)
-                        router.dismissPlayback()
+                        closePlayer()
                     }
                 )
                 .transition(.opacity)
@@ -526,8 +535,7 @@ struct AetherPlayerView: View {
                     },
                     onLeave: {
                         leaveTogether()
-                        teardownAndStop(resetDisplayCriteria: true)
-                        router.dismissPlayback()
+                        closePlayer()
                     }
                 )
                 .transition(.opacity)
@@ -547,8 +555,7 @@ struct AetherPlayerView: View {
                         let wasLobby = membership.room.state == .lobby
                         leaveTogether()
                         if wasLobby {
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                            closePlayer()
                         }
                     }
                 )
@@ -610,7 +617,8 @@ struct AetherPlayerView: View {
             skipTracker.reset(segments: resolvedSegments)
             updateSkipState()
         }
-        .onChange(of: currentTime) { _, _ in
+        .onChange(of: currentTime) { _, time in
+            if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
             updateSkipState()
         }
         .onChange(of: hudFocus) { _, newFocus in
@@ -675,17 +683,9 @@ struct AetherPlayerView: View {
         }
         .onChange(of: playerState) { _, newState in
             if newState == .ended {
-                Task {
-                    await syncProgressNow(forceCompleted: true)
-                    if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
-                        // Up Next counts down over the last frame, then plays the next episode.
-                        playbackEnded = true
-                    } else if together.activeSession == nil {
-                        teardownAndStop(resetDisplayCriteria: true)
-                        router.dismissPlayback()
-                    }
-                }
+                Task { await handleEnded() }
             } else if newState == .playing {
+                didFinish = false
                 scrubTarget = nil
                 scheduleHUDAutoHide()
             } else if newState == .paused {
@@ -1116,16 +1116,22 @@ struct AetherPlayerView: View {
         if stoppedByAdmin {
             errorRecoveryCard(
                 title: "Playback stopped",
-                message: "This stream was stopped by a server administrator.",
+                message: "The person who runs this server stopped it.",
                 canRetry: false
+            )
+        } else if let endFailure {
+            errorRecoveryCard(
+                title: endFailure.heading,
+                message: endFailure.message(isAdmin: session.currentUser?.isAdmin == true),
+                canRetry: true
             )
         } else if case .error(let message) = playerState {
             errorRecoveryCard(
-                title: "Playback error",
+                title: "Couldn’t play this",
                 message: message,
                 canRetry: true
             )
-        } else if (playerState == .loading || isBuffering) && !isInTogetherLobby {
+        } else if (playerState == .loading || isBuffering || isCheckingEnd) && !isInTogetherLobby {
             ProgressView()
                 .controlSize(.large)
                 .tint(LuneColor.ink)
@@ -1167,24 +1173,13 @@ struct AetherPlayerView: View {
                 GlassEffectContainer(spacing: 16) {
                     HStack(spacing: 16) {
                         if canRetry {
-                            LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                                Task {
-                                    await loadItem(
-                                        itemID: activeItemID,
-                                        startPositionMS: currentTime > 1
-                                            ? Int64(currentTime * 1000.0)
-                                            : request.startPositionMs,
-                                        preferredAudioStreamIndex: request.audioStreamIndex,
-                                        subtitleStart: SubtitleStart(requestID: request.subtitleID),
-                                        maxBitrate: selectedMaxBitrate
-                                    )
-                                }
+                            LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                                retry()
                             }
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                            closePlayer()
                         }
                     }
                 }
@@ -1203,6 +1198,7 @@ struct AetherPlayerView: View {
                 isSelected: activeAudioTrackIndex == track.id
             ) {
                 engine.selectAudioTrack(index: track.id)
+                loads.pickAudio(track.id)
                 scheduleHUDAutoHide()
             }
         }
@@ -1216,6 +1212,7 @@ struct AetherPlayerView: View {
                 isSelected: activeSubtitleTrackIndex == nil
             ) {
                 engine.clearSubtitle()
+                loads.pickSubtitle(.off)
                 scheduleHUDAutoHide()
             }
         ]
@@ -1227,6 +1224,7 @@ struct AetherPlayerView: View {
                     isSelected: activeSubtitleTrackIndex == track.id
                 ) {
                     engine.selectSubtitleTrack(index: track.id)
+                    loads.pickSubtitle(.engineTrack(track.id))
                     scheduleHUDAutoHide()
                 }
             )
@@ -1469,8 +1467,7 @@ struct AetherPlayerView: View {
             return
         }
         if isInTogetherLobby {
-            teardownAndStop(resetDisplayCriteria: true)
-            router.dismissPlayback()
+            closePlayer()
             return
         }
         if let phase = upNextPhase {
@@ -1495,8 +1492,7 @@ struct AetherPlayerView: View {
             withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = false }
             return
         }
-        teardownAndStop(resetDisplayCriteria: true)
-        router.dismissPlayback()
+        closePlayer()
     }
 
     /// Puts focus wherever the current HUD state expects it, so the Siri Remote never
@@ -1597,6 +1593,75 @@ struct AetherPlayerView: View {
         Date.now.timeIntervalSince(pauseSynopsisDismissedAt) < 0.4
     }
 
+    // MARK: - The End
+
+    /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
+    /// no answer, "not sure" and an older server all mean it has ended.
+    private func handleEnded() async {
+        let token = loads.current
+        let itemID = activeItemID
+        if let plan, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
+            isCheckingEnd = true
+            let failure = await session.client.streamFailure(
+                streamPath: plan.streamURL,
+                positionMS: Int64(watched.seconds * 1000)
+            )
+            // Closed or moved on meanwhile: that saved it as watched.
+            guard loads.isCurrent(token), activeItemID == itemID else { return }
+            isCheckingEnd = false
+            // Seeking back, or Retry, set it going again.
+            guard playerState == .ended else { return }
+            if let failure {
+                await stopUnfinished(failure, plan: plan)
+                return
+            }
+        }
+        didFinish = true
+        await syncProgressNow(forceCompleted: true)
+        guard loads.isCurrent(token), activeItemID == itemID else { return }
+        if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+            // Up Next counts down over the last frame, then plays the next episode.
+            playbackEnded = true
+        } else if together.activeSession == nil {
+            closePlayer()
+        }
+    }
+
+    /// Says what happened, and keeps the film in Continue Watching where it broke off.
+    private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
+        progressSyncTask?.cancel()
+        endFailure = failure
+        let unfinished = StreamEnding.mayMarkUnfinished(
+            positionSeconds: watched.seconds,
+            durationSeconds: Double(plan.durationMS) / 1000.0,
+            segments: resolvedSegments,
+            wasWatched: itemDetail?.progress?.completed == true
+        )
+        _ = try? await session.client.updateProgress(
+            itemID: activeItemID,
+            positionMS: Int64(watched.seconds * 1000),
+            completed: unfinished ? false : nil,
+            sessionID: plan.sessionID
+        )
+    }
+
+    private func retry() {
+        let start = loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime)
+        Task {
+            await loadItem(
+                itemID: start.itemID,
+                startPositionMS: start.positionMS,
+                preferredAudioStreamIndex: start.audioStreamIndex,
+                subtitleStart: start.subtitle,
+                maxBitrate: selectedMaxBitrate
+            )
+        }
+    }
+
+    private func closePlayer() {
+        router.dismissPlayback(afterSaving: teardownAndStop(resetDisplayCriteria: true))
+    }
+
     // MARK: - Playback Lifecycle
 
     private func startInitialPlayback() async {
@@ -1620,6 +1685,7 @@ struct AetherPlayerView: View {
         upNextCountdown = nil
         playbackEnded = false
         stoppedByAdmin = false
+        loads.reopen()
 
         await loadItem(
             itemID: request.itemID,
@@ -1637,7 +1703,15 @@ struct AetherPlayerView: View {
         subtitleStart: SubtitleStart,
         maxBitrate: Int64?
     ) async {
-        guard let engine else { return }
+        guard let engine, let token = loads.begin(PlayerStart(
+            itemID: itemID,
+            positionMS: startPositionMS,
+            audioStreamIndex: preferredAudioStreamIndex,
+            subtitle: subtitleStart
+        )) else { return }
+        endFailure = nil
+        isCheckingEnd = false
+        didFinish = false
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
@@ -1655,7 +1729,11 @@ struct AetherPlayerView: View {
         do {
             let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: caps)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
-                playerState = .error("Invalid stream URL")
+                playerState = .error(PlainMessages.somethingWrong)
+                return
+            }
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
                 return
             }
 
@@ -1714,6 +1792,11 @@ struct AetherPlayerView: View {
                 sidecarPositions: sidecarPositions
             )
 
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
+                return
+            }
+            loads.willLoad()
             try await engine.load(
                 url: streamURL,
                 startPosition: negotiated.mode == "direct" ? resumeSec : nil,
@@ -1721,19 +1804,23 @@ struct AetherPlayerView: View {
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )
 
+            guard loads.isCurrent(token) else {
+                // Closed while the engine was starting: silence it, unless another player has it now.
+                if loads.isClosed, loads.ownsEngine { engine.stop(resetDisplayCriteria: true) }
+                return
+            }
+            loads.didLoad(itemID)
+            watched = WatchedPosition(startSeconds: resumeSec ?? 0)
             startPeriodicProgressSync()
             prefetchNextEpisode(itemID: itemID)
             showHUDTemporarily()
-        } catch is CancellationError {
-            return
-        } catch let error as URLError where error.code == .cancelled {
-            // A cancelled request is not a playback failure (the load was superseded or abandoned).
-            return
         } catch {
+            // A cancelled request is not a playback failure (the load was superseded or abandoned).
+            guard !error.isCancellation, loads.isCurrent(token) else { return }
             playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
         }
 
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, loads.isCurrent(token) {
             itemDetail = loaded
             let provider = artworkProvider
             let scale = displayScale
@@ -1745,6 +1832,13 @@ struct AetherPlayerView: View {
     }
 
     typealias SubtitleStart = AetherSubtitleStart
+
+    /// Ends a server session that was made ready for a load nobody is waiting for any more.
+    private func abandon(_ negotiated: PlaybackPlan) {
+        if plan?.sessionID == negotiated.sessionID { plan = nil }
+        let client = session.client
+        Task.detached { try? await client.stopPlaybackSession(sessionID: negotiated.sessionID) }
+    }
 
     // MARK: - Skip Segments
 
@@ -1789,6 +1883,7 @@ struct AetherPlayerView: View {
 
     private func seek(to seconds: Double) async {
         guard let engine else { return }
+        watched.seek(to: seconds)
         await engine.seek(to: seconds)
         await syncProgressNow()
     }
@@ -1800,8 +1895,7 @@ struct AetherPlayerView: View {
         upNextCountdown = nil
         cancelAutoSkip()
         if phase == .ended && together.activeSession == nil {
-            teardownAndStop(resetDisplayCriteria: true)
-            router.dismissPlayback()
+            closePlayer()
         }
     }
 
@@ -1827,6 +1921,7 @@ struct AetherPlayerView: View {
         // the last periodic sync (often ~80% from the credits) and reads as unwatched.
         let client = session.client
         let oldSession = plan?.sessionID
+        plan = nil
         Task.detached {
             _ = try? await client.updateProgress(
                 itemID: finishedItemID,
@@ -1853,8 +1948,10 @@ struct AetherPlayerView: View {
     private func followRoomItem(_ itemID: String, startPositionMS: Int64) async {
         guard itemID != activeItemID else { return }
         let previousItemID = activeItemID
-        let previousPositionMS = Int64(max(0, currentTime) * 1000.0)
-        let previousCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        let isSavable = loads.hasLoaded(previousItemID) && endFailure == nil
+        let previousPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
+        let previousCompleted = didFinish || isCheckingEnd
+            || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let previousSession = plan?.sessionID
         upNextDismissed = false
         upNextCountdown = nil
@@ -1905,20 +2002,28 @@ struct AetherPlayerView: View {
         Task { await together.leave() }
     }
 
-    private func teardownAndStop(resetDisplayCriteria: Bool) {
+    /// Stops playback and saves where it got to. The task ends once that is saved; nil when the
+    /// player had already been closed.
+    @discardableResult
+    private func teardownAndStop(resetDisplayCriteria: Bool) -> Task<Void, Never>? {
+        guard loads.close() else { return nil }
         hudHideTask?.cancel()
         progressSyncTask?.cancel()
 
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = activeItemID
-        let finalPositionMS = Int64(max(0, currentTime) * 1000.0)
-        let isCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        // Nothing to save while the clock still belongs to the title before, or once a broken-off
+        // stream has saved its own position.
+        let isSavable = loads.hasLoaded(activeItemID) && endFailure == nil
+        let finalPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
+        let isCompleted = didFinish || isCheckingEnd
+            || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let client = session.client
 
         engine?.stop(resetDisplayCriteria: resetDisplayCriteria)
         plan = nil
 
-        Task.detached {
+        return Task.detached {
             if finalPositionMS > 0 {
                 _ = try? await client.updateProgress(
                     itemID: itemIDToSync,
@@ -1945,7 +2050,7 @@ struct AetherPlayerView: View {
     }
 
     private func syncProgressNow(forceCompleted: Bool = false) async {
-        guard let sessionID = plan?.sessionID else { return }
+        guard let sessionID = plan?.sessionID, loads.hasLoaded(activeItemID), endFailure == nil else { return }
         let posMS = Int64(max(0, currentTime) * 1000.0)
         if !forceCompleted && abs(posMS - lastSyncedPositionMS) < 1000 {
             return

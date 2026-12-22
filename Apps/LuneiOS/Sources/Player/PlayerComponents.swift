@@ -213,7 +213,7 @@ struct PlayerErrorCard: View {
                 .multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 if let onRetry {
-                    Button("Retry", action: onRetry)
+                    Button("Try again", action: onRetry)
                         .buttonStyle(LunePrimaryCTAStyle())
                 }
                 Button("Close", action: onClose)

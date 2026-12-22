@@ -64,11 +64,19 @@ struct LunePlayerView: View {
     @State private var upNextCountdown: Int?
     @State private var playbackEnded = false
     @State private var stoppedByAdmin = false
+    @State private var loads = PlayerLoads()
+    /// The last moment really watched, for a stream that breaks off.
+    @State private var watched = WatchedPosition()
+    /// The server is being asked whether a stream that ended early was the whole film.
+    @State private var isCheckingEnd = false
+    /// The stream broke off and the server has proven why.
+    @State private var endFailure: StreamFailure?
+    /// The film ran to its end, wherever its file says that is.
+    @State private var didFinish = false
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
     @State private var skipFeedback: SkipFeedback?
     @State private var pip = PlayerPictureInPicture()
-    @State private var didTearDown = false
     @State private var showInfoSheet = false
     /// Where Up Next shrinks the picture, measured from the screen and its safe area.
     @State private var upNextLayout = UpNextPictureLayout.standard
@@ -194,6 +202,7 @@ struct LunePlayerView: View {
             && !isUpNextVisible
             && activeSkipSegment == nil
             && !stoppedByAdmin
+            && endFailure == nil
             && !pip.isActive
             // VoiceOver users keep their controls.
             && !voiceOverEnabled
@@ -313,7 +322,8 @@ struct LunePlayerView: View {
             skipTracker.reset(segments: resolvedSegments)
             updateSkipState()
         }
-        .onChange(of: currentTime) { _, _ in
+        .onChange(of: currentTime) { _, time in
+            if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
             updateSkipState()
         }
         .onChange(of: plan?.trickplay) { _, info in
@@ -366,16 +376,9 @@ struct LunePlayerView: View {
         .onChange(of: playerState) { _, newState in
             switch newState {
             case .ended:
-                Task {
-                    await syncProgressNow(forceCompleted: true)
-                    if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
-                        // Up Next counts down over the last frame, then plays the next episode.
-                        playbackEnded = true
-                    } else {
-                        close()
-                    }
-                }
+                Task { await handleEnded() }
             case .playing:
+                didFinish = false
                 scheduleHUDAutoHide()
             case .paused:
                 hudHideTask?.cancel()
@@ -593,6 +596,7 @@ struct LunePlayerView: View {
                         ForEach(audioTracks, id: \.id) { track in
                             checkButton(AetherTrackLabels.audioTitle(track), isOn: activeAudioTrackIndex == track.id) {
                                 engine.selectAudioTrack(index: track.id)
+                                loads.pickAudio(track.id)
                             }
                         }
                     }
@@ -601,10 +605,12 @@ struct LunePlayerView: View {
                     Section("Subtitles") {
                         checkButton("Off", isOn: activeSubtitleTrackIndex == nil) {
                             engine.clearSubtitle()
+                            loads.pickSubtitle(.off)
                         }
                         ForEach(subtitleTracks, id: \.id) { track in
                             checkButton(AetherTrackLabels.subtitleTitle(track, plan: plan), isOn: activeSubtitleTrackIndex == track.id) {
                                 engine.selectSubtitleTrack(index: track.id)
+                                loads.pickSubtitle(.engineTrack(track.id))
                             }
                         }
                     }
@@ -761,10 +767,16 @@ struct LunePlayerView: View {
     @ViewBuilder
     private var statusOverlay: some View {
         if stoppedByAdmin {
-            errorCard(title: "Playback stopped", message: "This stream was stopped by a server administrator.", canRetry: false)
+            errorCard(title: "Playback stopped", message: "The person who runs this server stopped it.", canRetry: false)
+        } else if let endFailure {
+            errorCard(
+                title: endFailure.heading,
+                message: endFailure.message(isAdmin: session.currentUser?.isAdmin == true),
+                canRetry: true
+            )
         } else if case .error(let message) = playerState {
-            errorCard(title: "Playback error", message: message, canRetry: true)
-        } else if playerState == .loading || isBuffering || playerState == .idle {
+            errorCard(title: "Couldn’t play this", message: message, canRetry: true)
+        } else if playerState == .loading || isBuffering || isCheckingEnd || playerState == .idle {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
@@ -776,17 +788,7 @@ struct LunePlayerView: View {
         PlayerErrorCard(
             title: title,
             message: message,
-            onRetry: canRetry ? {
-                Task {
-                    await loadItem(
-                        itemID: activeItemID,
-                        startPositionMS: currentTime > 1 ? Int64(currentTime * 1000.0) : request.startPositionMs,
-                        preferredAudioStreamIndex: request.audioStreamIndex,
-                        subtitleStart: AetherSubtitleStart(requestID: request.subtitleID),
-                        maxBitrate: selectedMaxBitrate
-                    )
-                }
-            } : nil,
+            onRetry: canRetry ? { retry() } : nil,
             onClose: close
         )
     }
@@ -887,8 +889,76 @@ struct LunePlayerView: View {
     }
 
     private func close() {
-        teardownAndStop()
-        router.dismissPlayback()
+        closePlayer()
+    }
+
+    // MARK: - The End
+
+    /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
+    /// no answer, "not sure" and an older server all mean it has ended.
+    private func handleEnded() async {
+        let token = loads.current
+        let itemID = activeItemID
+        if let plan, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
+            isCheckingEnd = true
+            let failure = await session.client.streamFailure(
+                streamPath: plan.streamURL,
+                positionMS: Int64(watched.seconds * 1000)
+            )
+            // Closed or moved on meanwhile: that saved it as watched.
+            guard loads.isCurrent(token), activeItemID == itemID else { return }
+            isCheckingEnd = false
+            // Seeking back, or Retry, set it going again.
+            guard playerState == .ended else { return }
+            if let failure {
+                await stopUnfinished(failure, plan: plan)
+                return
+            }
+        }
+        didFinish = true
+        await syncProgressNow(forceCompleted: true)
+        guard loads.isCurrent(token), activeItemID == itemID else { return }
+        if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+            // Up Next counts down over the last frame, then plays the next episode.
+            playbackEnded = true
+        } else {
+            closePlayer()
+        }
+    }
+
+    /// Says what happened, and keeps the film in Continue Watching where it broke off.
+    private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
+        progressSyncTask?.cancel()
+        endFailure = failure
+        let unfinished = StreamEnding.mayMarkUnfinished(
+            positionSeconds: watched.seconds,
+            durationSeconds: Double(plan.durationMS) / 1000.0,
+            segments: resolvedSegments,
+            wasWatched: itemDetail?.progress?.completed == true
+        )
+        _ = try? await session.client.updateProgress(
+            itemID: activeItemID,
+            positionMS: Int64(watched.seconds * 1000),
+            completed: unfinished ? false : nil,
+            sessionID: plan.sessionID
+        )
+    }
+
+    private func retry() {
+        let start = loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime)
+        Task {
+            await loadItem(
+                itemID: start.itemID,
+                startPositionMS: start.positionMS,
+                preferredAudioStreamIndex: start.audioStreamIndex,
+                subtitleStart: start.subtitle,
+                maxBitrate: selectedMaxBitrate
+            )
+        }
+    }
+
+    private func closePlayer() {
+        router.dismissPlayback(afterSaving: teardownAndStop())
     }
 
     // MARK: - Playback Lifecycle
@@ -911,7 +981,7 @@ struct LunePlayerView: View {
         upNextCountdown = nil
         playbackEnded = false
         stoppedByAdmin = false
-        didTearDown = false
+        loads.reopen()
 
         await loadItem(
             itemID: request.itemID,
@@ -929,7 +999,15 @@ struct LunePlayerView: View {
         subtitleStart: AetherSubtitleStart,
         maxBitrate: Int64?
     ) async {
-        guard let engine else { return }
+        guard let engine, let token = loads.begin(PlayerStart(
+            itemID: itemID,
+            positionMS: startPositionMS,
+            audioStreamIndex: preferredAudioStreamIndex,
+            subtitle: subtitleStart
+        )) else { return }
+        endFailure = nil
+        isCheckingEnd = false
+        didFinish = false
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
@@ -947,7 +1025,11 @@ struct LunePlayerView: View {
         do {
             let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: capabilities)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
-                playerState = .error("Invalid stream URL")
+                playerState = .error(PlainMessages.somethingWrong)
+                return
+            }
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
                 return
             }
             plan = negotiated
@@ -1002,6 +1084,11 @@ struct LunePlayerView: View {
 
             engine.setNowPlayingInfo(nowPlayingInfo(title: activeTitle, detail: itemDetail))
 
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
+                return
+            }
+            loads.willLoad()
             try await engine.load(
                 url: streamURL,
                 startPosition: negotiated.mode == "direct" ? resumeSeconds : nil,
@@ -1009,17 +1096,24 @@ struct LunePlayerView: View {
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )
 
+            guard loads.isCurrent(token) else {
+                // Closed while the engine was starting: silence it, unless another player has it now.
+                if loads.isClosed, loads.ownsEngine { engine.stop(resetDisplayCriteria: true) }
+                return
+            }
             pip.refresh()
+            loads.didLoad(itemID)
+            watched = WatchedPosition(startSeconds: resumeSeconds ?? 0)
             startPeriodicProgressSync()
             prefetchNextEpisode(itemID: itemID)
             showHUDTemporarily()
         } catch {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
-            guard !error.isCancellation else { return }
+            guard !error.isCancellation, loads.isCurrent(token) else { return }
             playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
         }
 
-        if let loaded = await detailFetch, activeItemID == itemID {
+        if let loaded = await detailFetch, loads.isCurrent(token) {
             itemDetail = loaded
             if activeTitle == nil { activeTitle = loaded.title }
             engine.setNowPlayingInfo(nowPlayingInfo(title: loaded.title, detail: loaded))
@@ -1044,6 +1138,13 @@ struct LunePlayerView: View {
             info[MPMediaItemPropertyArtist] = String(year)
         }
         return info
+    }
+
+    /// Ends a server session that was made ready for a load nobody is waiting for any more.
+    private func abandon(_ negotiated: PlaybackPlan) {
+        if plan?.sessionID == negotiated.sessionID { plan = nil }
+        let client = session.client
+        Task.detached { try? await client.stopPlaybackSession(sessionID: negotiated.sessionID) }
     }
 
     // MARK: - Skip Segments
@@ -1082,6 +1183,7 @@ struct LunePlayerView: View {
 
     private func seek(to seconds: Double) async {
         guard let engine else { return }
+        watched.seek(to: seconds)
         await engine.seek(to: seconds)
         await syncProgressNow()
     }
@@ -1110,6 +1212,7 @@ struct LunePlayerView: View {
         // the last periodic sync (often ~80% from the credits) and reads as unwatched.
         let client = session.client
         let oldSession = plan?.sessionID
+        plan = nil
         Task.detached {
             _ = try? await client.updateProgress(
                 itemID: finishedItemID,
@@ -1132,24 +1235,30 @@ struct LunePlayerView: View {
         )
     }
 
-    private func teardownAndStop() {
-        guard !didTearDown else { return }
-        didTearDown = true
+    /// Stops playback and saves where it got to. The task ends once that is saved; nil when the
+    /// player had already been closed.
+    @discardableResult
+    private func teardownAndStop() -> Task<Void, Never>? {
+        guard loads.close() else { return nil }
         hudHideTask?.cancel()
         progressSyncTask?.cancel()
         seekTask?.cancel()
 
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = activeItemID
-        let finalPositionMS = Int64(max(0, currentTime) * 1000.0)
-        let isCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        // Nothing to save while the clock still belongs to the title before, or once a broken-off
+        // stream has saved its own position.
+        let isSavable = loads.hasLoaded(activeItemID) && endFailure == nil
+        let finalPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
+        let isCompleted = didFinish || isCheckingEnd
+            || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let client = session.client
 
         pip.detach()
         engine?.stop(resetDisplayCriteria: true)
         plan = nil
 
-        Task.detached {
+        return Task.detached {
             if finalPositionMS > 0 {
                 _ = try? await client.updateProgress(
                     itemID: itemIDToSync,
@@ -1176,7 +1285,7 @@ struct LunePlayerView: View {
     }
 
     private func syncProgressNow(forceCompleted: Bool = false) async {
-        guard let sessionID = plan?.sessionID else { return }
+        guard let sessionID = plan?.sessionID, loads.hasLoaded(activeItemID), endFailure == nil else { return }
         let positionMS = Int64(max(0, currentTime) * 1000.0)
         if !forceCompleted && abs(positionMS - lastSyncedPositionMS) < 1000 { return }
         lastSyncedPositionMS = positionMS

@@ -103,6 +103,23 @@ public final class AppRouter {
         bumpRefreshEpoch()
     }
 
+    /// Closes the player and reloads the lists once the last position is saved (or after a few
+    /// seconds), so Continue Watching never comes back with the old one.
+    public func dismissPlayback(afterSaving save: Task<Void, Never>?) {
+        activePlayback = nil
+        guard let save else {
+            bumpRefreshEpoch()
+            return
+        }
+        Task {
+            let (finished, done) = AsyncStream.makeStream(of: Void.self)
+            Task { await save.value; done.finish() }
+            Task { try? await Task.sleep(for: .seconds(3)); done.finish() }
+            for await _ in finished {}
+            bumpRefreshEpoch()
+        }
+    }
+
     public func notifyLibraryMutation() {
         bumpRefreshEpoch()
     }

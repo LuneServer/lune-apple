@@ -167,11 +167,11 @@ struct NativePlayerView: View {
         }
         .onDisappear {
             chromeHideTask?.cancel()
-            controller?.stop()
+            let save = controller?.stop()
             OrientationLock.restore()
             // AVKit's ✕ dismisses the cover itself: clear the request and refresh the library too.
             if router.activePlayback?.id == request.id {
-                router.dismissPlayback()
+                router.dismissPlayback(afterSaving: save)
             }
         }
         .task(id: request.id) {
@@ -357,18 +357,11 @@ struct NativePlayerView: View {
                 .allowsHitTesting(false)
         case .failed(let message):
             PlayerErrorCard(
-                title: "Playback error",
+                title: "Couldn’t play this",
                 message: message,
                 onRetry: {
                     Task {
-                        await controller.load(
-                            itemID: activeItemID,
-                            startPositionMS: Int64(controller.currentTimeSec * 1000.0),
-                            audioStreamIndex: controller.selectedAudioIndex,
-                            subtitleIndex: controller.selectedSubtitleIndex,
-                            burnSubtitleStreamIndex: controller.burnSubtitleStreamIndex,
-                            maxBitrate: selectedMaxBitrate
-                        )
+                        await controller.retry()
                     }
                 },
                 onClose: close
@@ -376,7 +369,7 @@ struct NativePlayerView: View {
         case .stoppedByAdmin:
             PlayerErrorCard(
                 title: "Playback stopped",
-                message: "This stream was stopped by a server administrator.",
+                message: "The person who runs this server stopped it.",
                 onRetry: nil,
                 onClose: close
             )
@@ -434,8 +427,7 @@ struct NativePlayerView: View {
     }
 
     private func close() {
-        controller?.stop()
-        router.dismissPlayback()
+        router.dismissPlayback(afterSaving: controller?.stop())
     }
 
     /// Watch credits: the episode plays on. After the end of the file there is nothing left to
@@ -470,6 +462,7 @@ struct NativePlayerView: View {
             activeController = created
         }
 
+        activeController.isAdmin = session.currentUser?.isAdmin == true
         activeItemID = request.itemID
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
@@ -490,8 +483,9 @@ struct NativePlayerView: View {
         if request.subtitleID == PlaybackLaunchRequest.subtitlesOffID {
             await activeController.selectSubtitle(index: nil)
         }
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, activeItemID == request.itemID {
             itemDetail = loaded
+            activeController.wasWatched = loaded.progress?.completed == true
             if activeTitle == nil { activeTitle = loaded.title }
         }
     }
@@ -506,8 +500,9 @@ struct NativePlayerView: View {
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: next.id)
         await controller.load(itemID: next.id, startPositionMS: 0, maxBitrate: selectedMaxBitrate)
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, activeItemID == next.id {
             itemDetail = loaded
+            controller.wasWatched = loaded.progress?.completed == true
         }
     }
 }

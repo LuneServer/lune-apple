@@ -1,0 +1,66 @@
+import Foundation
+import LuneKit
+
+/// What a load of the player starts with, kept so that Retry starts the same way.
+struct PlayerStart {
+    let itemID: String
+    /// nil resumes where the server says, 0 starts over.
+    var positionMS: Int64?
+    var audioStreamIndex: Int?
+    var subtitle: AetherSubtitleStart
+}
+
+/// Keeps one player screen's loads apart. Loading takes several round trips, and by the time it is
+/// ready the screen may have closed or moved to another title: only the newest load of an open
+/// screen may start playing, or its sound would come from nowhere.
+@MainActor
+final class PlayerLoads {
+    private(set) var start: PlayerStart?
+    private(set) var isClosed = false
+    /// The title the engine last really started. Until it matches, the clock still shows the one before.
+    private var loadedItemID: String?
+    private var token = 0
+
+    /// Starts a load and makes any earlier one stale. nil once the screen has closed.
+    func begin(_ start: PlayerStart) -> Int? {
+        guard !isClosed else { return nil }
+        token += 1
+        self.start = start
+        AetherEngineHolder.shared.owner = self
+        return token
+    }
+
+    func isCurrent(_ token: Int) -> Bool { !isClosed && token == self.token }
+
+    var current: Int { token }
+
+    /// The engine is about to take the new stream: its clock starts over.
+    func willLoad() { loadedItemID = nil }
+
+    func didLoad(_ itemID: String) { loadedItemID = itemID }
+
+    /// Whether the engine's clock belongs to `itemID`.
+    func hasLoaded(_ itemID: String) -> Bool { loadedItemID == itemID }
+
+    /// Whether the shared engine is still this screen's to stop.
+    var ownsEngine: Bool { AetherEngineHolder.shared.owner === self }
+
+    /// The viewer picked a track: Retry keeps it.
+    func pickAudio(_ index: Int) { start?.audioStreamIndex = index }
+    func pickSubtitle(_ subtitle: AetherSubtitleStart) { start?.subtitle = subtitle }
+
+    /// True the first time only.
+    func close() -> Bool {
+        defer { isClosed = true }
+        return !isClosed
+    }
+
+    func reopen() { isClosed = false }
+
+    /// How Retry should start `itemID`: from where it had got to, else as it was first asked for.
+    func retry(_ itemID: String, positionSeconds: Double) -> PlayerStart {
+        var start = start?.itemID == itemID ? start! : PlayerStart(itemID: itemID, positionMS: 0, subtitle: .serverDefault)
+        if hasLoaded(itemID), positionSeconds > 1 { start.positionMS = Int64(positionSeconds * 1000) }
+        return start
+    }
+}

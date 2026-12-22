@@ -979,6 +979,33 @@ public actor LuneClient {
     }
 
     @discardableResult
+    /// Asks the server why a stream ended at `positionMS`, on the stream's own signed address.
+    /// nil unless it has proven a fault: it isn't sure, takes too long, or is too old to know.
+    public func streamFailure(streamPath: String, positionMS: Int64, timeout: TimeInterval = 5) async -> StreamFailure? {
+        guard let url = resolveURL(streamPath) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(String(max(0, positionMS)), forHTTPHeaderField: "X-Lune-Explain-At")
+        // An older server answers with the film itself: ask for one byte, and read none.
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let prepared = withAirlockHeader(request)
+        let session = session
+        return await withTaskGroup(of: StreamFailure?.self) { group in
+            group.addTask {
+                guard let (bytes, response) = try? await session.bytes(for: prepared) else { return nil }
+                bytes.task.cancel()
+                return StreamFailure(header: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Lune-Stream-Failure"))
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let answer = await group.next() ?? nil
+            group.cancelAll()
+            return answer
+        }
+    }
+
     public func updateProgress(
         itemID: String,
         positionMS: Int64,
