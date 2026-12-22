@@ -1,4 +1,5 @@
 import Foundation
+import LuneKit
 
 /// Detail-page formatters shared by the tvOS and iOS apps (resolution, HDR, channels, timecodes,
 /// episode codes, bitrates, languages). Runtimes delegate to `LuneShellFormat.formatDuration`.
@@ -56,26 +57,11 @@ enum DetailFormatting {
     }
 
     static func episodeCode(season: Int?, episode: Int?, absolute: Int? = nil) -> String? {
-        if let s = season, let e = episode {
-            return String(format: "S%02dE%02d", s, e)
-        }
-        if let e = episode {
-            return String(format: "E%02d", e)
-        }
-        if let abs = absolute {
-            return String(format: "E%02d", abs)
-        }
-        return nil
+        EpisodeCode.format(season: season, episode: episode, absolute: absolute)
     }
 
     static func shortEpisodeCode(episode: Int?, absolute: Int? = nil) -> String? {
-        if let e = episode {
-            return String(format: "E%02d", e)
-        }
-        if let abs = absolute {
-            return String(format: "E%02d", abs)
-        }
-        return nil
+        EpisodeCode.format(season: nil, episode: episode, absolute: absolute)
     }
 
     static func bitrateLabel(_ bps: Int64) -> String? {

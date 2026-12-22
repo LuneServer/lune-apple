@@ -120,7 +120,8 @@ public struct SeriesDetailView: View {
         )
         let hasProgress = (ep.progress?.positionMS ?? 0) > 0 && ep.progress?.completed != true
         if let code {
-            return hasProgress ? "Resume \(code)" : "Play \(code)"
+            let label = EpisodeCode.unbreakable(code)
+            return hasProgress ? "Resume \(label)" : "Play \(label)"
         }
         return hasProgress ? "Resume" : "Play"
     }

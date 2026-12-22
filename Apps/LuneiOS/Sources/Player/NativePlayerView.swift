@@ -614,7 +614,7 @@ private struct NativePlayerSurface: UIViewControllerRepresentable {
         ])
     }
 
-    /// Title, "S01E02 · Series" and overview for AVKit's title view and the Now Playing card.
+    /// Title, "S1 E2 · Series" and overview for AVKit's title view and the Now Playing card.
     private func updateMetadata(on playerVC: AVPlayerViewController, coordinator: Coordinator) {
         guard let playerItem = playerVC.player?.currentItem, let detail = itemDetail else { return }
         let signature = "\(ObjectIdentifier(playerItem))-\(detail.id)"

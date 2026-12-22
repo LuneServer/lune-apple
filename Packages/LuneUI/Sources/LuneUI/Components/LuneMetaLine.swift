@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dot-separated metadata text (`2026 · 1 Season · 7 Episodes`, `S01E07 · Melzez Door · 23m`),
+/// Dot-separated metadata text (`2026 · 1 Season · 7 Episodes`, `S1 E7 · Melzez Door · 23m`),
 /// the tvOS twin of lune-web's `MetaLine`. Empty parts are dropped, so a line never starts or ends
 /// with a `·` and never shows two in a row. The Home hero and the item and series pages all use it
 /// for the plain-text part of their metadata row (ratings and the age-rating pill come before it,

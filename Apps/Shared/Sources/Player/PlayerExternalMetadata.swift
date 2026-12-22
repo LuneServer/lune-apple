@@ -1,7 +1,7 @@
 import AVFoundation
 import LuneKit
 
-/// `AVPlayerItem.externalMetadata` for the Apple Native Player: title, "S01E02 · Series" and the
+/// `AVPlayerItem.externalMetadata` for the Apple Native Player: title, "S1 E2 · Series" and the
 /// overview. AVKit shows it in its info panel (tvOS) and Now Playing (iOS and tvOS).
 enum PlayerExternalMetadata {
     static func items(for detail: MediaItemDetailDTO) -> [AVMetadataItem] {
