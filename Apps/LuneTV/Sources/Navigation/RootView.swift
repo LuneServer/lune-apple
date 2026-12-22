@@ -874,7 +874,7 @@ private struct NeedsSetupView: View {
                                             isChecking = false
                                         }
                                     }
-                                    .disabled(isChecking)
+                                    .luneBusy(isChecking)
 
                                     LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                         Task {
@@ -965,7 +965,7 @@ private struct TOTPEnrollmentNoticeView: View {
                                             isChecking = false
                                         }
                                     }
-                                    .disabled(isChecking)
+                                    .luneBusy(isChecking)
 
                                     LuneSecondaryGlassButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
                                         Task {

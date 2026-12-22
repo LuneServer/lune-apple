@@ -159,14 +159,14 @@ struct ProfileSwitcherView: View {
                                 profile: profile,
                                 avatarIcon: resolvedIcon,
                                 isCurrent: isCurrent,
-                                isDisabled: isSwitching
+                                isBusy: isSwitching
                             ) {
                                 handleProfileSelection(profile, isCurrent: isCurrent)
                             }
                         }
 
                         if canAddProfile {
-                            AddProfileCardButton(isDisabled: isSwitching) {
+                            AddProfileCardButton(isBusy: isSwitching) {
                                 showCreateProfile = true
                             }
                         }
@@ -345,13 +345,15 @@ private struct ProfileCardButton: View {
     let profile: ProfileSummaryDTO
     let avatarIcon: String?
     let isCurrent: Bool
-    let isDisabled: Bool
+    let isBusy: Bool
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             VStack(spacing: 18) {
                 ZStack(alignment: .bottomTrailing) {
                     ProfileAvatarCircle(
@@ -417,20 +419,21 @@ private struct ProfileCardButton: View {
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
-        .disabled(isDisabled)
     }
 }
 
 // MARK: - Add Profile Card
 
 private struct AddProfileCardButton: View {
-    let isDisabled: Bool
+    let isBusy: Bool
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             VStack(spacing: 18) {
                 Circle()
                     .fill(isFocused ? LuneColor.elevated : LuneColor.surface.opacity(0.6))
@@ -467,7 +470,6 @@ private struct AddProfileCardButton: View {
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
-        .disabled(isDisabled)
     }
 }
 
@@ -591,12 +593,13 @@ private struct ProfilePINEntryOverlay: View {
                             ) {
                                 submit()
                             }
-                            .disabled(pin.count < minPinLength || isSubmitting)
+                            .luneBusy(isSubmitting)
+                            .disabled(pin.count < minPinLength && !isSubmitting)
 
                             LuneSecondaryGlassButton("Back", systemImage: "chevron.left", minHeight: 60) {
                                 onCancel()
                             }
-                            .disabled(isSubmitting)
+                            .luneBusy(isSubmitting)
                         }
                     }
                     .padding(.top, 8)
@@ -610,7 +613,7 @@ private struct ProfilePINEntryOverlay: View {
                             ForEach(row, id: \.self) { key in
                                 PINKeypadButton(
                                     key: key,
-                                    isDisabled: isSubmitting
+                                    isBusy: isSubmitting
                                 ) {
                                     handleKey(key)
                                 }
@@ -720,12 +723,13 @@ private struct OwnerPasswordEntryOverlay: View {
                             ) {
                                 submit()
                             }
-                            .disabled(password.isEmpty || isSubmitting)
+                            .luneBusy(isSubmitting)
+                            .disabled(password.isEmpty && !isSubmitting)
 
                             LuneSecondaryGlassButton("Back", systemImage: "chevron.left", minHeight: 60) {
                                 onCancel()
                             }
-                            .disabled(isSubmitting)
+                            .luneBusy(isSubmitting)
                         }
                     }
                 }
@@ -750,13 +754,15 @@ private struct OwnerPasswordEntryOverlay: View {
 
 private struct PINKeypadButton: View {
     let key: String
-    let isDisabled: Bool
+    let isBusy: Bool
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             Group {
                 switch key {
                 case "clear":
@@ -789,7 +795,6 @@ private struct PINKeypadButton: View {
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
-        .disabled(isDisabled)
     }
 }
 
@@ -849,7 +854,7 @@ struct ProfileIconPickerSheet: View {
                             ProfileIconTileButton(
                                 icon: icon,
                                 isSelected: currentIcon == icon,
-                                isDisabled: isSaving
+                                isBusy: isSaving
                             ) {
                                 selectIcon(icon)
                             }
@@ -917,13 +922,15 @@ struct ProfileIconPickerSheet: View {
 private struct ProfileIconTileButton: View {
     let icon: ProfileIcon
     let isSelected: Bool
-    let isDisabled: Bool
+    let isBusy: Bool
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             VStack(spacing: 16) {
                 ZStack(alignment: .topTrailing) {
                     Image(icon.assetName)
@@ -982,6 +989,5 @@ private struct ProfileIconTileButton: View {
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
         .focused($isFocused)
-        .disabled(isDisabled)
     }
 }

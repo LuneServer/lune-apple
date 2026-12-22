@@ -130,6 +130,7 @@ struct WatchTogetherPeopleView: View {
                         .listRowBackground(Color.clear)
 
                     Button {
+                        guard !isAddingPerson else { return }
                         Task { await addPerson() }
                     } label: {
                         HStack {
@@ -138,7 +139,7 @@ struct WatchTogetherPeopleView: View {
                             if isAddingPerson { ProgressView() }
                         }
                     }
-                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingPerson)
+                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isAddingPerson)
 
                     SettingsSectionFooter("Enter someone’s exact username on this server to star them as a favourite.")
                 }
@@ -389,6 +390,7 @@ private struct WatchTogetherGroupEditorView: View {
 
             Section {
                 Button {
+                    guard !isBusy else { return }
                     Task { await save() }
                 } label: {
                     HStack {
@@ -397,23 +399,23 @@ private struct WatchTogetherGroupEditorView: View {
                         if isBusy { ProgressView() }
                     }
                 }
-                .disabled(trimmedName.isEmpty || isBusy)
+                .disabled(trimmedName.isEmpty && !isBusy)
 
                 if existing != nil {
                     Button(role: .destructive) {
+                        guard !isBusy else { return }
                         Task { await deleteGroup() }
                     } label: {
                         Label("Delete group", systemImage: "trash")
                     }
-                    .disabled(isBusy)
                 }
 
                 Button(role: .cancel) {
+                    guard !isBusy else { return }
                     dismiss()
                 } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
-                .disabled(isBusy)
             }
         }
         .formStyle(.grouped)

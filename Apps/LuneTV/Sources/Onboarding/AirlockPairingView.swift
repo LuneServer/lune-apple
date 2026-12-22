@@ -132,7 +132,8 @@ struct AirlockPairingView: View {
                                     pair()
                                 }
                                 .focused($focusedField, equals: .pair)
-                                .disabled(isPairing || !isComplete)
+                                .luneBusy(isPairing)
+                                .disabled(!isComplete && !isPairing)
 
                                 LuneSecondaryGlassButton(
                                     "Change server",
@@ -141,7 +142,7 @@ struct AirlockPairingView: View {
                                 ) {
                                     session.cancelAirlockPairing()
                                 }
-                                .disabled(isPairing)
+                                .luneBusy(isPairing)
 
                                 if isPairing {
                                     ProgressView()

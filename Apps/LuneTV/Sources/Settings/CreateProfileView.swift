@@ -184,14 +184,14 @@ struct CreateProfileView: View {
                 } label: {
                     Label(isSaving ? "Creating…" : "Create profile", systemImage: "person.crop.circle.badge.plus")
                 }
-                .disabled(!canCreate)
+                .disabled(!canCreate && !isSaving)
 
                 Button(role: .cancel) {
+                    guard !isSaving else { return }
                     dismiss()
                 } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
-                .disabled(isSaving)
             }
         }
         .modifier(LightModeFormInk(isLight: colorScheme == .light))

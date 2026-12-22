@@ -52,8 +52,12 @@ public struct LunePrimaryButton: View {
         return min(progress, 1)
     }
 
+    @Environment(\.luneIsBusy) private var isBusy
+
     public var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             LunePrimaryButtonLabel(title: title, systemImage: systemImage, progress: resumeProgress)
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
@@ -68,6 +72,7 @@ private struct LunePrimaryButtonLabel: View {
 
     @Environment(\.isFocused) private var isFocused
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.luneIsBusy) private var isBusy
 
     #if os(tvOS)
     private static let font = Font.system(size: 24, weight: .semibold)
@@ -115,7 +120,7 @@ private struct LunePrimaryButtonLabel: View {
             Capsule()
                 .fill(isWhite ? LuneColor.accent : LuneColor.tone.opacity(0.24))
         )
-        .opacity(isEnabled ? 1 : 0.5)
+        .opacity(isEnabled ? (isBusy ? 0.7 : 1) : 0.5)
         .scaleEffect(isFocused ? 1.05 : 1.0)
         .luneFocusLift(isFocused)
         .animation(LuneMotion.ui, value: isFocused)
@@ -262,8 +267,12 @@ public struct LuneSecondaryGlassButton: View {
         self.action = action
     }
 
+    @Environment(\.luneIsBusy) private var isBusy
+
     public var body: some View {
-        Button(action: action) {
+        Button {
+            if !isBusy { action() }
+        } label: {
             LuneSecondaryGlassButtonLabel(
                 title: title,
                 systemImage: systemImage,
@@ -319,6 +328,20 @@ private struct LuneSecondaryGlassButtonLabel: View {
                 focusScale: 1.04
             )
         )
+    }
+}
+
+// MARK: - Busy Buttons
+
+extension EnvironmentValues {
+    @Entry var luneIsBusy = false
+}
+
+extension View {
+    /// Ignores presses on the Lune buttons inside while something they started is still running.
+    /// Use it instead of `disabled`, which on Apple TV throws focus off the button just pressed.
+    public func luneBusy(_ isBusy: Bool) -> some View {
+        environment(\.luneIsBusy, isBusy)
     }
 }
 

@@ -161,7 +161,7 @@ struct PasswordLoginView: View {
                                     submit()
                                 }
                                 .focused($focusedField, equals: .submitButton)
-                                .disabled(isSubmitting)
+                                .luneBusy(isSubmitting)
 
                                 if requiresTOTP {
                                     LuneSecondaryGlassButton("Back", systemImage: "chevron.left", minHeight: 60) {

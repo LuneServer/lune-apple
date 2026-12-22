@@ -584,7 +584,7 @@ private struct RequestDiscoverSheet: View {
                     ) {
                         Task { await submitRequest() }
                     }
-                    .disabled(isSubmitting)
+                    .luneBusy(isSubmitting)
                     .focused($defaultFocus, equals: .primary)
                 } else if currentStatus == "pending", let reqID = currentRequestID {
                     LuneSecondaryGlassButton(
@@ -594,7 +594,7 @@ private struct RequestDiscoverSheet: View {
                     ) {
                         Task { await cancelRequest(id: reqID) }
                     }
-                    .disabled(isSubmitting)
+                    .luneBusy(isSubmitting)
                     .focused($defaultFocus, equals: .primary)
                 }
 
@@ -721,7 +721,7 @@ private struct ExistingRequestSheet: View {
                                 ) {
                                     Task { await deleteRequest() }
                                 }
-                                .disabled(isDeleting)
+                                .luneBusy(isDeleting)
                             }
                             LunePrimaryButton("Done") {
                                 dismiss()

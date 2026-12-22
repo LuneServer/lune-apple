@@ -73,12 +73,12 @@ struct WatchTogetherJoinView: View {
                                             accept(invite)
                                         }
                                         .focused($focus, equals: .invite(invite.roomID))
-                                        .disabled(isJoining)
+                                        .luneBusy(isJoining)
 
                                         LuneSecondaryGlassButton("Decline", minHeight: 56) {
                                             decline(invite)
                                         }
-                                        .disabled(isJoining)
+                                        .luneBusy(isJoining)
                                     }
                                     .padding(.horizontal, 20)
                                     .padding(.vertical, 14)
@@ -122,7 +122,8 @@ struct WatchTogetherJoinView: View {
                             join(code: code)
                         }
                         .focused($focus, equals: .join)
-                        .disabled(!TogetherCode.isComplete(code) || isJoining)
+                        .luneBusy(isJoining)
+                        .disabled(!TogetherCode.isComplete(code) && !isJoining)
                         .opacity(TogetherCode.isComplete(code) ? 1 : 0.5)
 
                         LuneSecondaryGlassButton("Cancel", minHeight: 60) {

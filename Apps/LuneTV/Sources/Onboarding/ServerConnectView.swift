@@ -133,7 +133,7 @@ struct ServerConnectView: View {
                                 connect()
                             }
                             .focused($focusedField, equals: .connectButton)
-                            .disabled(isConnecting)
+                            .luneBusy(isConnecting)
 
                             if isConnecting {
                                 ProgressView()
