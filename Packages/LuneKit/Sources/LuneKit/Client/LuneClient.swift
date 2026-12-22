@@ -1015,7 +1015,6 @@ public actor LuneClient {
         )
     }
 
-    @discardableResult
     /// Asks the server why a stream ended at `positionMS`, on the stream's own signed address.
     /// nil unless it has proven a fault: it isn't sure, takes too long, or is too old to know.
     public func streamFailure(streamPath: String, positionMS: Int64, timeout: TimeInterval = 5) async -> StreamFailure? {
@@ -1043,6 +1042,7 @@ public actor LuneClient {
         }
     }
 
+    @discardableResult
     public func updateProgress(
         itemID: String,
         positionMS: Int64,
