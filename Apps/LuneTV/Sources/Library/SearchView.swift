@@ -15,6 +15,8 @@ struct SearchView: View {
     @State private var isSearching = false
     @State private var hasSearched = false
     @State private var errorMessage: String?
+    /// Bumped by Try again.
+    @State private var attempt = 0
 
     private var enabledBadges: [PosterBadge]? {
         session.currentUser?.preferences.posterBadges
@@ -45,7 +47,7 @@ struct SearchView: View {
                         .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(LuneColor.inkSecondary)
                 }
-            } else if let errorMessage, seriesResults.isEmpty && itemResults.isEmpty {
+            } else if let errorMessage {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
                     Text("Search failed")
@@ -54,6 +56,10 @@ struct SearchView: View {
                     Text(errorMessage)
                         .font(LuneFont.body)
                         .foregroundStyle(LuneColor.inkSecondary)
+                    LuneSecondaryGlassButton("Try again", systemImage: "arrow.clockwise") {
+                        attempt += 1
+                    }
+                    .padding(.top, 8)
                 }
             } else if hasSearched && seriesResults.isEmpty && itemResults.isEmpty {
                 VStack(spacing: 20) {
@@ -120,7 +126,7 @@ struct SearchView: View {
         .task {
             await loadSuggestedGenres()
         }
-        .task(id: trimmedQuery) {
+        .task(id: SearchKey(term: trimmedQuery, attempt: attempt)) {
             await performDebouncedSearch(for: trimmedQuery)
         }
     }
@@ -202,6 +208,10 @@ struct SearchView: View {
             hasSearched = true
         } catch {
             if !Task.isCancelled {
+                // Results for the words before would look like the answer.
+                seriesResults = []
+                itemResults = []
+                hasSearched = false
                 errorMessage = error.plainMessage
             }
         }

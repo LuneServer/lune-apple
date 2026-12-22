@@ -173,6 +173,8 @@ struct SearchView: View {
     @State private var isSearching = false
     @State private var hasSearched = false
     @State private var errorMessage: String?
+    /// Bumped by Try again.
+    @State private var attempt = 0
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -183,8 +185,15 @@ struct SearchView: View {
                 if trimmedQuery.isEmpty {
                     suggestions
                 } else if let errorMessage {
-                    MessageStateView(title: "Search failed", message: errorMessage, systemImage: "exclamationmark.triangle")
-                        .padding(.top, 60)
+                    MessageStateView(
+                        title: "Search failed",
+                        message: errorMessage,
+                        systemImage: "exclamationmark.triangle",
+                        actionTitle: "Try again"
+                    ) {
+                        attempt += 1
+                    }
+                    .padding(.top, 60)
                 } else if hasSearched && seriesResults.isEmpty && itemResults.isEmpty && !isSearching {
                     MessageStateView(
                         title: "No results for \"\(trimmedQuery)\"",
@@ -214,7 +223,7 @@ struct SearchView: View {
                 .padding(.top, 60)
             }
         }
-        .task(id: trimmedQuery) {
+        .task(id: SearchKey(term: trimmedQuery, attempt: attempt)) {
             await performDebouncedSearch(for: trimmedQuery)
         }
         .task {
@@ -330,7 +339,12 @@ struct SearchView: View {
             itemResults = result.items
             hasSearched = true
         } catch {
-            if !Task.isCancelled, !error.isCancellation { errorMessage = error.plainMessage }
+            if !Task.isCancelled, !error.isCancellation {
+                seriesResults = []
+                itemResults = []
+                hasSearched = false
+                errorMessage = error.plainMessage
+            }
         }
         isSearching = false
     }
