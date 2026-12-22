@@ -51,36 +51,28 @@ struct LibrariesHomeView: View {
 
 // MARK: - My List
 
-private enum MyListTab: String, CaseIterable {
-    case watchlist
-    case favorites
-
-    var label: String { self == .watchlist ? "Watchlist" : "Favorites" }
-}
-
 /// Watchlist and Favorites behind a segmented control. Long-press a poster to remove it.
 struct MyListView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var activeTab: MyListTab = .watchlist
-    @State private var watchlistItems: [MediaItemSummaryDTO] = []
-    @State private var favoriteItems: [MediaItemSummaryDTO] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var activeTab: MarkedTitlesModel.List = .watchlist
+    @State private var watchlist = MarkedTitlesModel(.watchlist)
+    @State private var favorites = MarkedTitlesModel(.favorites)
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
 
-    private var currentItems: [MediaItemSummaryDTO] {
-        activeTab == .watchlist ? watchlistItems : favoriteItems
+    /// The list on screen.
+    private var current: MarkedTitlesModel {
+        activeTab == .watchlist ? watchlist : favorites
     }
 
     var body: some View {
         Group {
-            if isLoading && watchlistItems.isEmpty && favoriteItems.isEmpty {
+            if watchlist.isLoading && watchlist.items.isEmpty && favorites.items.isEmpty {
                 LoadingStateView()
-            } else if let errorMessage, watchlistItems.isEmpty && favoriteItems.isEmpty {
+            } else if let errorMessage = current.errorMessage, watchlist.items.isEmpty && favorites.items.isEmpty {
                 MessageStateView(
                     title: "Couldn't load My List",
                     message: errorMessage,
@@ -93,16 +85,29 @@ struct MyListView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("List", selection: $activeTab) {
-                            ForEach(MyListTab.allCases, id: \.self) { tab in
+                            ForEach(MarkedTitlesModel.List.allCases, id: \.self) { tab in
                                 Text(tab.label).tag(tab)
                             }
                         }
                         .pickerStyle(.segmented)
                         .padding(.horizontal, layout.horizontalInset)
 
-                        if currentItems.isEmpty {
+                        if let errorMessage = current.errorMessage, current.items.isEmpty {
                             MessageStateView(
-                                title: activeTab == .watchlist ? "Your Watchlist is empty" : "No Favorites yet",
+                                title: "Couldn't load \(activeTab.label)",
+                                message: errorMessage,
+                                systemImage: "exclamationmark.triangle",
+                                actionTitle: "Try again"
+                            ) {
+                                Task { await loadLists() }
+                            }
+                            .padding(.top, 60)
+                        } else if current.isLoading && current.items.isEmpty {
+                            LoadingStateView()
+                                .padding(.top, 60)
+                        } else if current.items.isEmpty {
+                            MessageStateView(
+                                title: activeTab == .watchlist ? "Your watchlist is empty" : "No favorites yet",
                                 message: activeTab == .watchlist
                                     ? "Add films and shows to your watchlist from their detail page."
                                     : "Favorite titles from their detail page to keep them here.",
@@ -111,7 +116,7 @@ struct MyListView: View {
                             .padding(.top, 60)
                         } else {
                             LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
-                                ForEach(currentItems) { item in
+                                ForEach(current.items) { item in
                                     ItemPosterButton(item: item)
                                         .contextMenu {
                                             Button(
@@ -119,12 +124,22 @@ struct MyListView: View {
                                                 systemImage: activeTab == .watchlist ? "bookmark.slash" : "heart.slash",
                                                 role: .destructive
                                             ) {
-                                                Task { await removeItem(item) }
+                                                Task { await current.remove(item, client: session.client, router: router) }
                                             }
+                                        }
+                                        .onAppear {
+                                            guard current.hasMore else { return }
+                                            Task { await current.loadMoreIfNeeded(after: item, client: session.client) }
                                         }
                                 }
                             }
                             .padding(.horizontal, layout.horizontalInset)
+
+                            if current.hasMore {
+                                LoadMoreFooter(isLoading: current.isLoadingMore, failed: current.loadMoreFailed) {
+                                    Task { await current.loadMore(client: session.client) }
+                                }
+                            }
                         }
                     }
                     .padding(.top, 8)
@@ -135,7 +150,7 @@ struct MyListView: View {
         }
         .background { LuneAmbientBackground().ignoresSafeArea() }
         // The room takes the first poster on the list.
-        .luneAmbientSource(currentItems.first?.posterURL)
+        .luneAmbientSource(current.items.first?.posterURL)
         .navigationTitle("My List")
         .toolbar {
             if sizeClass == .regular {
@@ -148,34 +163,11 @@ struct MyListView: View {
     }
 
     private func loadLists() async {
-        if watchlistItems.isEmpty && favoriteItems.isEmpty { isLoading = true }
-        errorMessage = nil
-        let client = session.client
-        do {
-            async let watchlistTask = client.watchlist(limit: 200)
-            async let favoritesTask = client.favorites(limit: 200)
-            let (watchlist, favorites) = try await (watchlistTask, favoritesTask)
-            watchlistItems = watchlist.items
-            favoriteItems = favorites.items
-        } catch {
-            if !Task.isCancelled { errorMessage = error.plainMessage }
-        }
-        isLoading = false
-    }
-
-    private func removeItem(_ item: MediaItemSummaryDTO) async {
-        let tab = activeTab
-        do {
-            if tab == .watchlist {
-                try await session.client.removeFromWatchlist(itemID: item.id)
-                watchlistItems.removeAll { $0.id == item.id }
-            } else {
-                try await session.client.removeFromFavorites(itemID: item.id)
-                favoriteItems.removeAll { $0.id == item.id }
-            }
-            router.notifyLibraryMutation()
-        } catch {
-            // Keep the grid as-is on a transient failure.
+        async let first: Void = watchlist.load(client: session.client)
+        async let second: Void = favorites.load(client: session.client)
+        _ = await (first, second)
+        if let why = current.errorMessage, !current.items.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh My List. \(why)")
         }
     }
 }

@@ -2,22 +2,15 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-private enum MyListTab: String, CaseIterable {
-    case watchlist
-    case favorites
-}
-
 /// Personal Watchlist & Favorites view with segmented Liquid Glass toggle and 6-column 2:3 grid.
 struct MyListView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.luneNavigate) private var navigate
 
-    @State private var activeTab: MyListTab = .watchlist
-    @State private var watchlistItems: [MediaItemSummaryDTO] = []
-    @State private var favoriteItems: [MediaItemSummaryDTO] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var activeTab: MarkedTitlesModel.List = .watchlist
+    @State private var watchlist = MarkedTitlesModel(.watchlist)
+    @State private var favorites = MarkedTitlesModel(.favorites)
 
     private let columns = Array(
         repeating: GridItem(.fixed(250), spacing: 40, alignment: .top),
@@ -28,18 +21,19 @@ struct MyListView: View {
         session.currentUser?.preferences.posterBadges
     }
 
-    private var currentItems: [MediaItemSummaryDTO] {
-        activeTab == .watchlist ? watchlistItems : favoriteItems
+    /// The list on screen.
+    private var current: MarkedTitlesModel {
+        activeTab == .watchlist ? watchlist : favorites
     }
 
     var body: some View {
         ZStack {
             LuneAmbientBackground().ignoresSafeArea()
 
-            if isLoading && watchlistItems.isEmpty && favoriteItems.isEmpty {
+            if current.isLoading && current.items.isEmpty {
                 ProgressView()
                     .tint(LuneColor.inkSecondary)
-            } else if let errorMessage, watchlistItems.isEmpty && favoriteItems.isEmpty {
+            } else if let errorMessage = current.errorMessage, current.items.isEmpty {
                 VStack(spacing: 20) {
                     LuneHorizonMark(size: 56)
                     Text("Couldn't load My List")
@@ -52,12 +46,12 @@ struct MyListView: View {
                         Task { await loadLists() }
                     }
                 }
-            } else if currentItems.isEmpty {
+            } else if current.items.isEmpty {
                 VStack(spacing: 20) {
                     Image(systemName: activeTab == .watchlist ? "bookmark" : "heart")
                         .font(.system(size: 56, weight: .light))
                         .foregroundStyle(LuneColor.inkMuted)
-                    Text(activeTab == .watchlist ? "Your Watchlist is empty" : "No Favorites yet")
+                    Text(activeTab == .watchlist ? "Your watchlist is empty" : "No favorites yet")
                         .font(LuneFont.sectionTitle)
                         .foregroundStyle(LuneColor.ink)
                     Text(
@@ -74,7 +68,7 @@ struct MyListView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVGrid(columns: columns, spacing: 56) {
-                        ForEach(currentItems) { item in
+                        ForEach(current.items) { item in
                             LunePosterCard(
                                 title: item.kind == "episode" ? (item.seriesTitle ?? item.title) : item.title,
                                 subtitle: LuneShellFormat.cardSubtitle(for: item),
@@ -85,7 +79,7 @@ struct MyListView: View {
                             }
                             .contextMenu {
                                 Button(role: .destructive) {
-                                    Task { await removeItem(item) }
+                                    Task { await current.remove(item, client: session.client, router: router) }
                                 } label: {
                                     Label(
                                         activeTab == .watchlist ? "Remove from Watchlist" : "Remove from Favorites",
@@ -93,24 +87,32 @@ struct MyListView: View {
                                     )
                                 }
                             }
+                            .onAppear {
+                                guard current.hasMore else { return }
+                                Task { await current.loadMoreIfNeeded(after: item, client: session.client) }
+                            }
                         }
                     }
                     // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
                     .padding(.horizontal, LuneSpacing.tabRootGridInset)
                     .padding(.top, 28)
-                    .padding(.bottom, 80)
+
+                    if current.hasMore {
+                        LoadMoreFooter(isLoading: current.isLoadingMore, failed: current.loadMoreFailed) {}
+                    }
+                    Color.clear.frame(height: 80)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
         // The room follows the focused poster; before that, the first one.
-        .luneAmbientSource(currentItems.first?.posterURL, followsFocus: true)
+        .luneAmbientSource(current.items.first?.posterURL, followsFocus: true)
         .safeAreaBar(edge: .top) {
             HStack {
                 GlassEffectContainer(spacing: 22) {
                     HStack(spacing: 22) {
                         LuneSecondaryGlassButton(
-                            "Watchlist (\(watchlistItems.count))",
+                            "Watchlist (\(watchlist.total))",
                             systemImage: "bookmark.fill",
                             isActive: activeTab == .watchlist
                         ) {
@@ -118,7 +120,7 @@ struct MyListView: View {
                         }
 
                         LuneSecondaryGlassButton(
-                            "Favorites (\(favoriteItems.count))",
+                            "Favorites (\(favorites.total))",
                             systemImage: "heart.fill",
                             isActive: activeTab == .favorites
                         ) {
@@ -138,37 +140,11 @@ struct MyListView: View {
     }
 
     private func loadLists() async {
-        isLoading = true
-        errorMessage = nil
-
-        let client = session.client
-        do {
-            async let watchlistTask = client.watchlist(limit: 200)
-            async let favoritesTask = client.favorites(limit: 200)
-            let (wl, fav) = try await (watchlistTask, favoritesTask)
-            watchlistItems = wl.items
-            favoriteItems = fav.items
-        } catch {
-            if !Task.isCancelled {
-                errorMessage = error.plainMessage
-            }
-        }
-
-        isLoading = false
-    }
-
-    private func removeItem(_ item: MediaItemSummaryDTO) async {
-        do {
-            if activeTab == .watchlist {
-                try await session.client.removeFromWatchlist(itemID: item.id)
-                watchlistItems.removeAll { $0.id == item.id }
-            } else {
-                try await session.client.removeFromFavorites(itemID: item.id)
-                favoriteItems.removeAll { $0.id == item.id }
-            }
-            router.notifyLibraryMutation()
-        } catch {
-            // Keep UI stable on transient failure
+        async let first: Void = watchlist.load(client: session.client)
+        async let second: Void = favorites.load(client: session.client)
+        _ = await (first, second)
+        if let why = current.errorMessage, !current.items.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh My List. \(why)")
         }
     }
 }

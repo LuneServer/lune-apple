@@ -63,21 +63,8 @@ struct ItemPosterButton: View {
     }
 }
 
-/// Series-or-item entries returned by Discover and Search.
-enum CatalogEntry: Identifiable, Sendable, Hashable {
-    case series(SeriesSummaryDTO)
-    case item(MediaItemSummaryDTO)
-
-    var id: String {
-        switch self {
-        case let .series(s): return "series:\(s.id)"
-        case let .item(i): return "item:\(i.id)"
-        }
-    }
-}
-
 struct CatalogEntryCard: View {
-    let entry: CatalogEntry
+    let entry: LibraryBrowseEntry
     var width: CGFloat?
 
     var body: some View {

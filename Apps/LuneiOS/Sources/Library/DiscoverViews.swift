@@ -79,25 +79,15 @@ struct DiscoverView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var sort: LibrarySortOption = .title
-    @State private var entries: [CatalogEntry] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var model = DiscoverListModel()
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
 
-    private var clientKind: LuneClient.LocalDiscoverKind {
-        switch kind {
-        case .genre: return .genre
-        case .person: return .person
-        case .studio: return .studio
-        }
-    }
-
     var body: some View {
         Group {
-            if isLoading && entries.isEmpty {
+            if model.isLoading && model.entries.isEmpty {
                 LoadingStateView()
-            } else if let errorMessage, entries.isEmpty {
+            } else if let errorMessage = model.errorMessage, model.entries.isEmpty {
                 MessageStateView(
                     title: "Couldn't load \(value)",
                     message: errorMessage,
@@ -106,21 +96,32 @@ struct DiscoverView: View {
                 ) {
                     Task { await load() }
                 }
-            } else if entries.isEmpty {
+            } else if model.entries.isEmpty {
                 MessageStateView(
-                    title: "No Titles",
+                    title: "No titles found",
                     message: "Nothing in your libraries matches \(kind.label.lowercased()) \"\(value)\".",
                     systemImage: "magnifyingglass"
                 )
             } else {
                 ScrollView {
                     LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
-                        ForEach(entries) { entry in
+                        ForEach(model.entries) { entry in
                             CatalogEntryCard(entry: entry)
+                                .onAppear {
+                                    guard model.hasMore else { return }
+                                    Task { await model.loadMoreIfNeeded(after: entry, client: session.client) }
+                                }
                         }
                     }
                     .padding(.horizontal, layout.horizontalInset)
                     .padding(.vertical, 8)
+                    .replacingTitles(model.isReplacing)
+
+                    if model.hasMore {
+                        LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                            Task { await model.loadMore(client: session.client) }
+                        }
+                    }
                 }
             }
         }
@@ -140,21 +141,17 @@ struct DiscoverView: View {
                 }
             }
         }
-        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)") {
+        .task(id: loadKey) {
             await load()
         }
     }
 
     private func load() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            let result = try await session.client.discoverLocal(kind: clientKind, value: value, sort: sort.rawValue, limit: 80)
-            entries = result.series.map { .series($0) } + result.items.map { .item($0) }
-        } catch {
-            if !Task.isCancelled { errorMessage = error.plainMessage }
-        }
-        isLoading = false
+        await model.load(kind: kind, value: value, sort: sort, key: loadKey, client: session.client)
+    }
+
+    private var loadKey: String {
+        "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)"
     }
 }
 

@@ -870,14 +870,25 @@ public actor LuneClient {
         case studio
     }
 
+    /// One answer of `discoverLocal`: every series (with the first page only) and a page of the rest.
+    public struct LocalDiscoverPage: Sendable {
+        public let series: [SeriesSummaryDTO]
+        public let items: [MediaItemSummaryDTO]
+        /// Where the next page starts; nil at the end of the list.
+        public let nextOffset: Int?
+    }
+
+    /// Titles of one genre, person or studio across the libraries. Series come whole with the page
+    /// at offset 0; episodes are left out, since their series stands for them.
     public func discoverLocal(
         kind: LocalDiscoverKind,
         value: String,
         sort: String = "title",
-        limit: Int = 50
-    ) async throws -> (series: [SeriesSummaryDTO], items: [MediaItemSummaryDTO]) {
+        limit: Int = 50,
+        offset: Int = 0
+    ) async throws -> LocalDiscoverPage {
         var seriesQuery = SeriesListQuery(sort: sort)
-        var itemQuery = MediaListQuery(sort: sort, limit: limit)
+        var itemQuery = MediaListQuery(standalone: true, sort: sort, limit: limit, offset: offset)
         switch kind {
         case .genre:
             seriesQuery.genre = value
@@ -889,48 +900,39 @@ public actor LuneClient {
             seriesQuery.studio = value
             itemQuery.studio = value
         }
-        async let seriesResult = series(query: seriesQuery)
+        async let seriesResult = offset == 0 ? series(query: seriesQuery) : []
         async let itemsResult = items(query: itemQuery)
         let (foundSeries, foundItems) = try await (seriesResult, itemsResult)
-        let seriesKeys = Set(foundSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
-        let filteredItems = foundItems.items.filter { item in
-            if item.kind == "episode" {
-                guard let st = item.seriesTitle, !st.isEmpty else { return false }
-                return !seriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
-            }
-            return true
-        }
+        let filteredItems = foundItems.items.filter { $0.kind != "episode" }
+        let end = offset + foundItems.items.count
+        let nextOffset = foundItems.items.isEmpty || end >= foundItems.total ? nil : end
 
         // Workaround for Lune servers whose Go `json.Marshal` HTML-escaped `&`, `<`, or `>`
         // as `\u0026` / `\u003c` / `\u003e` inside `genres_json`, causing server-side `LIKE`
         // filters for genres like "Action & Adventure" or "Sci-Fi & Fantasy" to return empty.
-        if foundSeries.isEmpty,
-           filteredItems.isEmpty,
+        if offset == 0,
+           foundItems.total == 0,
+           foundSeries.isEmpty,
            kind == .genre,
            value.contains(where: { $0 == "&" || $0 == "<" || $0 == ">" }) {
             let trimmedTarget = value.trimmingCharacters(in: .whitespacesAndNewlines)
             async let allSeriesResult = series(query: SeriesListQuery(sort: sort))
-            async let allItemsResult = items(query: MediaListQuery(sort: sort, limit: max(limit, 200)))
+            async let allItemsResult = items(query: MediaListQuery(standalone: true, sort: sort, limit: 200))
             let (allSeries, allItems) = try await (allSeriesResult, allItemsResult)
 
             let matchedSeries = allSeries.filter { s in
                 (s.genres ?? []).contains { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }
             }
-            let matchedSeriesKeys = Set(matchedSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
             let matchedItems = allItems.items.filter { item in
                 guard (item.genres ?? []).contains(where: { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }) else {
                     return false
                 }
-                if item.kind == "episode" {
-                    guard let st = item.seriesTitle, !st.isEmpty else { return false }
-                    return !matchedSeriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
-                }
-                return true
+                return item.kind != "episode"
             }
-            return (matchedSeries, matchedItems)
+            return LocalDiscoverPage(series: matchedSeries, items: matchedItems, nextOffset: nil)
         }
 
-        return (foundSeries, filteredItems)
+        return LocalDiscoverPage(series: foundSeries, items: filteredItems, nextOffset: nextOffset)
     }
 
     // MARK: - 7. User Profile & Preferences
@@ -1198,9 +1200,9 @@ public actor LuneClient {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(min(200, max(1, limit))))]
         if let scope, !scope.isEmpty { items.append(.init(name: "scope", value: scope)) }
         if let status, !status.isEmpty { items.append(.init(name: "status", value: status)) }
+        if offset > 0 { items.append(.init(name: "offset", value: String(offset))) }
         return try await send(
             method: "GET",
-        if offset > 0 { items.append(.init(name: "offset", value: String(offset))) }
             path: "/api/v1/requests",
             queryItems: items,
             authenticated: true
