@@ -1015,10 +1015,12 @@ struct LunePlayerView: View {
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
 
+        // A saved limit only converts titles above it (or whose bitrate isn't known).
+        let sourceBitrate = maxBitrate == nil ? nil : await detailFetch?.bitrate
         let capabilities = await AppleTVCapabilities.probeForAether(
             maxBitrate: maxBitrate,
             startPositionMS: startPositionMS,
-            forceTranscode: maxBitrate != nil ? true : nil,
+            forceTranscode: QualityLimit.needsConversion(limit: maxBitrate, sourceBitrate: sourceBitrate) ? true : nil,
             clientName: LuneDevice.clientName
         )
 
