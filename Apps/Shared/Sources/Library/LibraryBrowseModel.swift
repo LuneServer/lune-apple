@@ -156,6 +156,8 @@ final class LibraryBrowseModel {
             isLoading = false
             isReplacing = false
             isLoadingMore = false
+            // Already said when that refresh failed.
+            errorMessage = nil
             return
         }
 
