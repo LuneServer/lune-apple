@@ -61,6 +61,7 @@ struct NotificationsView: View {
         } message: {
             Text("This removes every notification in your inbox across all devices.")
         }
+        .watchTogetherInviteErrorAlert(together)
         .confirmationDialog(
             selectedInvite.map { "\($0.fromDisplayName) invited you to watch \(together.itemTitle(for: $0))" } ?? "",
             isPresented: Binding(
@@ -258,7 +259,6 @@ struct NotificationsView: View {
                 }
             }
         }
-        .disabled(busyRoomID != nil)
     }
 
     private func inviteSubtitle(_ invite: TogetherInvite) -> String {
@@ -283,7 +283,7 @@ struct NotificationsView: View {
             if accept {
                 await onAcceptTogetherInvite(invite)
             } else {
-                try? await together.declineInvite(invite)
+                await together.answerDecline(invite)
             }
         }
     }

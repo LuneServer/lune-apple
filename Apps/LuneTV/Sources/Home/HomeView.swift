@@ -838,7 +838,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(invite.fromDisplayName) invited you")
                             .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(LuneColor.telemetry)
+                            .foregroundStyle(LuneColor.inkSecondary)
                             .lineLimit(1)
                         Text(together.itemTitle(for: invite))
                             .font(.system(size: 25, weight: .semibold))
@@ -854,7 +854,7 @@ struct HomeView: View {
                     HStack(spacing: 14) {
                         LunePrimaryButton("Join", systemImage: "person.2.fill") {
                             Task {
-                                if let membership = try? await together.acceptInvite(invite) {
+                                if let membership = await together.answerJoin(invite) {
                                     router.play(
                                         itemID: membership.room.itemID,
                                         startPositionMs: Int64(membership.expectedPositionMS())
@@ -864,7 +864,7 @@ struct HomeView: View {
                         }
 
                         LuneSecondaryGlassButton("Decline", minHeight: 56) {
-                            Task { try? await together.declineInvite(invite) }
+                            Task { await together.answerDecline(invite) }
                         }
                     }
                 }

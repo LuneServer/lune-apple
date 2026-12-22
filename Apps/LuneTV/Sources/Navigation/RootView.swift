@@ -279,7 +279,7 @@ private struct SignedInShellView: View {
                 Task { await acceptTogetherInvite(invite) }
             }
             Button("Decline", role: .destructive) {
-                Task { try? await together.declineInvite(invite) }
+                Task { await together.answerDecline(invite) }
             }
             Button("Later", role: .cancel) {
                 together.incomingInvite = nil
@@ -289,6 +289,7 @@ private struct SignedInShellView: View {
             let stateText = invite.state == .lobby ? "Waiting to start" : "Already watching"
             Text("\(invite.fromDisplayName) invited you to watch \(title). \(stateText).")
         }
+        .watchTogetherInviteErrorAlert(together, isActive: !router.showNotifications && router.activePlayback == nil)
         .onChange(of: router.pendingDeepLink) { _, _ in
             consumePendingDeepLinkIfReady()
         }
@@ -589,16 +590,12 @@ private struct SignedInShellView: View {
     }
 
     private func acceptTogetherInvite(_ invite: TogetherInvite) async {
-        do {
-            let membership = try await together.acceptInvite(invite)
-            router.showNotifications = false
-            router.showSettings = false
-            router.showProfileSwitcher = false
-            selectedTab = .home
-            router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
-        } catch {
-            await together.refreshInvites(enabled: session.systemInfo?.watchTogetherEnabled == true, notifyNew: false)
-        }
+        guard let membership = await together.answerJoin(invite) else { return }
+        router.showNotifications = false
+        router.showSettings = false
+        router.showProfileSwitcher = false
+        selectedTab = .home
+        router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
     }
 
     private func handleNotificationRoute(_ route: NotificationRoute) {
