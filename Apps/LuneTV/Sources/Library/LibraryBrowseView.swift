@@ -23,6 +23,7 @@ struct LibraryBrowseView: View {
     @State private var preview = LibraryPreviewModel()
     /// The poster holding focus (`LibraryBrowseEntry.id`); `nil` when focus is off the wall.
     @FocusState private var focusedEntryID: String?
+    @FocusState private var focusedLetter: String?
 
     init(library: LibraryDTO) {
         self.library = library
@@ -71,6 +72,28 @@ struct LibraryBrowseView: View {
             : model.entries
         guard let pick = pool.randomElement() else { return }
         navigate(pick.detailDestination)
+    }
+
+    /// Brings the first title of `letter` to the top of the wall and focuses it.
+    private func jump(to letter: String, scroll: ScrollViewProxy) {
+        guard model.loadingLetter == nil else { return }
+        Task {
+            guard let id = await model.firstEntry(of: letter, client: session.client) else {
+                if model.loadMoreFailed { router.showNotice("Couldn\u{2019}t load titles under \(TitleLetters.glyph(letter)). Try again.") }
+                return
+            }
+            // Moved on while it loaded: leave focus where it went.
+            guard focusedLetter == letter else { return }
+            // The wall is lazy: it has to take in the new titles before it can scroll to one, and
+            // the poster has to be there before it can take focus.
+            for _ in 0..<12 where focusedLetter == letter {
+                try? await Task.sleep(for: .milliseconds(50))
+                scroll.scrollTo(id, anchor: .top)
+                try? await Task.sleep(for: .milliseconds(50))
+                guard focusedLetter == letter else { return }
+                focusedEntryID = id
+            }
+        }
     }
 
     private var filterBar: some View {
@@ -173,55 +196,69 @@ struct LibraryBrowseView: View {
                 // The wall's own frame starts at the band's foot rather than running under a
                 // `safeAreaBar`: the focus engine measures against that frame and ignores the bar's
                 // inset, so scrolling up it would park the focused poster behind the band.
-                VStack(spacing: -LibraryPreviewBandMetrics.footFade) {
-                    previewBand
-                        .zIndex(1)
+                ScrollViewReader { scroll in
+                    VStack(spacing: -LibraryPreviewBandMetrics.footFade) {
+                        previewBand
+                            .zIndex(1)
 
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 24) {
-                            LazyVGrid(columns: columns, spacing: 56) {
-                                let prefetchIDs = model.prefetchIDs
-                                ForEach(model.entries) { entry in
-                                    card(for: entry)
-                                        .focused($focusedEntryID, equals: entry.id)
-                                        .onAppear {
-                                            if prefetchIDs.contains(entry.id) {
-                                                Task {
-                                                    await model.loadMoreIfNeeded(
-                                                        after: entry,
-                                                        client: session.client
-                                                    )
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 24) {
+                                LazyVGrid(columns: columns, spacing: 56) {
+                                    let prefetchIDs = model.prefetchIDs
+                                    ForEach(model.entries) { entry in
+                                        card(for: entry)
+                                            .focused($focusedEntryID, equals: entry.id)
+                                            .onAppear {
+                                                if prefetchIDs.contains(entry.id) {
+                                                    Task {
+                                                        await model.loadMoreIfNeeded(
+                                                            after: entry,
+                                                            client: session.client
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
+                                    }
+                                }
+                                .scrollTargetLayout()
+                                // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
+                                .padding(.horizontal, LuneSpacing.tabRootGridInset)
+
+                                // Non-focusable footer: never put a focusable control here that
+                                // disables or removes itself while loading, or the Siri Remote
+                                // loses focus and the grid appears frozen.
+                                if model.hasMoreItems {
+                                    LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
                                 }
                             }
-                            .scrollTargetLayout()
-                            // Must fit the safe area: see `LuneSpacing.tabRootGridInset`.
-                            .padding(.horizontal, LuneSpacing.tabRootGridInset)
-
-                            // Non-focusable footer: never put a focusable control here that
-                            // disables or removes itself while loading, or the Siri Remote
-                            // loses focus and the grid appears frozen.
-                            if model.hasMoreItems {
-                                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {}
-                            }
+                            .replacingTitles(model.isReplacing)
+                            .padding(.bottom, 80)
                         }
-                        .replacingTitles(model.isReplacing)
-                        .padding(.bottom, 80)
+                        // Clear of the band's fade, with room for a focused poster's lift; every focused
+                        // row then comes to rest there, whichever way the wall is moving.
+                        .contentMargins(.top, LibraryPreviewBandMetrics.footFade + 40, for: .scrollContent)
+                        .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+                        .scrollEdgeEffectStyle(.soft, for: .top)
+                        // Delivered while a descendant (the focused poster) holds focus.
+                        .onPlayPauseCommand(perform: playFocusedEntry)
                     }
-                    // Clear of the band's fade, with room for a focused poster's lift; every focused
-                    // row then comes to rest there, whichever way the wall is moving.
-                    .contentMargins(.top, LibraryPreviewBandMetrics.footFade + 40, for: .scrollContent)
-                    .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
-                    .scrollEdgeEffectStyle(.soft, for: .top)
-                    // Delivered while a descendant (the focused poster) holds focus.
-                    .onPlayPauseCommand(perform: playFocusedEntry)
+                    // On the stack, so it governs the filter row too: coming in from the sidebar lands on
+                    // the first title, not the filters (the focus engine's default, as the top-most
+                    // control).
+                    .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
+                    // In the margin beyond the wall, clear of a focused poster's lift.
+                    .overlay(alignment: .trailing) {
+                        if let letters = model.letters {
+                            LetterStrip(
+                                letters: letters.present,
+                                loading: model.loadingLetter,
+                                focusedLetter: $focusedLetter,
+                                onSelect: { jump(to: $0, scroll: scroll) }
+                            )
+                            .offset(x: 28)
+                        }
+                    }
                 }
-                // On the stack, so it governs the filter row too: coming in from the sidebar lands on
-                // the first title, not the filters (the focus engine's default, as the top-most
-                // control).
-                .defaultFocus($focusedEntryID, model.entries.first?.id, priority: .userInitiated)
             }
         }
         // The room takes the settled preview's picture, not every poster focus passes over; before

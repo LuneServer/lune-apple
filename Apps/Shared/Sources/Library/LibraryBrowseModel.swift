@@ -85,6 +85,10 @@ final class LibraryBrowseModel {
     private(set) var isReplacing = false
     private(set) var errorMessage: String?
     private(set) var hasMoreItems = false
+    /// For the A–Z strip: only when sorted by title, with enough titles to be worth jumping in.
+    private(set) var letters: TitleLetters?
+    /// The letter whose titles are being fetched.
+    private(set) var loadingLetter: String?
 
     @ObservationIgnored private var seriesList: [LibraryBrowseEntry] = []
     @ObservationIgnored private var films: [LibraryBrowseEntry] = []
@@ -95,11 +99,15 @@ final class LibraryBrowseModel {
     @ObservationIgnored private var ratingSource = RatingSource.imdb
     @ObservationIgnored private var nextOffset = 0
     @ObservationIgnored private var loadGeneration = 0
+    /// Moves on when a jump takes over from the page being loaded.
+    @ObservationIgnored private var pageGeneration = 0
     @ObservationIgnored private var loadedKey: String?
     @ObservationIgnored private var loadedEpoch = 0
     @ObservationIgnored private var loadedAt = Date.distantPast
 
     let pageSize = 60
+    /// Fewer titles than this need no strip (the web's `LETTERS_FROM`).
+    private static let lettersFrom = 24
     /// Coming back to the page within this long shows what it had.
     private static let freshSeconds: TimeInterval = 60
     /// Start fetching the next page once a card this close to the end appears (a couple of rows:
@@ -143,6 +151,8 @@ final class LibraryBrowseModel {
         if isSoft, !force, epoch == loadedEpoch, Date().timeIntervalSince(loadedAt) < Self.freshSeconds {
             // The filter was changed and changed back before the other one loaded.
             loadGeneration += 1
+            pageGeneration += 1
+            loadingLetter = nil
             isLoading = false
             isReplacing = false
             isLoadingMore = false
@@ -151,7 +161,9 @@ final class LibraryBrowseModel {
 
         loadGeneration += 1
         let generation = loadGeneration
+        pageGeneration += 1
         isLoadingMore = false
+        loadingLetter = nil
         loadMoreFailed = false
         errorMessage = nil
         isReplacing = !isSoft && !entries.isEmpty
@@ -182,6 +194,9 @@ final class LibraryBrowseModel {
             films = visible(page?.items ?? [])
             nextOffset = page?.items.count ?? 0
             hasMoreItems = page.map { nextOffset < $0.total && !$0.items.isEmpty } ?? false
+            letters = TitleLetters(
+                series: series?.letters, films: page?.letters, wantsSeries: wantsSeries, wantsFilms: wantsFilms
+            ).flatMap { $0.titleCount >= Self.lettersFrom && $0.present.count > 1 ? $0 : nil }
             merge()
 
             loadedKey = key
@@ -202,6 +217,7 @@ final class LibraryBrowseModel {
                 seriesList = []
                 films = []
                 hasMoreItems = false
+                letters = nil
                 loadedKey = nil
             }
             isReplacing = false
@@ -219,23 +235,57 @@ final class LibraryBrowseModel {
         guard hasMoreItems, !isLoadingMore, !isLoading, !isReplacing else { return }
         isLoadingMore = true
         loadMoreFailed = false
-        let generation = loadGeneration
+        let generation = pageGeneration
         let before = entries.count
         do {
             while hasMoreItems, entries.count == before {
                 let count = favorites == nil ? pageSize : PagedList.maxPageSize
                 try await append(Self.films(client, query: query, from: nextOffset, count: count), generation: generation)
-                guard generation == loadGeneration else { return }
+                guard generation == pageGeneration else { return }
             }
         } catch {
-            guard generation == loadGeneration else { return }
+            guard generation == pageGeneration else { return }
             loadMoreFailed = !error.isCancellation
         }
         isLoadingMore = false
     }
 
+    /// Loads as far as `letter` and returns its first title; nil when it couldn't (`loadMoreFailed`),
+    /// or when something newer took over.
+    func firstEntry(of letter: String, client: LuneClient) async -> LibraryBrowseEntry.ID? {
+        guard let letters, !isReplacing, !isLoading else { return nil }
+        let needed = letters.filmsNeeded(for: letter)
+        if nextOffset < needed, hasMoreItems {
+            pageGeneration += 1
+            let generation = pageGeneration
+            isLoadingMore = true
+            loadMoreFailed = false
+            loadingLetter = letter
+            defer {
+                if generation == pageGeneration {
+                    isLoadingMore = false
+                    loadingLetter = nil
+                }
+            }
+            do {
+                // A page more than needed, so the letter's first row isn't the last one.
+                let count = needed - nextOffset + pageSize
+                try await append(Self.films(client, query: query, from: nextOffset, count: count), generation: generation)
+            } catch {
+                if generation == pageGeneration { loadMoreFailed = !error.isCancellation }
+                return nil
+            }
+            guard generation == pageGeneration, !Task.isCancelled else { return nil }
+        }
+        let first = [
+            letters.seriesOffset(letter).flatMap { seriesList.indices.contains($0) ? seriesList[$0] : nil },
+            letters.filmOffset(letter).flatMap { films.indices.contains($0) ? films[$0] : nil },
+        ].compactMap { $0 }
+        return first.min { $0.goesBefore($1, sort: sort, ratingSource: ratingSource) }?.id
+    }
+
     private func append(_ page: ListItemsResponse, generation: Int) {
-        guard generation == loadGeneration else { return }
+        guard generation == pageGeneration else { return }
         nextOffset += page.items.count
         hasMoreItems = nextOffset < page.total && !page.items.isEmpty
         let existing = Set(films.map(\.id))
@@ -289,6 +339,7 @@ final class LibraryBrowseModel {
             decade: filter.decade,
             watched: filter.watched == .all ? nil : filter.watched.rawValue,
             favorite: filter.onlyFavorites,
+            letters: filter.sort == .title,
             sort: filter.sort.rawValue
         )
     }
@@ -306,6 +357,7 @@ final class LibraryBrowseModel {
             watched: filter.watched == .all ? nil : filter.watched.rawValue,
             favorite: filter.onlyFavorites,
             standalone: kind == "anime" ? nil : true,
+            letters: filter.sort == .title,
             sort: filter.sort.rawValue
         )
     }
