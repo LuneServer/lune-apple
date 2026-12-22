@@ -102,6 +102,7 @@ struct LibraryBrowseView: View {
             facets: model.facets,
             ratingSource: session.primaryRatingSource,
             state: $filterState,
+            endsBeforeLetters: model.letters != nil,
             canShuffle: !model.entries.isEmpty,
             onShuffle: shuffle
         )
