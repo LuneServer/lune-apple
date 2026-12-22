@@ -1266,16 +1266,12 @@ struct AetherPlayerView: View {
                 isSelected: selectedMaxBitrate == preset.bitrate
             ) {
                 selectedMaxBitrate = preset.bitrate
-                let posMS = Int64(max(0, currentTime) * 1000.0)
-                Task {
-                    await loadItem(
-                        itemID: activeItemID,
-                        startPositionMS: posMS,
-                        preferredAudioStreamIndex: activeAudioTrackIndex,
-                        subtitleStart: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off,
-                        maxBitrate: preset.bitrate
-                    )
-                }
+                load(from: loads.reload(
+                    activeItemID,
+                    positionSeconds: currentTime,
+                    audioStreamIndex: activeAudioTrackIndex,
+                    subtitle: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off
+                ))
             }
         }
     }
@@ -1666,7 +1662,18 @@ struct AetherPlayerView: View {
     }
 
     private func retry() {
-        let start = loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime)
+        load(from: loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime))
+    }
+
+    /// The room has gone back from the end. A film that has ended can't be moved, only opened again.
+    private func replay(fromMS positionMS: Int64) {
+        var start = loads.retry(activeItemID, positionSeconds: 0)
+        start.positionMS = positionMS
+        playbackEnded = false
+        load(from: start)
+    }
+
+    private func load(from start: PlayerStart) {
         Task {
             await loadItem(
                 itemID: start.itemID,

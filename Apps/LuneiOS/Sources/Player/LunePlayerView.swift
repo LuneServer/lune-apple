@@ -858,16 +858,12 @@ struct LunePlayerView: View {
     private func changeQuality(_ bitrate: Int64?) {
         guard bitrate != selectedMaxBitrate else { return }
         selectedMaxBitrate = bitrate
-        let positionMS = Int64(max(0, currentTime) * 1000.0)
-        Task {
-            await loadItem(
-                itemID: activeItemID,
-                startPositionMS: positionMS,
-                preferredAudioStreamIndex: activeAudioTrackIndex,
-                subtitleStart: activeSubtitleTrackIndex.map(AetherSubtitleStart.engineTrack) ?? .off,
-                maxBitrate: bitrate
-            )
-        }
+        load(from: loads.reload(
+            activeItemID,
+            positionSeconds: endFailure != nil ? watched.seconds : currentTime,
+            audioStreamIndex: activeAudioTrackIndex,
+            subtitle: activeSubtitleTrackIndex.map(AetherSubtitleStart.engineTrack) ?? .off
+        ))
     }
 
     private func showHUDTemporarily() {
@@ -972,7 +968,10 @@ struct LunePlayerView: View {
     }
 
     private func retry() {
-        let start = loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime)
+        load(from: loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime))
+    }
+
+    private func load(from start: PlayerStart) {
         Task {
             await loadItem(
                 itemID: start.itemID,

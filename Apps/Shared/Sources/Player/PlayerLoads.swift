@@ -69,6 +69,18 @@ final class PlayerLoads {
 
     func reopen() { isClosed = false }
 
+    /// How a change of quality should start `itemID`: from where it is, with the tracks in use, or
+    /// while it is still loading, the way that load was going to.
+    func reload(_ itemID: String, positionSeconds: Double, audioStreamIndex: Int?, subtitle: AetherSubtitleStart) -> PlayerStart {
+        guard hasLoaded(itemID) else { return retry(itemID, positionSeconds: 0) }
+        return PlayerStart(
+            itemID: itemID,
+            positionMS: Int64(max(0, positionSeconds) * 1000),
+            audioStreamIndex: audioStreamIndex,
+            subtitle: subtitle
+        )
+    }
+
     /// How Retry should start `itemID`: from where it had got to, else as it was first asked for.
     func retry(_ itemID: String, positionSeconds: Double) -> PlayerStart {
         var start = start?.itemID == itemID ? start! : PlayerStart(itemID: itemID, positionMS: 0, subtitle: .serverDefault)
