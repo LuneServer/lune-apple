@@ -12,26 +12,15 @@ struct HomeView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.luneNavigate) private var navigate
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var continueItems: [ContinueWatchingItemDTO]
-    @State private var nextUpItems: [NextUpItemDTO]
-    @State private var watchlistItems: [MediaItemSummaryDTO]
-    @State private var libraryShelves: [HomeLibraryShelf]
-    @State private var unwatchedPicks: [MediaItemSummaryDTO]
-    @State private var isLoading: Bool
-    @State private var errorMessage: String?
-    @State private var didSkipInitialFetch: Bool
+
+    @State private var feed: HomeFeed
 
     init(libraries: [LibraryDTO], initialData: HomeInitialData?) {
         self.libraries = libraries
-        _continueItems = State(initialValue: initialData?.continueItems ?? [])
-        _nextUpItems = State(initialValue: initialData?.nextUpItems ?? [])
-        _watchlistItems = State(initialValue: initialData?.watchlistItems ?? [])
-        _libraryShelves = State(initialValue: initialData?.libraryShelves ?? [])
-        _unwatchedPicks = State(initialValue: initialData?.unwatchedPicks ?? [])
-        _isLoading = State(initialValue: initialData == nil)
-        _didSkipInitialFetch = State(initialValue: initialData != nil)
+        _feed = State(initialValue: HomeFeed(initial: initialData))
     }
 
     private struct UpNextRow: Identifiable {
@@ -50,8 +39,13 @@ struct HomeView: View {
         session.currentUser?.preferences.posterBadges
     }
 
+    /// Hidden while its removal can still be undone.
+    private func isPendingRemoval(_ item: MediaItemSummaryDTO) -> Bool {
+        feed.pendingRemoval.map { HomeFeed.goesWith($0, item) } ?? false
+    }
+
     private var continueWatchingEntries: [HomeUpNextItem] {
-        continueItems.map { entry in
+        feed.continueItems.filter { !isPendingRemoval($0.item) }.map { entry in
             HomeUpNextItem(
                 item: entry.item,
                 progress: entry.progress,
@@ -62,7 +56,7 @@ struct HomeView: View {
     }
 
     private var nextUpEntries: [HomeUpNextItem] {
-        nextUpItems.map { entry in
+        feed.nextUpItems.filter { !isPendingRemoval($0.item) }.map { entry in
             HomeUpNextItem(item: entry.item, progress: nil, lastPlayedAt: entry.lastPlayedAt, isNextUp: true)
         }
     }
@@ -71,7 +65,10 @@ struct HomeView: View {
     /// (`LuneClient.combineContinueWatching`), so a new episode of a caught-up show comes first.
     private var upNextRows: [UpNextRow] {
         if combineNextUp {
-            let combined = LuneClient.combineContinueWatching(continueItems, nextUp: nextUpItems)
+            let combined = LuneClient.combineContinueWatching(
+                feed.continueItems.filter { !isPendingRemoval($0.item) },
+                nextUp: feed.nextUpItems.filter { !isPendingRemoval($0.item) }
+            )
             return combined.isEmpty ? [] : [UpNextRow(title: "Continue watching", entries: combined)]
         }
         var rows: [UpNextRow] = []
@@ -86,7 +83,7 @@ struct HomeView: View {
 
     /// The hero's title when nothing is in progress: an unwatched pick, else the newest arrival.
     private var fallbackFeature: HomeFallbackFeature? {
-        HomeFallbackFeature.choose(picks: unwatchedPicks, shelves: libraryShelves)
+        HomeFallbackFeature.choose(picks: feed.unwatchedPicks, shelves: feed.libraryShelves)
     }
 
     private var hero: HomeHeroContent? {
@@ -108,28 +105,28 @@ struct HomeView: View {
         HomeRows(
             upNext: upNextRows.flatMap(\.entries),
             fallback: fallbackFeature,
-            watchlist: watchlistItems,
-            shelves: libraryShelves
+            watchlist: feed.watchlistItems,
+            shelves: feed.libraryShelves
         )
     }
 
     var body: some View {
         Group {
-            if isLoading && hero == nil && libraryShelves.isEmpty {
+            if feed.isLoading && hero == nil {
                 LoadingStateView(message: "Loading your universe…")
-            } else if let errorMessage, hero == nil && libraryShelves.isEmpty {
+            } else if let errorMessage = feed.errorMessage, hero == nil {
                 MessageStateView(
                     title: "Couldn't load Home",
                     message: errorMessage,
                     actionTitle: "Try again",
-                    action: { Task { await loadHome() } }
+                    action: { router.notifyLibraryMutation() }
                 )
-            } else if hero == nil && libraryShelves.allSatisfy(\.entries.isEmpty) && watchlistItems.isEmpty {
+            } else if hero == nil && feed.libraryShelves.allSatisfy(\.entries.isEmpty) && feed.watchlistItems.isEmpty {
                 MessageStateView(
                     title: "Your library is ready",
                     message: "Add movies, shows or anime to your Lune server to start watching.",
                     actionTitle: "Refresh",
-                    action: { Task { await loadHome() } }
+                    action: { router.notifyLibraryMutation() }
                 )
             } else {
                 content
@@ -142,11 +139,14 @@ struct HomeView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar { AccountToolbarItem() }
         .task(id: "\(libraries.map(\.id).joined(separator: ","))|\(router.libraryRefreshEpoch)") {
-            if didSkipInitialFetch {
-                didSkipInitialFetch = false
-                return
-            }
             await loadHome()
+        }
+        .onDisappear {
+            Task { await feed.finishRemoval(client: session.client, onFinished: removalFinished) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background else { return }
+            Task { await feed.finishRemoval(client: session.client, onFinished: removalFinished) }
         }
     }
 
@@ -187,7 +187,7 @@ struct HomeView: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button(role: .destructive) {
-                                    Task { await removeFromWatchlist(itemID: item.id) }
+                                    Task { await removeFromWatchlist(item) }
                                 } label: {
                                     Label("Remove from Watchlist", systemImage: "bookmark.slash")
                                 }
@@ -261,7 +261,7 @@ struct HomeView: View {
                 }
             }
             Button(role: .destructive) {
-                Task { await removeFromUpNext(entry) }
+                removeFromUpNext(entry)
             } label: {
                 Label(
                     entry.isNextUp ? "Remove from Next up" : "Remove from Continue watching",
@@ -273,107 +273,40 @@ struct HomeView: View {
 
     // MARK: - Loading
 
-    static func preload(client: LuneClient) async -> HomeInitialData {
-        let targetLibraries = (try? await client.libraries()) ?? []
-        async let fetchedContinue = (try? await client.continueWatching(limit: 20)) ?? []
-        async let fetchedNextUp = (try? await client.nextUp(limit: 20)) ?? []
-        async let fetchedWatchlist = (try? await client.watchlist(limit: 20))?.items ?? []
-        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
-        let shelves = await fetchShelves(for: targetLibraries, client: client, fallback: [:])
-        return HomeInitialData(
-            libraries: targetLibraries,
-            continueItems: await fetchedContinue,
-            nextUpItems: await fetchedNextUp,
-            watchlistItems: await fetchedWatchlist,
-            libraryShelves: shelves,
-            unwatchedPicks: await fetchedPicks ?? []
-        )
-    }
-
-    private static func fetchShelves(
-        for libraries: [LibraryDTO],
-        client: LuneClient,
-        fallback: [String: [RecentlyAddedEntryDTO]]
-    ) async -> [HomeLibraryShelf] {
-        await withTaskGroup(of: (Int, HomeLibraryShelf).self) { group in
-            for (index, library) in libraries.enumerated() {
-                let previous = fallback[library.id] ?? []
-                group.addTask {
-                    // Keep the existing shelf on a transient fetch error rather than blanking it.
-                    let entries = (try? await client.recentlyAdded(libraryID: library.id, limit: 15)) ?? previous
-                    return (index, HomeLibraryShelf(library: library, entries: entries))
-                }
-            }
-            var indexed: [(Int, HomeLibraryShelf)] = []
-            for await result in group { indexed.append(result) }
-            return indexed.sorted { $0.0 < $1.0 }.map(\.1)
-        }
-    }
-
     private func loadHome() async {
-        isLoading = true
-        errorMessage = nil
-        let client = session.client
-        let previous = Dictionary(uniqueKeysWithValues: libraryShelves.map { ($0.library.id, $0.entries) })
-        let targetLibraries = libraries.isEmpty ? ((try? await client.libraries()) ?? []) : libraries
-
-        async let fetchedContinue = try? await client.continueWatching(limit: 20)
-        async let fetchedNextUp = try? await client.nextUp(limit: 20)
-        async let fetchedWatchlist = try? await client.watchlist(limit: 20)
-        async let fetchedPicks = HomeUnwatchedPicks.fetch(client: client)
-        let shelves = await Self.fetchShelves(for: targetLibraries, client: client, fallback: previous)
-        let (cont, next, watch, picks) = await (fetchedContinue, fetchedNextUp, fetchedWatchlist, fetchedPicks)
-
-        guard !Task.isCancelled else { return }
-        if let cont { continueItems = cont }
-        if let next { nextUpItems = next }
-        if let watch { watchlistItems = watch.items }
-        // A failed picks request keeps the last picks rather than swapping the hero.
-        if let picks { unwatchedPicks = picks }
-        if cont == nil && next == nil && watch == nil && shelves.allSatisfy(\.entries.isEmpty) {
-            errorMessage = "Lune couldn't reach your server. Check your connection and try again."
-        }
-        libraryShelves = shelves
-        isLoading = false
+        await feed.load(client: session.client, libraries: libraries)
     }
 
     // MARK: - Mutations
 
-    /// Removes a Continue Watching / Next Up card. Clearing an episode's progress alone would bring
-    /// its series straight back as Next Up, so episodes also hide the series from Next Up until one
-    /// of its episodes is played again (matches lune-web and tvOS).
-    private func removeFromUpNext(_ entry: HomeUpNextItem) async {
-        let item = entry.item
-        let seriesKey = item.kind == "episode" ? item.seriesTitle?.lowercased() : nil
-        let hasSeries = !(seriesKey ?? "").isEmpty
-        let hadProgress = continueItems.contains { $0.item.id == item.id }
-        do {
-            if hadProgress {
-                try await session.client.clearProgress(itemID: item.id)
-            }
-            if hasSeries {
-                try await session.client.hideNextUp(itemID: item.id)
-            }
-            continueItems.removeAll { $0.item.id == item.id }
-            nextUpItems.removeAll { other in
-                other.item.id == item.id
-                    || (hasSeries
-                        && other.item.kind == "episode"
-                        && other.item.libraryID == item.libraryID
-                        && other.item.seriesTitle?.lowercased() == seriesKey)
-            }
+    /// The card goes at once; the server is told when the Undo offer runs out.
+    private func removeFromUpNext(_ entry: HomeUpNextItem) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            feed.remove(entry, client: session.client, onFinished: removalFinished)
+        }
+        router.notice = AppNotice(
+            text: "Removed \(LuneShellFormat.cardTitle(for: entry.item))",
+            actionTitle: "Undo",
+            action: { withAnimation(.easeOut(duration: 0.2)) { feed.undoRemoval() } },
+            seconds: HomeFeed.undoSeconds
+        )
+    }
+
+    private func removalFinished(_ failure: String?) {
+        if feed.pendingRemoval == nil, router.notice?.actionTitle != nil { router.notice = nil }
+        if let failure {
+            router.showNotice(failure)
+        } else {
             router.notifyLibraryMutation()
-        } catch {
-            // Leave the card in place on a transient failure.
         }
     }
 
-    private func removeFromWatchlist(itemID: String) async {
-        do {
-            try await session.client.removeFromWatchlist(itemID: itemID)
-            watchlistItems.removeAll { $0.id == itemID }
+    private func removeFromWatchlist(_ item: MediaItemSummaryDTO) async {
+        if let failure = await feed.removeFromWatchlist(item, client: session.client) {
+            router.showNotice(failure)
+        } else {
             router.notifyLibraryMutation()
-        } catch {}
+        }
     }
 }
 

@@ -137,6 +137,7 @@ struct SignedInShellView: View {
         }
         .environment(\.luneShowSettings, { showSettings = true })
         .environment(\.luneShowNotifications, { showNotifications = true })
+        .appNotices(router)
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -364,8 +365,8 @@ struct SignedInShellView: View {
 
     private func loadLibraries() async {
         if !isReady {
-            let preloaded = await HomeView.preload(client: session.client)
-            libraries = preloaded.libraries
+            let preloaded = await HomeFeed.preload(client: session.client)
+            libraries = preloaded.libraries ?? []
             initialHomeData = preloaded
             isReady = true
             return

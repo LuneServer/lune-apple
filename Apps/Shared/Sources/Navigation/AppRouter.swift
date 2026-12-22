@@ -70,6 +70,8 @@ public final class AppRouter {
     /// tvOS 27+: Notifications is a footer button that opens full screen rather than a tab.
     public var showNotifications: Bool = false
     public var libraryRefreshEpoch: Int = 0
+    /// The short line on screen now, if any (`showNotice`).
+    var notice: AppNotice?
     /// Queued deep link (e.g. from the tvOS Top Shelf) consumed once the signed-in shell is ready.
     public var pendingDeepLink: TopShelfDeepLink?
 

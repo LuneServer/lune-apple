@@ -30,6 +30,8 @@ struct LuneTVApp: App {
             await coordinator.resetForAccountChange(leavingRoom: false)
             notificationsStore.resetForAccountChange()
             appRouter.showNotifications = false
+            // The next profile's own Continue Watching replaces it.
+            await TopShelfSync.shared.clear()
         }
         self.artworkLoader = ArtworkLoader(client: authSession.client)
     }

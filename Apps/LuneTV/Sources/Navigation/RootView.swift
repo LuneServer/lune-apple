@@ -292,6 +292,7 @@ private struct SignedInShellView: View {
             let stateText = invite.state == .lobby ? "Waiting to start" : "Already watching"
             Text("\(invite.fromDisplayName) invited you to watch \(title). \(stateText).")
         }
+        .appNotices(router)
         .watchTogetherInviteErrorAlert(together, isActive: !router.showNotifications && router.activePlayback == nil)
         .onChange(of: router.pendingDeepLink) { _, _ in
             consumePendingDeepLinkIfReady()
@@ -648,21 +649,14 @@ private struct SignedInShellView: View {
 
     private func loadLibraries() async {
         if !isReady {
-            await TopShelfSync.shared.clear()
-            let preloaded = await HomeView.preload(client: session.client)
-            libraries = preloaded.libraries
+            let preloaded = await HomeFeed.preload(client: session.client)
+            libraries = preloaded.libraries ?? []
             initialHomeData = preloaded
-            let combine = (session.currentUser ?? user).preferences.combineNextUp
-            await TopShelfSync.shared.sync(
-                continueItems: preloaded.continueItems,
-                nextUpItems: preloaded.nextUpItems,
-                combineNextUp: combine,
-                fetchArtwork: artworkFetcher
-            )
+            await syncTopShelf(continueItems: preloaded.continueItems, nextUpItems: preloaded.nextUpItems)
             #if DEBUG
             if !didApplyDebugLibraryTab, let arg = Self.debugTabArgument() {
                 didApplyDebugLibraryTab = true
-                if let match = preloaded.libraries.first(where: {
+                if let match = libraries.first(where: {
                     $0.kind.lowercased() == arg || $0.name.lowercased() == arg
                 }) {
                     selectedTab = .library(match.id)
@@ -685,16 +679,21 @@ private struct SignedInShellView: View {
         // When HomeView isn't active (e.g. playback finished from a Library or Search tab),
         // keep Top Shelf's Continue Watching snapshot fresh here too.
         if selectedTab != .home {
-            async let fetchedContinue = (try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)) ?? []
-            async let fetchedNextUp = (try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)) ?? []
-            let combine = (session.currentUser ?? user).preferences.combineNextUp
-            await TopShelfSync.shared.sync(
-                continueItems: await fetchedContinue,
-                nextUpItems: await fetchedNextUp,
-                combineNextUp: combine,
-                fetchArtwork: artworkFetcher
-            )
+            async let fetchedContinue = try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)
+            async let fetchedNextUp = try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)
+            await syncTopShelf(continueItems: await fetchedContinue, nextUpItems: await fetchedNextUp)
         }
+    }
+
+    /// Updates the Top Shelf, or leaves it as it is when either list couldn't be fetched.
+    private func syncTopShelf(continueItems: [ContinueWatchingItemDTO]?, nextUpItems: [NextUpItemDTO]?) async {
+        guard let continueItems, let nextUpItems else { return }
+        await TopShelfSync.shared.sync(
+            continueItems: continueItems,
+            nextUpItems: nextUpItems,
+            combineNextUp: (session.currentUser ?? user).preferences.combineNextUp,
+            fetchArtwork: artworkFetcher
+        )
     }
 
     #if DEBUG
