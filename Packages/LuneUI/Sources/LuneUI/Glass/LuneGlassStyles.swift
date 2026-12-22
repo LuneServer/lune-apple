@@ -141,8 +141,16 @@ private struct LunePrimaryButtonLabel: View {
 
 // MARK: - Glass Control Chrome
 
-/// The shared look of the secondary and icon glass buttons: system Liquid Glass at rest, the
-/// tvOS white focus platter with a lift under focus.
+extension EnvironmentValues {
+    /// True inside a `LuneGlassCard`: controls there draw a plain tonal fill instead of their own
+    /// glass. Each glass surface is a live blur of everything behind it, so glass on glass costs
+    /// one more per control (a list of people with two buttons each stalled the focus engine on
+    /// Apple TV) and looks muddy besides.
+    @Entry public var luneIsOnGlass = false
+}
+
+/// The shared look of the secondary and icon glass buttons: system Liquid Glass at rest (a plain
+/// tonal fill inside a `LuneGlassCard`), the tvOS white focus platter with a lift under focus.
 ///
 /// Glass stays neutral (lune-brand v3: chrome adds no colour). A selected control (`isSelected`)
 /// tints its glass with the neutral `tone` at 24%, matching `LuneGlassMenu` / `LuneGlassNavPill`.
@@ -154,6 +162,7 @@ private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.luneIsOnGlass) private var isOnGlass
 
     private var glass: Glass {
         // Focused, the white platter replaces the glass outright: glass over it would tint the
@@ -177,17 +186,28 @@ private struct LuneGlassControlChrome<S: Shape>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
-            .background {
-                shape
-                    .fill(LuneColor.accent)
-                    .opacity(isFocused ? 1 : 0)
-            }
-            .glassEffect(glass, in: shape)
+        surface(content)
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(isFocused ? focusScale : 1.0)
             .luneFocusLift(isFocused)
             .animation(LuneMotion.ui, value: isFocused)
+    }
+
+    @ViewBuilder
+    private func surface(_ content: Content) -> some View {
+        if isOnGlass {
+            content.background {
+                shape.fill(isFocused ? LuneColor.accent : LuneColor.tone.opacity(isSelected ? 0.28 : 0.12))
+            }
+        } else {
+            content
+                .background {
+                    shape
+                        .fill(LuneColor.accent)
+                        .opacity(isFocused ? 1 : 0)
+                }
+                .glassEffect(glass, in: shape)
+        }
     }
 }
 
@@ -228,8 +248,6 @@ public struct LuneSecondaryGlassButton: View {
     private let minHeight: CGFloat?
     private let action: () -> Void
 
-    @FocusState private var isFocused: Bool
-
     public init(
         _ title: String,
         systemImage: String? = nil,
@@ -246,42 +264,61 @@ public struct LuneSecondaryGlassButton: View {
 
     public var body: some View {
         Button(action: action) {
-            Group {
-                if let minHeight {
-                    Group {
-                        if let systemImage {
-                            Label(title, systemImage: systemImage)
-                        } else {
-                            Text(title)
-                        }
-                    }
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
-                    .luneTabular()
-                    .padding(.horizontal, 26)
-                    .frame(minHeight: minHeight)
-                } else {
-                    LuneGlassPillLabel(
-                        title,
-                        systemImage: systemImage,
-                        isActive: isActive,
-                        isFocused: isFocused
-                    )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                }
-            }
-            .modifier(
-                LuneGlassControlChrome(
-                    shape: Capsule(),
-                    isFocused: isFocused,
-                    isSelected: isActive,
-                    focusScale: 1.04
-                )
+            LuneSecondaryGlassButtonLabel(
+                title: title,
+                systemImage: systemImage,
+                isActive: isActive,
+                minHeight: minHeight
             )
         }
         .buttonStyle(LuneNoPlatterButtonStyle())
-        .focused($isFocused)
+    }
+}
+
+/// Reads focus from the environment rather than a `@FocusState` of its own, which would redraw
+/// every button on screen on every move.
+private struct LuneSecondaryGlassButtonLabel: View {
+    let title: String
+    let systemImage: String?
+    let isActive: Bool
+    let minHeight: CGFloat?
+
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        Group {
+            if let minHeight {
+                Group {
+                    if let systemImage {
+                        Label(title, systemImage: systemImage)
+                    } else {
+                        Text(title)
+                    }
+                }
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(isFocused ? LuneColor.onAccent : (isActive ? LuneColor.inkStrong : LuneColor.ink))
+                .luneTabular()
+                .padding(.horizontal, 26)
+                .frame(minHeight: minHeight)
+            } else {
+                LuneGlassPillLabel(
+                    title,
+                    systemImage: systemImage,
+                    isActive: isActive,
+                    isFocused: isFocused
+                )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+        }
+        .modifier(
+            LuneGlassControlChrome(
+                shape: Capsule(),
+                isFocused: isFocused,
+                isSelected: isActive,
+                focusScale: 1.04
+            )
+        )
     }
 }
 
@@ -306,8 +343,6 @@ public struct LuneIconGlassButton: View {
     private let size: CGFloat
     private let action: () -> Void
 
-    @FocusState private var isFocused: Bool
-
     public init(
         systemImage: String,
         accessibilityLabel: String,
@@ -326,6 +361,30 @@ public struct LuneIconGlassButton: View {
         self.action = action
     }
 
+    public var body: some View {
+        Button(action: action) {
+            LuneIconGlassButtonLabel(
+                systemImage: systemImage,
+                isSelected: tintColor != nil,
+                foregroundColor: foregroundColor,
+                focusedForegroundColor: focusedForegroundColor,
+                size: size
+            )
+        }
+        .buttonStyle(LuneNoPlatterButtonStyle())
+        .accessibilityLabel(accessibilityLabelText)
+    }
+}
+
+private struct LuneIconGlassButtonLabel: View {
+    let systemImage: String
+    let isSelected: Bool
+    let foregroundColor: Color
+    let focusedForegroundColor: Color?
+    let size: CGFloat
+
+    @Environment(\.isFocused) private var isFocused
+
     private var resolvedForeground: Color {
         guard isFocused else { return foregroundColor }
         if let focusedForegroundColor {
@@ -337,24 +396,19 @@ public struct LuneIconGlassButton: View {
         return LuneColor.onAccent
     }
 
-    public var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(resolvedForeground)
-                .frame(width: size, height: size)
-                .modifier(
-                    LuneGlassControlChrome(
-                        shape: Circle(),
-                        isFocused: isFocused,
-                        isSelected: tintColor != nil,
-                        focusScale: 1.08
-                    )
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(resolvedForeground)
+            .frame(width: size, height: size)
+            .modifier(
+                LuneGlassControlChrome(
+                    shape: Circle(),
+                    isFocused: isFocused,
+                    isSelected: isSelected,
+                    focusScale: 1.08
                 )
-        }
-        .buttonStyle(LuneNoPlatterButtonStyle())
-        .focused($isFocused)
-        .accessibilityLabel(accessibilityLabelText)
+            )
     }
 }
 
@@ -677,6 +731,8 @@ public struct LuneTelemetryPill: View {
 ///
 /// Not for cards on the plain canvas (sign-in, pairing, setup): glass over nothing reads as a grey
 /// slab, so those use the opaque `LuneSurfaceCard` (lune-brand v3, The Glass Over Pictures Rule).
+///
+/// Only the card is glass: Lune's controls inside it draw plain fills (`luneIsOnGlass`).
 public struct LuneGlassCard<Content: View>: View {
     private let cornerRadius: CGFloat
     private let padding: CGFloat
@@ -694,6 +750,7 @@ public struct LuneGlassCard<Content: View>: View {
 
     public var body: some View {
         content
+            .environment(\.luneIsOnGlass, true)
             .padding(padding)
             .glassEffect(
                 .regular,

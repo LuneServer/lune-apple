@@ -86,11 +86,8 @@ struct AetherPlayerView: View {
 
     // Watch Together: while in a room, the room (not this player) decides when to play and where.
     @State private var togetherSync = AetherTogetherSync()
-    @State private var showTogetherPanel = false
-    @State private var togetherPanelInitialFocus: WatchTogetherPanel.InitialFocus = .standard
-    /// Latched true once the initial video load (and tvOS HDMI display-mode switch) settles in the
-    /// lobby, so the lobby fades in once over the paused frame instead of flashing before blackout.
     @State private var didRevealTogetherLobby = false
+    @State private var showTogetherPanel = false
 
     private var isInTogetherLobby: Bool {
         together.activeSession?.room.state == .lobby
@@ -499,21 +496,13 @@ struct AetherPlayerView: View {
                membership.room.state == .lobby,
                !showTogetherPanel,
                !hasBlockingPlaybackError {
-                if didRevealTogetherLobby || isTogetherLobbyMediaReady {
-                    WatchTogetherLobbyView(
-                        session: membership,
-                        title: activeTitle ?? itemDetail?.title ?? "Watch Together",
-                        onInvite: {
-                            togetherPanelInitialFocus = .invite
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                showInfoPanel = false
-                                showTogetherPanel = true
-                            }
-                        },
-                        onLeave: {
-                            leaveTogether()
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                WatchTogetherLobbyView(
+                    session: membership,
+                    title: activeTitle ?? itemDetail?.title ?? "Watch Together",
+                    onInvite: {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            showInfoPanel = false
+                            showTogetherPanel = true
                         }
                     )
                     .transition(.opacity)
@@ -530,7 +519,6 @@ struct AetherPlayerView: View {
                (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
                 WatchTogetherPanel(
                     session: membership,
-                    initialFocus: togetherPanelInitialFocus,
                     onClose: {
                         withAnimation(.easeOut(duration: 0.25)) {
                             showTogetherPanel = false
@@ -550,7 +538,8 @@ struct AetherPlayerView: View {
                 .padding(.trailing, 48)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .ignoresSafeArea()
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                // Fades in place: a sliding glass card re-samples the video under it every frame.
+                .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
@@ -563,6 +552,7 @@ struct AetherPlayerView: View {
         .onChange(of: showInfoPanel) { _, isOpen in
             guard isOpen else {
                 restoreFocus()
+                .equatable()
                 return
             }
             // The swipe that opened the panel is still being resolved by the focus engine and
@@ -1884,7 +1874,6 @@ struct AetherPlayerView: View {
     // MARK: - Watch Together
 
     private func toggleTogetherPanel() {
-        togetherPanelInitialFocus = .standard
         withAnimation(.easeOut(duration: 0.25)) {
             showInfoPanel = false
             showTogetherPanel.toggle()
