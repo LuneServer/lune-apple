@@ -38,9 +38,9 @@ struct AetherPlayerView: View {
     /// click while playing must not land mid-seek and open the paused preview for a split second.
     @State private var isUserPaused = false
     @State private var isBuffering = false
-    @State private var currentTime: Double = 0
-    @State private var sourceTime: Double = 0
-    @State private var bufferedPosition: Double = 0
+    @State private var clock = PlayerClock()
+    /// The playhead is in the closing credits, where Up Next shows.
+    @State private var isInCredits = false
     @State private var duration: Double = 0
     @State private var videoFormat: VideoFormat = .sdr
     @State private var audioTracks: [TrackInfo] = []
@@ -214,12 +214,28 @@ struct AetherPlayerView: View {
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private var upNextPhase: UpNextPhase? {
         guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
-        return UpNextTiming.phase(
-            positionMS: Int64(max(0, currentTime) * 1000.0),
-            durationMS: Int64(effectiveDuration * 1000.0),
-            segments: resolvedSegments,
-            hasEnded: playbackEnded
-        )
+        if playbackEnded { return .ended }
+        return isInCredits ? .credits : nil
+    }
+
+    /// What follows the clock, kept out of `body` so that only this runs as it moves.
+    private var clockWatchers: some View {
+        let durationMS = Int64(effectiveDuration * 1000.0)
+        let segments = resolvedSegments
+        return ZStack {
+            PlayerClockWatcher(clock: clock, value: \.time) { time in
+                if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
+                updateSkipState()
+            }
+            PlayerClockWatcher(clock: clock, initial: true) { clock in
+                UpNextTiming.phase(
+                    positionMS: Int64(max(0, clock.time) * 1000.0),
+                    durationMS: durationMS,
+                    segments: segments,
+                    hasEnded: false
+                ) == .credits
+            } onChange: { isInCredits = $0 }
+        }
     }
 
     /// The Up Next screen is on screen.
@@ -260,6 +276,9 @@ struct AetherPlayerView: View {
         if itemDetail != nil { tabs.append(.mediaInfo) }
         return tabs
     }
+
+    /// For handlers and tasks. `body` must not read it: see `PlayerClock`.
+    private var currentTime: Double { clock.time }
 
     /// Playhead shown in the HUD: the in-flight skip target while a seek is pending,
     /// so rapid left/right presses accumulate and the timecode responds instantly.
@@ -386,12 +405,14 @@ struct AetherPlayerView: View {
                 .allowsHitTesting(false)
 
                 if !isUpNextVisible {
-                    AetherSubtitleOverlayView(
-                        cues: subtitleCues,
-                        sourceTime: sourceTime,
-                        videoSize: videoSize,
-                        style: subtitleStyle
-                    )
+                    PlayerClockReader(clock: clock) { clock in
+                        AetherSubtitleOverlayView(
+                            cues: subtitleCues,
+                            sourceTime: clock.sourceTime,
+                            videoSize: videoSize,
+                            style: subtitleStyle
+                        )
+                    }
                 }
 
                 // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
@@ -569,6 +590,7 @@ struct AetherPlayerView: View {
                 .transition(.opacity)
             }
         }
+        .background(clockWatchers)
         .preferredColorScheme(.dark)
         .defaultFocus($hudFocus, .timeline)
         .onChange(of: isHUDVisible) { _, _ in
@@ -615,10 +637,6 @@ struct AetherPlayerView: View {
         }
         .onChange(of: skipTrackerKey, initial: true) { _, _ in
             skipTracker.reset(segments: resolvedSegments)
-            updateSkipState()
-        }
-        .onChange(of: currentTime) { _, time in
-            if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
             updateSkipState()
         }
         .onChange(of: hudFocus) { _, newFocus in
@@ -780,11 +798,11 @@ struct AetherPlayerView: View {
             }
             .onReceive(engine.$isSeeking) { togetherSync.noteSeeking($0) }
             .onReceive(engine.clock.$currentTime) { time in
-                currentTime = time
+                clock.setTime(time)
                 togetherSync.noteClock(time)
             }
-            .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
-            .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
+            .onReceive(engine.clock.$sourceTime) { clock.setSourceTime($0) }
+            .onReceive(engine.clock.$bufferedPosition) { clock.setBufferedTime($0) }
             .onReceive(engine.$duration) { duration = $0 }
             .onReceive(engine.$videoFormat) { videoFormat = $0 }
             .onReceive(engine.$audioTracks) { tracks in
@@ -928,7 +946,9 @@ struct AetherPlayerView: View {
                 // Focusable scrubber. Playing: left/right clicks skip ±10 s (repeatable).
                 // Paused: swipes / clicks preview a new position, select commits, Menu cancels.
                 // Select otherwise toggles play/pause; swipe down opens the info panel.
-                timelineBar(isFocused: hudFocus == .timeline)
+                PlayerClockReader(clock: clock) { _ in
+                    timelineBar(isFocused: hudFocus == .timeline)
+                }
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
                     .focusable(true, interactions: .activate)
@@ -956,7 +976,7 @@ struct AetherPlayerView: View {
         let total = max(1, effectiveDuration)
         let shownTime = displayTime
         let progress = min(max(shownTime / total, 0), 1)
-        let buffered = min(max(bufferedPosition / total, 0), 1)
+        let buffered = min(max(clock.bufferedTime / total, 0), 1)
         let barHeight: CGFloat = isFocused ? 12 : 8
 
         return VStack(spacing: 10) {

@@ -38,9 +38,9 @@ struct LunePlayerView: View {
     // Engine state mirrored through Combine.
     @State private var playerState: PlaybackState = .idle
     @State private var isBuffering = false
-    @State private var currentTime: Double = 0
-    @State private var sourceTime: Double = 0
-    @State private var bufferedPosition: Double = 0
+    @State private var clock = PlayerClock()
+    /// The playhead is in the closing credits, where Up Next shows.
+    @State private var isInCredits = false
     @State private var duration: Double = 0
     @State private var videoFormat: VideoFormat = .sdr
     @State private var audioTracks: [TrackInfo] = []
@@ -148,12 +148,28 @@ struct LunePlayerView: View {
 
     private var upNextPhase: UpNextPhase? {
         guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
-        return UpNextTiming.phase(
-            positionMS: Int64(max(0, currentTime) * 1000.0),
-            durationMS: Int64(effectiveDuration * 1000.0),
-            segments: resolvedSegments,
-            hasEnded: playbackEnded
-        )
+        if playbackEnded { return .ended }
+        return isInCredits ? .credits : nil
+    }
+
+    /// What follows the clock, kept out of `body` so that only this runs as it moves.
+    private var clockWatchers: some View {
+        let durationMS = Int64(effectiveDuration * 1000.0)
+        let segments = resolvedSegments
+        return ZStack {
+            PlayerClockWatcher(clock: clock, value: \.time) { time in
+                if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
+                updateSkipState()
+            }
+            PlayerClockWatcher(clock: clock, initial: true) { clock in
+                UpNextTiming.phase(
+                    positionMS: Int64(max(0, clock.time) * 1000.0),
+                    durationMS: durationMS,
+                    segments: segments,
+                    hasEnded: false
+                ) == .credits
+            } onChange: { isInCredits = $0 }
+        }
     }
 
     private var isUpNextVisible: Bool { upNextPhase != nil }
@@ -165,6 +181,9 @@ struct LunePlayerView: View {
         }
         return (upNextCountdown, upNextPhase?.countdownSeconds ?? UpNextTiming.creditsCountdownSeconds)
     }
+
+    /// For handlers and tasks. `body` must not read it: see `PlayerClock`.
+    private var currentTime: Double { clock.time }
 
     private var displayTime: Double {
         scrubTarget ?? pendingSeekTarget ?? currentTime
@@ -259,12 +278,14 @@ struct LunePlayerView: View {
                 }
 
                 if !isUpNextVisible {
-                    AetherSubtitleOverlayView(
-                        cues: subtitleCues,
-                        sourceTime: sourceTime,
-                        videoSize: videoSize,
-                        style: subtitleStyle
-                    )
+                    PlayerClockReader(clock: clock) { clock in
+                        AetherSubtitleOverlayView(
+                            cues: subtitleCues,
+                            sourceTime: clock.sourceTime,
+                            videoSize: videoSize,
+                            style: subtitleStyle
+                        )
+                    }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                 }
@@ -305,6 +326,7 @@ struct LunePlayerView: View {
         .onGeometryChange(for: UpNextPictureLayout.self) { proxy in
             UpNextPictureLayout.touch(safeAreaSize: proxy.size, safeArea: proxy.safeAreaInsets)
         } action: { upNextLayout = $0 }
+        .background(clockWatchers)
         .preferredColorScheme(.dark)
         .statusBarHidden(!isHUDVisible)
         .persistentSystemOverlays(isHUDVisible ? .automatic : .hidden)
@@ -320,10 +342,6 @@ struct LunePlayerView: View {
         }
         .onChange(of: skipTrackerKey, initial: true) { _, _ in
             skipTracker.reset(segments: resolvedSegments)
-            updateSkipState()
-        }
-        .onChange(of: currentTime) { _, time in
-            if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
             updateSkipState()
         }
         .onChange(of: plan?.trickplay) { _, info in
@@ -342,15 +360,17 @@ struct LunePlayerView: View {
         }
         .sheet(isPresented: $showInfoSheet, onDismiss: scheduleHUDAutoHide) {
             if let detail = itemDetail {
-                PlayerInfoSheet(
-                    item: detail,
-                    plan: plan,
-                    chapters: resolvedChapters,
-                    currentTime: displayTime,
-                    onSelectChapter: { chapter in
-                        Task { await seek(to: Double(chapter.startMS) / 1000.0) }
-                    }
-                )
+                PlayerClockReader(clock: clock) { _ in
+                    PlayerInfoSheet(
+                        item: detail,
+                        plan: plan,
+                        chapters: resolvedChapters,
+                        currentTime: displayTime,
+                        onSelectChapter: { chapter in
+                            Task { await seek(to: Double(chapter.startMS) / 1000.0) }
+                        }
+                    )
+                }
             }
         }
         .onChange(of: showInfoSheet) { _, isOpen in
@@ -394,9 +414,9 @@ struct LunePlayerView: View {
             .frame(width: 0, height: 0)
             .onReceive(engine.$state) { playerState = $0 }
             .onReceive(engine.$isBuffering) { isBuffering = $0 }
-            .onReceive(engine.clock.$currentTime) { currentTime = $0 }
-            .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
-            .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
+            .onReceive(engine.clock.$currentTime) { clock.setTime($0) }
+            .onReceive(engine.clock.$sourceTime) { clock.setSourceTime($0) }
+            .onReceive(engine.clock.$bufferedPosition) { clock.setBufferedTime($0) }
             .onReceive(engine.$duration) { duration = $0 }
             .onReceive(engine.$videoFormat) { videoFormat = $0 }
             .onReceive(engine.$audioTracks) { tracks in
@@ -494,7 +514,7 @@ struct LunePlayerView: View {
                 Spacer()
                 transportControls
                 Spacer()
-                bottomBar
+                PlayerClockReader(clock: clock) { _ in bottomBar }
             }
             .padding(.horizontal, sizeClass == .regular ? 32 : 20)
             .padding(.vertical, 12)
@@ -714,7 +734,7 @@ struct LunePlayerView: View {
             PlayerScrubber(
                 currentTime: displayTime,
                 playbackTime: currentTime,
-                bufferedTime: bufferedPosition,
+                bufferedTime: clock.bufferedTime,
                 duration: effectiveDuration,
                 chapters: resolvedChapters,
                 trickplay: trickplay,
