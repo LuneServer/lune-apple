@@ -26,6 +26,11 @@ struct LuneTVApp: App {
             notificationsStore.resetForAccountChange()
             appRouter.showNotifications = false
         }
+        authSession.didSwitchProfile = { [coordinator, notificationsStore, appRouter] in
+            await coordinator.resetForAccountChange(leavingRoom: false)
+            notificationsStore.resetForAccountChange()
+            appRouter.showNotifications = false
+        }
         self.artworkLoader = ArtworkLoader(client: authSession.client)
     }
 

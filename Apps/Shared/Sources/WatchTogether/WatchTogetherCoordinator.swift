@@ -223,9 +223,16 @@ final class WatchTogetherCoordinator {
         return overview.joinable
     }
 
-    /// Resets per-account state (sign-out, profile switch).
-    func resetForAccountChange() async {
-        await leave()
+    /// Resets per-account state (sign-out, profile switch). Signing out leaves the room first.
+    /// After a profile switch the server has already ended the old sign-in, so there is nothing to
+    /// send: the room drops this member by itself once its heartbeats stop.
+    func resetForAccountChange(leavingRoom: Bool = true) async {
+        if leavingRoom {
+            await leave()
+        } else {
+            session?.stop()
+            session = nil
+        }
         pendingRejoin = nil
         invites = []
         incomingInvite = nil

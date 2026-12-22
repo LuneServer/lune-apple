@@ -49,10 +49,13 @@ public final class AuthSession {
     public private(set) var airlockDevice: AirlockCredential?
 
     public let client: LuneClient
-    /// Runs before this session's server-side session is replaced or ended (profile switch, sign
-    /// out), while its tokens are still valid, e.g. to leave a Watch Together room. Server-side
-    /// state keyed by the session can't be cleaned up once the tokens have rotated.
+    /// Runs before this session's server-side session is ended (sign out), while its tokens are
+    /// still valid, e.g. to leave a Watch Together room. Server-side state keyed by the session
+    /// can't be cleaned up once the tokens are gone.
     public var willEndServerSession: (@MainActor () async -> Void)?
+    /// Runs once a profile switch has succeeded, before the new profile shows: drop what belongs
+    /// to the old one. The server has already ended the old sign-in, so nothing can be sent for it.
+    public var didSwitchProfile: (@MainActor () async -> Void)?
     private let tokenStore: TokenStore
     private var pollingTask: Task<Void, Never>?
 
@@ -390,7 +393,6 @@ public final class AuthSession {
     ) async throws -> UserDTO {
         cancelDevicePolling()
         lastError = nil
-        await willEndServerSession?()
         do {
             let tokenResponse = try await client.switchProfile(
                 profileID: profileID,
@@ -399,6 +401,8 @@ public final class AuthSession {
                 clientKind: "app",
                 clientName: clientName
             )
+            // Only now: a wrong PIN must leave the room, the notifications and the profile alone.
+            await didSwitchProfile?()
             currentSession = nil
             applyAuthenticatedUser(tokenResponse.user)
             return tokenResponse.user
