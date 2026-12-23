@@ -62,7 +62,7 @@ public struct RootView: View {
                         pairing: pairing,
                         systemInfo: info,
                         onUsePassword: {
-                            session.cancelDevicePolling()
+                            session.abandonDevicePairing()
                             showPasswordLogin = true
                         }
                     )

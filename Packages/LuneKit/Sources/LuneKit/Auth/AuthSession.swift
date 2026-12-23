@@ -435,6 +435,14 @@ public final class AuthSession {
         pollingTask = nil
     }
 
+    /// Drops the pairing code on screen, for signing in another way. Nobody waits for that code any
+    /// more, so coming back to the pairing screen asks for a new one instead of showing it again.
+    public func abandonDevicePairing() {
+        guard case .pairing = state else { return }
+        cancelDevicePolling()
+        state = .signedOut(systemInfo)
+    }
+
     /// Signs in with username, password, and optional TOTP/recovery code.
     public func login(
         username: String,
