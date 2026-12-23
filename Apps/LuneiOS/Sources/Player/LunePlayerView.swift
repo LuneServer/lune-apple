@@ -1051,7 +1051,7 @@ struct LunePlayerView: View {
         )
 
         do {
-            let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: capabilities)
+            let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: capabilities)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
                 playerState = .error(PlainMessages.somethingWrong)
                 return
@@ -1068,8 +1068,8 @@ struct LunePlayerView: View {
                 if let explicit = startPositionMS {
                     return explicit > 1000 ? Double(explicit) / 1000.0 : nil
                 }
-                if negotiated.resumePositionMS > 1000 {
-                    return Double(negotiated.resumePositionMS) / 1000.0
+                if resumeMS > 1000 {
+                    return Double(resumeMS) / 1000.0
                 }
                 return nil
             }()
@@ -1119,7 +1119,7 @@ struct LunePlayerView: View {
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
-                startPosition: negotiated.mode == "direct" ? resumeSeconds : nil,
+                startPosition: negotiated.mode == "remux" ? nil : resumeSeconds,
                 options: options,
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )

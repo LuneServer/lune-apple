@@ -1833,7 +1833,7 @@ struct AetherPlayerView: View {
         )
 
         do {
-            let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: caps)
+            let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: caps)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
                 playerState = .error(PlainMessages.somethingWrong)
                 return
@@ -1850,8 +1850,8 @@ struct AetherPlayerView: View {
                 if let explicit = startPositionMS {
                     return explicit > 1000 ? Double(explicit) / 1000.0 : nil
                 }
-                if negotiated.resumePositionMS > 1000 {
-                    return Double(negotiated.resumePositionMS) / 1000.0
+                if resumeMS > 1000 {
+                    return Double(resumeMS) / 1000.0
                 }
                 return nil
             }()
@@ -1905,7 +1905,7 @@ struct AetherPlayerView: View {
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
-                startPosition: negotiated.mode == "direct" ? resumeSec : nil,
+                startPosition: negotiated.mode == "remux" ? nil : resumeSec,
                 options: options,
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )

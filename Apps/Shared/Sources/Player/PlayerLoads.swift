@@ -88,3 +88,21 @@ final class PlayerLoads {
         return start
     }
 }
+
+extension LuneClient {
+    /// Negotiates a stream for AetherEngine, and says where in the title to start it.
+    ///
+    /// A converted stream counts from where the server began converting, so one begun at the resume
+    /// point would show, and save, 0:00 there. Asked for from the top instead, it covers the whole
+    /// title: the engine starts it at the resume point and its clock is the title's own.
+    func negotiateOnTitleClock(
+        itemID: String,
+        capabilities: ClientCapabilities
+    ) async throws -> (plan: PlaybackPlan, resumeMS: Int64) {
+        let plan = try await negotiatePlayback(itemID: itemID, capabilities: capabilities)
+        guard plan.mode == "transcode", plan.resumePositionMS > 0 else { return (plan, plan.resumePositionMS) }
+        var fromTheTop = capabilities
+        fromTheTop.startPositionMS = 0
+        return (try await negotiatePlayback(itemID: itemID, capabilities: fromTheTop), plan.resumePositionMS)
+    }
+}
