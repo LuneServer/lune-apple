@@ -313,7 +313,7 @@ struct LunePlayerView: View {
                         .transition(.opacity)
                 }
 
-                if let segment = activeSkipSegment {
+                if let segment = activeSkipSegment, !hasStoppedForGood {
                     skipPill(segment)
                 }
 
