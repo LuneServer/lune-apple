@@ -309,9 +309,12 @@ private struct WatchTogetherInviteSection: View, Equatable {
             }
         }
         .onChange(of: hereUserIDs.union(invitedUserIDs)) { before, now in
-            // Someone declined or left: they can be invited again.
+            // Once the room lists them, the room's own word counts: when they decline or leave, the
+            // row goes back to Invite in that same update. A second change to `sent` right behind it
+            // would not reach the row.
+            // Anyone else in a group who declines or leaves opens that group again.
             let gone = before.subtracting(now)
-            sent = sent.filter { $0.value.isDisjoint(with: gone) }
+            sent = sent.filter { !$0.value.isSubset(of: now) && $0.value.isDisjoint(with: gone) }
         }
     }
 
