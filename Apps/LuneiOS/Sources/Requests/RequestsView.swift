@@ -133,12 +133,12 @@ struct RequestsView: View {
                         } label: {
                             Text(model.tabLabel(for: tab, isAdmin: isAdmin))
                                 .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                .foregroundStyle(isSelected ? LuneColor.onAccent : LuneColor.ink)
+                                .foregroundStyle(isSelected ? LuneColor.onInkStrong : LuneColor.ink)
                                 .padding(.horizontal, 4)
                         }
                         if isSelected {
                             // Plain glass doesn't take the tint as its fill, which leaves dark text on dark.
-                            button.buttonStyle(.glassProminent).tint(LuneColor.accent)
+                            button.buttonStyle(.glassProminent).tint(LuneColor.inkStrong)
                                 .accessibilityAddTraits(.isSelected)
                         } else {
                             button.buttonStyle(.glass)
