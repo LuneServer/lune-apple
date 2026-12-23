@@ -725,6 +725,8 @@ struct ApproveDeviceView: View {
                         .font(.subheadline)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
+                        // The half-height sheet must not cut the warning down to one line.
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if outcome != nil {
