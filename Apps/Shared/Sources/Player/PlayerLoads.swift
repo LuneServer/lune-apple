@@ -72,7 +72,8 @@ final class PlayerLoads {
     /// How a change of quality should start `itemID`: from where it is, with the tracks in use, or
     /// while it is still loading, the way that load was going to.
     func reload(_ itemID: String, positionSeconds: Double, audioStreamIndex: Int?, subtitle: AetherSubtitleStart) -> PlayerStart {
-        guard hasLoaded(itemID) else { return retry(itemID, positionSeconds: 0) }
+        // A converted stream takes a while to show its first picture; until then the clock says 0.
+        guard hasLoaded(itemID), positionSeconds > 1 else { return retry(itemID, positionSeconds: 0) }
         return PlayerStart(
             itemID: itemID,
             positionMS: Int64(max(0, positionSeconds) * 1000),
