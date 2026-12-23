@@ -1526,19 +1526,21 @@ struct AetherPlayerView: View {
         guard let target = scrubTarget else { return }
         scrubTarget = nil
         guard togetherSync.mayControl() else { return }
-        pendingSeekTarget = target
+        // The engine starts the film over when told to play from its last half second.
+        let position = effectiveDuration > 1 ? min(target, effectiveDuration - 1) : target
+        pendingSeekTarget = position
         seekTask?.cancel()
         let inRoom = togetherSync.isActive
         seekTask = Task {
-            await seek(to: target)
-            if pendingSeekTarget == target {
+            await seek(to: position)
+            if pendingSeekTarget == position {
                 pendingSeekTarget = nil
             }
             // In a room, play goes through the room so everyone starts together.
             if !inRoom { engine?.play() }
         }
         if inRoom {
-            togetherSync.noteLocalSeek(to: target, immediate: true, thenPlay: true)
+            togetherSync.noteLocalSeek(to: position, immediate: true, thenPlay: true)
         }
     }
 
