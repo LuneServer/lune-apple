@@ -128,7 +128,7 @@ struct RequestsView: View {
                 HStack(spacing: 8) {
                     ForEach(model.availableTabs(isAdmin: isAdmin)) { tab in
                         let isSelected = model.activeTab == tab
-                        Button {
+                        let button = Button {
                             model.activeTab = tab
                         } label: {
                             Text(model.tabLabel(for: tab, isAdmin: isAdmin))
@@ -136,9 +136,13 @@ struct RequestsView: View {
                                 .foregroundStyle(isSelected ? LuneColor.onAccent : LuneColor.ink)
                                 .padding(.horizontal, 4)
                         }
-                        .buttonStyle(.glass)
-                        .tint(isSelected ? LuneColor.accent : nil)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        if isSelected {
+                            // Plain glass doesn't take the tint as its fill, which leaves dark text on dark.
+                            button.buttonStyle(.glassProminent).tint(LuneColor.accent)
+                                .accessibilityAddTraits(.isSelected)
+                        } else {
+                            button.buttonStyle(.glass)
+                        }
                     }
                 }
                 .padding(.horizontal, layout.horizontalInset)
