@@ -82,6 +82,8 @@ public struct LuneHeroPicture: View {
                 startPoint: .topTrailing,
                 endPoint: .bottomLeading
             )
+            // Gone by the foot, so no line shows where the band carries on below the picture.
+            .mask { LinearGradient(colors: [.black, .clear], startPoint: .center, endPoint: .bottom) }
         }
     }
 
