@@ -28,12 +28,13 @@ struct LibraryBrowseView: View {
     /// A trackpad or mouse is connected, or the pointer has hovered a poster.
     @State private var hasPointer = !GCMouse.mice().isEmpty
     @State private var contentWidth: CGFloat = 0
-    /// A count, as a new jump can start before the one it replaces has ended.
-    @State private var jumpsUnderway = 0
+    /// A count, as a new scroll can start before the one it replaces has ended.
+    @State private var movesUnderway = 0
 
     /// Narrower than this (Split View, Slide Over, a small Stage Manager window) the card would
     /// squeeze the wall to a couple of columns.
     private static let previewMinimumWidth: CGFloat = 900
+    private static let top = "top"
 
     private var showsPreviewCard: Bool {
         sizeClass == .regular && hasPointer && contentWidth >= Self.previewMinimumWidth
@@ -172,7 +173,9 @@ struct LibraryBrowseView: View {
     private var wall: some View {
         ScrollViewReader { scroll in
             titles
-                .environment(\.luneArtworkSizesAfterLayout, jumpsUnderway > 0)
+                .environment(\.luneArtworkSizesAfterLayout, movesUnderway > 0)
+                // A shorter list would leave the page blank, still scrolled past its end.
+                .onChange(of: filter) { Task { await move(to: Self.top, scroll: scroll) } }
                 .overlay(alignment: .trailing) {
                     // No room for the alphabet beside a landscape iPhone's wall.
                     if let letters = model.letters, !model.entries.isEmpty, verticalSizeClass != .compact {
@@ -189,19 +192,24 @@ struct LibraryBrowseView: View {
         let id = await model.firstEntry(of: letter, client: session.client)
         guard !Task.isCancelled else { return }
         if let id {
-            jumpsUnderway += 1
-            defer { jumpsUnderway -= 1 }
-            // The wall has to take in the new titles before it can scroll to one; the second time
-            // corrects for rows it had only guessed the height of.
-            for _ in 0..<2 {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled else { return }
-                scroll.scrollTo(id, anchor: .top)
-            }
-            try? await Task.sleep(for: .milliseconds(100))
+            await move(to: id, scroll: scroll)
         } else if model.loadMoreFailed {
             router.showNotice("Couldn\u{2019}t load titles under \(TitleLetters.glyph(letter)). Try again.")
         }
+    }
+
+    /// Every scroll made in code goes through here: see `luneArtworkSizesAfterLayout`.
+    private func move(to id: String, scroll: ScrollViewProxy) async {
+        movesUnderway += 1
+        defer { movesUnderway -= 1 }
+        // The wall has to take in the new titles before it can scroll to one; the second time
+        // corrects for rows it had only guessed the height of.
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            scroll.scrollTo(id, anchor: .top)
+        }
+        try? await Task.sleep(for: .milliseconds(100))
     }
 
     private var titles: some View {
@@ -251,6 +259,7 @@ struct LibraryBrowseView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 32)
+            .id(Self.top)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         // The strip stands where the indicator would.
