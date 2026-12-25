@@ -74,7 +74,7 @@ struct WatchTogetherPeopleView: View {
                     .foregroundStyle(LuneColor.ink)
                     .lineLimit(1)
 
-                Text("Save favourites by username and group people together for one-tap room invites.")
+                Text("Save favorites by username and group people together for one-tap room invites.")
                     .font(LuneFont.body)
                     .foregroundStyle(LuneColor.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -83,7 +83,7 @@ struct WatchTogetherPeopleView: View {
 
             if data != nil {
                 HStack(spacing: 10) {
-                    LuneGlassPill(favouriteCount == 1 ? "1 favourite" : "\(favouriteCount) favourites")
+                    LuneGlassPill(favouriteCount == 1 ? "1 favorite" : "\(favouriteCount) favorites")
                     LuneGlassPill(groupCount == 1 ? "1 group" : "\(groupCount) groups")
                 }
             }
@@ -118,7 +118,7 @@ struct WatchTogetherPeopleView: View {
         Form {
             if let data {
                 Section {
-                    SettingsSectionHeader("Add favourite")
+                    SettingsSectionHeader("Add favorite")
 
                     TextField("Exact username", text: $usernameInput)
                         .textInputAutocapitalization(.never)
@@ -130,17 +130,18 @@ struct WatchTogetherPeopleView: View {
                         .listRowBackground(Color.clear)
 
                     Button {
+                        guard !isAddingPerson else { return }
                         Task { await addPerson() }
                     } label: {
                         HStack {
-                            Label(isAddingPerson ? "Adding…" : "Add favourite", systemImage: "person.badge.plus")
+                            Label(isAddingPerson ? "Adding…" : "Add favorite", systemImage: "person.badge.plus")
                             Spacer()
                             if isAddingPerson { ProgressView() }
                         }
                     }
-                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingPerson)
+                    .disabled(usernameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isAddingPerson)
 
-                    SettingsSectionFooter("Enter someone’s exact username on this server to star them as a favourite.")
+                    SettingsSectionFooter("Enter someone’s exact username on this server to star them as a favorite.")
                 }
 
                 Section {
@@ -171,7 +172,7 @@ struct WatchTogetherPeopleView: View {
                         }
                     }
 
-                    SettingsSectionFooter("Select a person to add or remove them from your favourites.")
+                    SettingsSectionFooter("Select a person to add or remove them from your favorites.")
                 }
 
                 Section {
@@ -187,7 +188,7 @@ struct WatchTogetherPeopleView: View {
 
                     if data.groups.isEmpty {
                         Text(data.people.isEmpty
-                             ? "Add a favourite or watch with someone first to create a group."
+                             ? "Add a favorite or watch with someone first to create a group."
                              : "Save a group to invite several people at once.")
                             .foregroundStyle(.secondary)
                     } else {
@@ -263,7 +264,7 @@ struct WatchTogetherPeopleView: View {
             try await session.client.setTogetherFavourite(userID: person.userID, favourite: !person.favourite)
             await load()
         } catch {
-            errorMessage = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t update favourite.")
+            errorMessage = WatchTogetherCoordinator.message(for: error, fallback: "Couldn’t update favorite.")
         }
     }
 }
@@ -389,6 +390,7 @@ private struct WatchTogetherGroupEditorView: View {
 
             Section {
                 Button {
+                    guard !isBusy else { return }
                     Task { await save() }
                 } label: {
                     HStack {
@@ -397,23 +399,23 @@ private struct WatchTogetherGroupEditorView: View {
                         if isBusy { ProgressView() }
                     }
                 }
-                .disabled(trimmedName.isEmpty || isBusy)
+                .disabled(trimmedName.isEmpty && !isBusy)
 
                 if existing != nil {
                     Button(role: .destructive) {
+                        guard !isBusy else { return }
                         Task { await deleteGroup() }
                     } label: {
                         Label("Delete group", systemImage: "trash")
                     }
-                    .disabled(isBusy)
                 }
 
                 Button(role: .cancel) {
+                    guard !isBusy else { return }
                     dismiss()
                 } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
-                .disabled(isBusy)
             }
         }
         .formStyle(.grouped)

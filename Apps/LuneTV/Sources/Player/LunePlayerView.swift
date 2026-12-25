@@ -54,7 +54,8 @@ public struct LunePlayerView: View {
     /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private func upNextPhase(for controller: PlaybackController) -> UpNextPhase? {
-        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed,
+              !controller.status.isStoppedForGood else { return nil }
         if playbackEnded { return .ended }
         return controller.isInClosingCredits ? .credits : nil
     }
@@ -77,8 +78,7 @@ public struct LunePlayerView: View {
         upNextCountdown = nil
         controller.cancelAutoSkip()
         if phase == .ended {
-            controller.stop()
-            router.dismissPlayback()
+            router.dismissPlayback(afterSaving: controller.stop())
         }
     }
 
@@ -224,7 +224,7 @@ public struct LunePlayerView: View {
                     // Up Next counts down over the last frame, then plays the next episode.
                     playbackEnded = true
                 } else {
-                    router.dismissPlayback()
+                    router.dismissPlayback(afterSaving: controller.stop())
                 }
             }
         }
@@ -243,7 +243,7 @@ public struct LunePlayerView: View {
             EmptyView()
         case .failed(let message):
             errorRecoveryCard(
-                title: "Playback error",
+                title: "Couldn’t play this",
                 message: message,
                 canRetry: true,
                 controller: controller
@@ -251,7 +251,7 @@ public struct LunePlayerView: View {
         case .stoppedByAdmin:
             errorRecoveryCard(
                 title: "Playback stopped",
-                message: "This stream was stopped by a server administrator.",
+                message: "The person who runs this server stopped it.",
                 canRetry: false,
                 controller: controller
             )
@@ -299,23 +299,15 @@ public struct LunePlayerView: View {
                 GlassEffectContainer(spacing: 16) {
                     HStack(spacing: 16) {
                         if canRetry {
-                            LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
+                            LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
                                 Task {
-                                    await controller.load(
-                                        itemID: activeItemID,
-                                        startPositionMS: Int64(controller.currentTimeSec * 1000.0),
-                                        audioStreamIndex: controller.selectedAudioIndex,
-                                        subtitleIndex: controller.selectedSubtitleIndex,
-                                        burnSubtitleStreamIndex: controller.burnSubtitleStreamIndex,
-                                        maxBitrate: selectedMaxBitrate
-                                    )
+                                    await controller.retry()
                                 }
                             }
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
-                            controller.stop()
-                            router.dismissPlayback()
+                            router.dismissPlayback(afterSaving: controller.stop())
                         }
                     }
                 }
@@ -336,6 +328,7 @@ public struct LunePlayerView: View {
             activeController = created
         }
 
+        activeController.isAdmin = session.currentUser?.isAdmin == true
         activeItemID = request.itemID
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
@@ -358,8 +351,9 @@ public struct LunePlayerView: View {
         if request.subtitleID == PlaybackLaunchRequest.subtitlesOffID {
             await activeController.selectSubtitle(index: nil)
         }
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, activeItemID == request.itemID {
             itemDetail = loaded
+            activeController.noteOpened(alreadyWatched: loaded.progress?.completed == true)
             if activeTitle == nil {
                 activeTitle = loaded.title
             }
@@ -380,8 +374,9 @@ public struct LunePlayerView: View {
             startPositionMS: 0,
             maxBitrate: selectedMaxBitrate
         )
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, activeItemID == next.id {
             itemDetail = loaded
+            controller.noteOpened(alreadyWatched: loaded.progress?.completed == true)
         }
     }
 }

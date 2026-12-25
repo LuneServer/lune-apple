@@ -26,6 +26,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var prefs = UserPreferences()
+    /// `prefs` as last saved or sent, to tell what a change changed.
+    @State private var sentPrefs = UserPreferences()
     @State private var didLoadPrefs = false
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     @State private var errorMessage: String?
@@ -34,6 +36,8 @@ struct SettingsView: View {
     @State private var showAirlockPair = false
     @State private var airlockEnabled = false
     @State private var confirmSignOut = false
+    @State private var confirmSwitchServer = false
+    @State private var showPasswordForm = false
     @State private var confirmForgetServer = false
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
     @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
@@ -74,6 +78,9 @@ struct SettingsView: View {
             .sheet(isPresented: $showAvatarPicker) {
                 ProfileIconPickerSheet()
             }
+            .sheet(isPresented: $showPasswordForm) {
+                ChangePasswordView()
+            }
             .sheet(isPresented: $showApproveDevice) {
                 ApproveDeviceView()
             }
@@ -81,7 +88,7 @@ struct SettingsView: View {
                 AirlockPairDeviceView()
             }
             .task {
-                // "Pair a Device" only makes sense on servers running Airlock.
+                // "Pair a device" only makes sense on servers running Airlock.
                 airlockEnabled = (try? await session.client.airlockStatus())?.enabled ?? false
             }
             .alert("Couldn't save", isPresented: Binding(
@@ -93,13 +100,14 @@ struct SettingsView: View {
                 Text(errorMessage ?? "")
             }
         }
+        .appNotices(router)
         .onAppear {
-            guard !didLoadPrefs, let current = session.currentUser?.preferences else { return }
-            prefs = current
+            guard !didLoadPrefs, session.currentUser != nil else { return }
+            showSavedPreferences()
             didLoadPrefs = true
         }
         .onChange(of: session.currentUser?.preferences) { _, updated in
-            if let updated { prefs = updated }
+            if updated != nil { showSavedPreferences() }
         }
     }
 
@@ -132,6 +140,15 @@ struct SettingsView: View {
             } label: {
                 Label("Switch profile", systemImage: "person.2")
             }
+
+            // Kids and household profiles sign in through their owner and have no password.
+            if !user.isKids, !user.isManaged {
+                Button {
+                    showPasswordForm = true
+                } label: {
+                    Label("Change password", systemImage: "key")
+                }
+            }
         }
     }
 
@@ -145,7 +162,7 @@ struct SettingsView: View {
         } header: {
             Text("Display")
         } footer: {
-            Text("Match System follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
+            Text("Match system follows Settings ▸ Display & Brightness. Playback and artwork banners always stay dark.")
         }
     }
 
@@ -263,7 +280,7 @@ struct SettingsView: View {
                     Text(size.displayName).tag(size)
                 }
             }
-            Picker("Colour", selection: styleBinding(\.color)) {
+            Picker("Color", selection: styleBinding(\.color)) {
                 ForEach(SubtitleStyle.Color.allCases) { color in
                     Text(color.displayName).tag(color)
                 }
@@ -371,7 +388,7 @@ struct SettingsView: View {
             }
         } footer: {
             Text(airlockEnabled
-                ? "Pair a Device gives a TV or phone outside your home one code that lets it in and signs it in. Sign In an Apple TV approves the code an Apple TV shows."
+                ? "Pair a device gives a TV or phone outside your home one code that lets it in and signs it in. Sign in an Apple TV approves the code an Apple TV shows."
                 : "Enter the code your Apple TV shows to sign it in to this account.")
         }
     }
@@ -391,7 +408,14 @@ struct SettingsView: View {
                 }
             }
             Button("Switch server") {
-                Task { await session.signOut(disconnectServer: true) }
+                confirmSwitchServer = true
+            }
+            .confirmationDialog("Switch server?", isPresented: $confirmSwitchServer, titleVisibility: .visible) {
+                Button("Switch server") {
+                    Task { await session.signOut(disconnectServer: true) }
+                }
+            } message: {
+                Text("Signs you out here. You’ll need to sign in again, on this server too.")
             }
             Button("Forget this server", role: .destructive) {
                 confirmForgetServer = true
@@ -478,15 +502,25 @@ struct SettingsView: View {
     }
 
     private func save() {
-        let snapshot = prefs
+        let base = sentPrefs
+        let edited = prefs
+        sentPrefs = edited
         Task {
             do {
-                _ = try await session.updatePreferences(snapshot)
-                router.notifyLibraryMutation()
+                try await session.changePreferences(from: base, to: edited)
+                if edited.changesLoadedPages(from: base) { router.notifyLibraryMutation() }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
+                showSavedPreferences()
             }
         }
+    }
+
+    /// Shows what the server has, plus anything still being saved.
+    private func showSavedPreferences() {
+        guard let current = session.currentPreferences else { return }
+        prefs = current
+        sentPrefs = current
     }
 }
 
@@ -628,7 +662,7 @@ struct AirlockPairDeviceView: View {
         } catch let error as LuneAPIError where error.httpStatus == 403 {
             errorMessage = "This account already has the most devices the server allows. Remove one on the web, then try again."
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
         isLoading = false
     }
@@ -691,6 +725,8 @@ struct ApproveDeviceView: View {
                         .font(.subheadline)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
+                        // The half-height sheet must not cut the warning down to one line.
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if outcome != nil {
@@ -815,7 +851,7 @@ struct ApproveDeviceView: View {
             let device = try await session.client.lookupDevice(userCode: code)
             withAnimation { pending = device }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 
@@ -837,7 +873,7 @@ struct ApproveDeviceView: View {
                 withAnimation { outcome = .denied }
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
     }
 }

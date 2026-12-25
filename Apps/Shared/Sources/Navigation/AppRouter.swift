@@ -70,6 +70,8 @@ public final class AppRouter {
     /// tvOS 27+: Notifications is a footer button that opens full screen rather than a tab.
     public var showNotifications: Bool = false
     public var libraryRefreshEpoch: Int = 0
+    /// The short line on screen now, if any (`showNotice`).
+    var notice: AppNotice?
     /// Queued deep link (e.g. from the tvOS Top Shelf) consumed once the signed-in shell is ready.
     public var pendingDeepLink: TopShelfDeepLink?
 
@@ -99,6 +101,26 @@ public final class AppRouter {
     public func dismissPlayback() {
         activePlayback = nil
         bumpRefreshEpoch()
+    }
+
+    /// Closes the player and reloads the lists once the last position is saved, so Continue
+    /// Watching has the new one. A slow save doesn't hold everything else up: they reload after a
+    /// few seconds, and once more when it is done.
+    public func dismissPlayback(afterSaving save: Task<Void, Never>?) {
+        activePlayback = nil
+        guard let save else {
+            bumpRefreshEpoch()
+            return
+        }
+        let early = Task {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { bumpRefreshEpoch() }
+        }
+        Task {
+            await save.value
+            early.cancel()
+            bumpRefreshEpoch()
+        }
     }
 
     public func notifyLibraryMutation() {

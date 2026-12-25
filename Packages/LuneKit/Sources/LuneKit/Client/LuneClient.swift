@@ -225,9 +225,17 @@ public actor LuneClient {
         return octets.count == 4 ? octets : nil
     }
 
+    /// The sign-in, if it belongs to the server requests go to now. After a change of address the
+    /// old one may still be here (that server may only be off), and must never reach the new one.
+    private var credentialsForCurrentServer: StoredCredentials? {
+        guard let credentials, isSameOrigin(credentials.serverURL) else { return nil }
+        return credentials
+    }
+
     /// Returns a valid Bearer access token, proactively refreshing if within 120 seconds of expiry.
+    /// Every token the client sends comes from here or from `performCoalescedRefresh`.
     public func validAccessToken(forceRefresh: Bool = false) async throws -> String {
-        guard let creds = credentials else {
+        guard let creds = credentialsForCurrentServer else {
             throw LuneAPIError.unauthenticated
         }
         if forceRefresh || creds.expiresAt.timeIntervalSinceNow < 120 {
@@ -481,8 +489,10 @@ public actor LuneClient {
         try await send(method: "GET", path: "/healthz", authenticated: false)
     }
 
+    private static let systemInfoPath = "/api/v1/system/info"
+
     public func systemInfo() async throws -> SystemInfo {
-        let info: SystemInfo = try await send(method: "GET", path: "/api/v1/system/info", authenticated: false)
+        let info: SystemInfo = try await send(method: "GET", path: Self.systemInfoPath, authenticated: false)
         guard info.brand == "Lune" else {
             throw LuneAPIError.notLuneServer(info.brand)
         }
@@ -565,10 +575,6 @@ public actor LuneClient {
         )
         await applyTokenResponse(token)
         return token
-    }
-
-    public func refresh(refreshToken: String) async throws -> TokenResponse {
-        try await performCoalescedRefresh(expectedRefreshToken: refreshToken)
     }
 
     @discardableResult
@@ -668,13 +674,17 @@ public actor LuneClient {
     }
 
     public func series(query: SeriesListQuery = SeriesListQuery()) async throws -> [SeriesSummaryDTO] {
-        let response: ListSeriesResponse = try await send(
+        try await seriesList(query: query).series
+    }
+
+    /// `series(query:)` with the list's first letters, when asked for and the server has them.
+    public func seriesList(query: SeriesListQuery) async throws -> ListSeriesResponse {
+        try await send(
             method: "GET",
             path: "/api/v1/series",
             queryItems: query.queryItems(),
             authenticated: true
         )
-        return response.series
     }
 
     public func seriesDetail(libraryID: String? = nil, title: String) async throws -> SeriesDetailDTO {
@@ -864,14 +874,25 @@ public actor LuneClient {
         case studio
     }
 
+    /// One answer of `discoverLocal`: every series (with the first page only) and a page of the rest.
+    public struct LocalDiscoverPage: Sendable {
+        public let series: [SeriesSummaryDTO]
+        public let items: [MediaItemSummaryDTO]
+        /// Where the next page starts; nil at the end of the list.
+        public let nextOffset: Int?
+    }
+
+    /// Titles of one genre, person or studio across the libraries. Series come whole with the page
+    /// at offset 0; episodes are left out, since their series stands for them.
     public func discoverLocal(
         kind: LocalDiscoverKind,
         value: String,
         sort: String = "title",
-        limit: Int = 50
-    ) async throws -> (series: [SeriesSummaryDTO], items: [MediaItemSummaryDTO]) {
+        limit: Int = 50,
+        offset: Int = 0
+    ) async throws -> LocalDiscoverPage {
         var seriesQuery = SeriesListQuery(sort: sort)
-        var itemQuery = MediaListQuery(sort: sort, limit: limit)
+        var itemQuery = MediaListQuery(standalone: true, sort: sort, limit: limit, offset: offset)
         switch kind {
         case .genre:
             seriesQuery.genre = value
@@ -883,51 +904,73 @@ public actor LuneClient {
             seriesQuery.studio = value
             itemQuery.studio = value
         }
-        async let seriesResult = series(query: seriesQuery)
+        async let seriesResult = offset == 0 ? series(query: seriesQuery) : []
         async let itemsResult = items(query: itemQuery)
         let (foundSeries, foundItems) = try await (seriesResult, itemsResult)
-        let seriesKeys = Set(foundSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
-        let filteredItems = foundItems.items.filter { item in
-            if item.kind == "episode" {
-                guard let st = item.seriesTitle, !st.isEmpty else { return false }
-                return !seriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
-            }
-            return true
-        }
+        let filteredItems = foundItems.items.filter { $0.kind != "episode" }
+        let end = offset + foundItems.items.count
+        let nextOffset = foundItems.items.isEmpty || end >= foundItems.total ? nil : end
 
         // Workaround for Lune servers whose Go `json.Marshal` HTML-escaped `&`, `<`, or `>`
         // as `\u0026` / `\u003c` / `\u003e` inside `genres_json`, causing server-side `LIKE`
         // filters for genres like "Action & Adventure" or "Sci-Fi & Fantasy" to return empty.
-        if foundSeries.isEmpty,
-           filteredItems.isEmpty,
+        if offset == 0,
+           foundItems.total == 0,
+           foundSeries.isEmpty,
            kind == .genre,
            value.contains(where: { $0 == "&" || $0 == "<" || $0 == ">" }) {
             let trimmedTarget = value.trimmingCharacters(in: .whitespacesAndNewlines)
             async let allSeriesResult = series(query: SeriesListQuery(sort: sort))
-            async let allItemsResult = items(query: MediaListQuery(sort: sort, limit: max(limit, 200)))
+            async let allItemsResult = items(query: MediaListQuery(standalone: true, sort: sort, limit: 200))
             let (allSeries, allItems) = try await (allSeriesResult, allItemsResult)
 
             let matchedSeries = allSeries.filter { s in
                 (s.genres ?? []).contains { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }
             }
-            let matchedSeriesKeys = Set(matchedSeries.map { "\($0.libraryID)::\($0.title.lowercased())" })
             let matchedItems = allItems.items.filter { item in
                 guard (item.genres ?? []).contains(where: { $0.caseInsensitiveCompare(trimmedTarget) == .orderedSame }) else {
                     return false
                 }
-                if item.kind == "episode" {
-                    guard let st = item.seriesTitle, !st.isEmpty else { return false }
-                    return !matchedSeriesKeys.contains("\(item.libraryID)::\(st.lowercased())")
-                }
-                return true
+                return item.kind != "episode"
             }
-            return (matchedSeries, matchedItems)
+            return LocalDiscoverPage(series: matchedSeries, items: matchedItems, nextOffset: nil)
         }
 
-        return (foundSeries, filteredItems)
+        return LocalDiscoverPage(series: foundSeries, items: filteredItems, nextOffset: nextOffset)
     }
 
     // MARK: - 7. User Profile & Preferences
+
+    public enum ChangePasswordError: Error {
+        case wrongPassword
+    }
+
+    private struct ChangePasswordBody: Encodable, Sendable {
+        let currentPassword: String
+        let newPassword: String
+
+        enum CodingKeys: String, CodingKey {
+            case currentPassword = "current_password"
+            case newPassword = "new_password"
+        }
+    }
+
+    private struct ChangePasswordAnswer: Decodable, Sendable {}
+
+    /// Changes the signed-in person's password. The server signs out their other devices and keeps
+    /// this one. Throws `ChangePasswordError.wrongPassword` when `current` isn't their password.
+    public func changePassword(current: String, new: String) async throws {
+        do {
+            let _: ChangePasswordAnswer = try await send(
+                method: "POST",
+                path: "/api/v1/users/me/password",
+                body: ChangePasswordBody(currentPassword: current, newPassword: new),
+                authenticated: true
+            )
+        } catch let error as LuneAPIError where error.isWrongPassword {
+            throw ChangePasswordError.wrongPassword
+        }
+    }
 
     public func userProfile() async throws -> UserProfileDTO {
         try await send(method: "GET", path: "/api/v1/users/me", authenticated: true)
@@ -974,6 +1017,33 @@ public actor LuneClient {
             path: "/api/v1/items/\(encodePathSegment(itemID))/progress",
             authenticated: true
         )
+    }
+
+    /// Asks the server why a stream ended at `positionMS`, on the stream's own signed address.
+    /// nil unless it has proven a fault: it isn't sure, takes too long, or is too old to know.
+    public func streamFailure(streamPath: String, positionMS: Int64, timeout: TimeInterval = 5) async -> StreamFailure? {
+        guard let url = resolveURL(streamPath) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(String(max(0, positionMS)), forHTTPHeaderField: "X-Lune-Explain-At")
+        // An older server answers with the film itself: ask for one byte, and read none.
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let prepared = withAirlockHeader(request)
+        let session = session
+        return await withTaskGroup(of: StreamFailure?.self) { group in
+            group.addTask {
+                guard let (bytes, response) = try? await session.bytes(for: prepared) else { return nil }
+                bytes.task.cancel()
+                return StreamFailure(header: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Lune-Stream-Failure"))
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let answer = await group.next() ?? nil
+            group.cancelAll()
+            return answer
+        }
     }
 
     @discardableResult
@@ -1159,11 +1229,13 @@ public actor LuneClient {
     public func listRequests(
         scope: String? = nil,
         status: String? = nil,
-        limit: Int = 100
+        limit: Int = 100,
+        offset: Int = 0
     ) async throws -> ListRequestsResponse {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(min(200, max(1, limit))))]
         if let scope, !scope.isEmpty { items.append(.init(name: "scope", value: scope)) }
         if let status, !status.isEmpty { items.append(.init(name: "status", value: status)) }
+        if offset > 0 { items.append(.init(name: "offset", value: String(offset))) }
         return try await send(
             method: "GET",
             path: "/api/v1/requests",
@@ -1189,6 +1261,32 @@ public actor LuneClient {
         try await sendNoContent(
             method: "DELETE",
             path: "/api/v1/requests/\(encodePathSegment(id))",
+            authenticated: true
+        )
+    }
+
+    private struct EmptyBody: Encodable, Sendable {}
+
+    private struct DeclineBody: Encodable, Sendable {
+        let note: String?
+    }
+
+    /// Admins only: the server answers 403 to anyone else.
+    public func approveRequest(id: String) async throws -> MediaRequestDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/admin/requests/\(encodePathSegment(id))/approve",
+            body: EmptyBody(),
+            authenticated: true
+        )
+    }
+
+    /// Admins only. `note` is shown to the person who asked.
+    public func declineRequest(id: String, note: String? = nil) async throws -> MediaRequestDTO {
+        try await send(
+            method: "POST",
+            path: "/api/v1/admin/requests/\(encodePathSegment(id))/decline",
+            body: DeclineBody(note: note),
             authenticated: true
         )
     }
@@ -1427,12 +1525,18 @@ public actor LuneClient {
         id: String,
         status: TogetherLocalStatus,
         positionMS: Int64,
-        epoch: UInt64
+        epoch: UInt64,
+        playbackFailed: Bool = false
     ) async throws -> TogetherHeartbeatAck {
         try await send(
             method: "POST",
             path: "/api/v1/together/\(encodePathSegment(id))/heartbeat",
-            body: TogetherHeartbeatRequest(status: status, positionMS: max(0, positionMS), epoch: epoch),
+            body: TogetherHeartbeatRequest(
+                status: status,
+                positionMS: max(0, positionMS),
+                epoch: epoch,
+                playbackFailed: playbackFailed ? true : nil
+            ),
             authenticated: true
         )
     }
@@ -1621,7 +1725,14 @@ public actor LuneClient {
         }
 
         let task = Task<TokenResponse, Error> {
+            guard self.credentialsForCurrentServer?.refreshToken == expectedRefreshToken else {
+                throw LuneAPIError.unauthenticated
+            }
             let response: TokenResponse = try await self.sendUnauthenticatedRefresh(refreshToken: expectedRefreshToken)
+            // Signed out, or on to another server, while this was on its way: not to be brought back.
+            guard self.credentialsForCurrentServer?.refreshToken == expectedRefreshToken else {
+                throw LuneAPIError.unauthenticated
+            }
             await self.applyTokenResponse(response)
             return response
         }
@@ -1633,7 +1744,8 @@ public actor LuneClient {
             return result
         } catch {
             refreshTask = nil
-            if let apiError = error as? LuneAPIError, apiError.httpStatus == 401 {
+            if let apiError = error as? LuneAPIError, apiError.httpStatus == 401,
+               credentialsForCurrentServer?.refreshToken == expectedRefreshToken {
                 await setCredentials(nil)
                 onSessionInvalidated?()
             }
@@ -1774,6 +1886,9 @@ public actor LuneClient {
 
         let (data, response) = try await executeDataRequest(request)
 
+        // A wrong password in the request is not an old sign-in: refreshing and sending it again would
+        // count as a second wrong try.
+        let isWrongPassword = response.statusCode == 401 && LuneAPIError.isWrongPassword(data)
         // A PIN / owner-approval 401 is answered by the user, not by refreshing tokens.
         let isPINChallenge = response.statusCode == 401 && (
             LuneAPIError.profileAuthChallenge(in: response) != nil
@@ -1782,7 +1897,7 @@ public actor LuneClient {
                 .lowercased() == "true"
         )
 
-        if authenticated, response.statusCode == 401, !isPINChallenge, let creds = credentials {
+        if authenticated, response.statusCode == 401, !isPINChallenge, !isWrongPassword, let creds = credentialsForCurrentServer {
             let newToken: String
             if let existingRefresh = refreshTokenAtAttempt, existingRefresh != creds.refreshToken {
                 // Another concurrent request already rotated the tokens.
@@ -1848,6 +1963,10 @@ public actor LuneClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if normalizedPath == Self.systemInfoPath {
+            // The first thing asked at launch: a server that is off shouldn't hold the splash a minute.
+            request.timeoutInterval = 12
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bodyData {
             request.httpBody = bodyData
@@ -1871,10 +1990,10 @@ public actor LuneClient {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch is CancellationError {
+        } catch where error.isCancellation {
             throw CancellationError()
         } catch {
-            throw LuneAPIError.networkError(error.localizedDescription)
+            throw LuneAPIError.networkError(error.plainMessage ?? PlainMessages.cannotReachServer)
         }
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LuneAPIError.invalidResponse

@@ -201,7 +201,7 @@ struct ServerConnectView: View {
             do {
                 _ = try await session.connect(to: trimmed)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isConnecting = false
         }
@@ -241,7 +241,7 @@ struct SignInView: View {
                 .padding(.bottom, 4)
             } content: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
+                    Text(requiresTOTP ? "Two-step sign-in" : "Sign in to Lune")
                         .font(LuneFont.onboardingTitle)
                         .tracking(LuneFont.Tracking.onboardingTitle)
                         .foregroundStyle(LuneColor.ink)
@@ -316,7 +316,7 @@ struct SignInView: View {
                         if isSigningIn {
                             ProgressView().tint(LuneColor.onAccent)
                         }
-                        Text(isSigningIn ? "Signing In…" : (requiresTOTP ? "Verify & sign in" : "Sign in"))
+                        Text(isSigningIn ? "Signing in…" : (requiresTOTP ? "Verify & sign in" : "Sign in"))
                         if !isSigningIn {
                             Image(systemName: "arrow.right")
                         }
@@ -396,10 +396,10 @@ struct SignInView: View {
                 if apiError.isTOTPRequired && !requiresTOTP {
                     requiresTOTP = true
                 } else {
-                    errorMessage = apiError.localizedDescription
+                    errorMessage = apiError.plainMessage
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSigningIn = false
         }
@@ -445,11 +445,11 @@ struct ServerNoticeView: View {
                             .font(.subheadline)
                             .foregroundStyle(LuneColor.inkSecondary)
                     case let .totpEnrollment(user):
-                        Text("Enable 2FA for \(user.displayName)")
+                        Text("Turn on two-step sign-in for \(user.displayName)")
                             .font(LuneFont.onboardingTitle)
                             .tracking(LuneFont.Tracking.onboardingTitle)
                             .foregroundStyle(LuneColor.ink)
-                        Text("Your server administrator requires two-factor authentication. Open Lune in Safari to enroll your authenticator app, then come back.")
+                        Text("This server asks for two-step sign-in. Open Lune in Safari, turn it on there, then come back.")
                             .font(.subheadline)
                             .foregroundStyle(LuneColor.inkSecondary)
                     }
@@ -507,7 +507,7 @@ struct ServerNoticeView: View {
 
     private var checkTitle: String {
         if case .needsSetup = kind { return "Check again" }
-        return "I've enrolled 2FA"
+        return "I've turned it on"
     }
 
     private var secondaryTitle: String {
@@ -525,7 +525,7 @@ struct ServerNoticeView: View {
                 do {
                     try await session.refreshUser()
                 } catch {
-                    errorMessage = error.localizedDescription
+                    errorMessage = error.plainMessage
                 }
             }
             isChecking = false
@@ -656,7 +656,7 @@ struct AirlockPairingView: View {
             do {
                 try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
                 // A device-limit refusal leaves the code unused: keep it so it can be retried
                 // after a slot is freed. Any other failure means the code is spent or wrong.
                 if error as? AirlockPairError != .deviceLimitReached {
@@ -705,6 +705,61 @@ struct AirlockPendingApprovalView: View {
         }
         .task {
             await session.waitForAirlockApproval()
+        }
+    }
+}
+
+// MARK: - Server Unreachable
+
+/// Shown instead of the sign-in screen when someone is signed in but their server doesn't answer.
+/// It keeps trying by itself and carries on as soon as the server is back.
+struct ServerUnreachableView: View {
+    let serverURL: URL
+
+    @Environment(AuthSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isTrying = false
+
+    var body: some View {
+        ZStack {
+            OnboardingBackground()
+            OnboardingColumn {
+                LuneLockup(markSize: 48, showTagline: false, layout: .stacked)
+            } content: {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Can’t reach your server")
+                        .font(LuneFont.onboardingTitle)
+                        .tracking(LuneFont.Tracking.onboardingTitle)
+                        .foregroundStyle(LuneColor.ink)
+                    Text("You’re still signed in to \(serverURL.host() ?? serverURL.absoluteString). Check that the server is on and this device is online. Lune keeps trying and carries on by itself.")
+                        .font(.subheadline)
+                        .foregroundStyle(LuneColor.inkSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                LunePrimaryButton(isTrying ? "Trying…" : "Try again", systemImage: "arrow.clockwise") {
+                    tryAgain()
+                }
+
+                Button("Use a different server") {
+                    session.leaveUnreachableServer()
+                }
+                .font(.subheadline.weight(.medium))
+                .tint(LuneColor.inkSecondary)
+            }
+        }
+        .task { await session.waitForServer() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { tryAgain() }
+        }
+    }
+
+    private func tryAgain() {
+        guard !isTrying else { return }
+        isTrying = true
+        Task {
+            await session.retryConnection()
+            isTrying = false
         }
     }
 }

@@ -19,7 +19,7 @@ struct SeriesDetailView: View {
     @State private var similar: SimilarItemsResponse?
     @State private var selectedSeasonNumber: Int?
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
     @State private var inWatchlist = false
     @State private var isFavorite = false
     @State private var isMutating = false
@@ -79,10 +79,10 @@ struct SeriesDetailView: View {
                 LoadingStateView(message: "Loading \(seriesTitle)…")
             } else {
                 MessageStateView(
-                    title: "Couldn't load \(seriesTitle)",
-                    message: errorMessage ?? "Something went wrong.",
+                    title: loadFailure?.heading ?? "Couldn’t load this title",
+                    message: loadFailure?.message ?? PlainMessages.somethingWrong,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try again"
+                    actionTitle: loadFailure?.isFinal == true ? nil : "Try again"
                 ) {
                     Task { await loadData() }
                 }
@@ -179,7 +179,7 @@ struct SeriesDetailView: View {
     }
 
     private func hero(_ detail: SeriesDetailDTO) -> some View {
-        DetailHeroBand(artworkPath: detail.backdropURL ?? detail.posterURL, fallbackTitle: detail.title) {
+        DetailHeroBand(backdropPath: detail.backdropURL, posterPath: detail.posterURL, fallbackTitle: detail.title) {
             DetailTitle(title: detail.title, originalTitle: detail.originalTitle)
 
             MetadataRow(
@@ -376,7 +376,7 @@ struct SeriesDetailView: View {
 
     private func loadData() async {
         if detail == nil { isLoading = true }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.seriesDetail(libraryID: libraryID, title: seriesTitle)
             detail = loaded
@@ -399,7 +399,7 @@ struct SeriesDetailView: View {
             }
         } catch {
             guard !error.isCancellation else { return }
-            errorMessage = error.localizedDescription
+            loadFailure = DetailLoadFailure(error, title: seriesTitle)
             isLoading = false
         }
     }
@@ -417,7 +417,9 @@ struct SeriesDetailView: View {
             }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite(_ detail: SeriesDetailDTO) async {
@@ -433,7 +435,9 @@ struct SeriesDetailView: View {
             }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func markWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
@@ -447,7 +451,9 @@ struct SeriesDetailView: View {
                 completed: completed
             )
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(completed ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
@@ -460,7 +466,9 @@ struct SeriesDetailView: View {
                 _ = try await session.client.updateProgress(itemID: episode.item.id, positionMS: episode.item.durationMS, completed: true)
             }
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(episode.progress?.completed == true ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }
 

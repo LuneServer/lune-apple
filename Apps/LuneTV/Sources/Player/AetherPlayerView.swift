@@ -38,9 +38,9 @@ struct AetherPlayerView: View {
     /// click while playing must not land mid-seek and open the paused preview for a split second.
     @State private var isUserPaused = false
     @State private var isBuffering = false
-    @State private var currentTime: Double = 0
-    @State private var sourceTime: Double = 0
-    @State private var bufferedPosition: Double = 0
+    @State private var clock = PlayerClock()
+    /// The playhead is in the closing credits, where Up Next shows.
+    @State private var isInCredits = false
     @State private var duration: Double = 0
     @State private var videoFormat: VideoFormat = .sdr
     @State private var audioTracks: [TrackInfo] = []
@@ -73,6 +73,15 @@ struct AetherPlayerView: View {
     /// The file played to the end and Up Next is counting down over its last frame.
     @State private var playbackEnded = false
     @State private var stoppedByAdmin = false
+    @State private var loads = PlayerLoads()
+    /// The last moment really watched, for a stream that breaks off.
+    @State private var watched = WatchedPosition()
+    /// The server is being asked whether a stream that ended early was the whole film.
+    @State private var isCheckingEnd = false
+    /// The stream broke off and the server has proven why.
+    @State private var endFailure: StreamFailure?
+    /// The film ran to its end, wherever its file says that is.
+    @State private var didFinish = false
     @State private var skipTracker = SkipSegmentTracker()
     @State private var skipState: SkipState = .none
 
@@ -87,32 +96,34 @@ struct AetherPlayerView: View {
     // Watch Together: while in a room, the room (not this player) decides when to play and where.
     @State private var togetherSync = AetherTogetherSync()
     @State private var showTogetherPanel = false
-    @State private var togetherPanelInitialFocus: WatchTogetherPanel.InitialFocus = .standard
-    /// Latched true once the initial video load (and tvOS HDMI display-mode switch) settles in the
-    /// lobby, so the lobby fades in once over the paused frame instead of flashing before blackout.
-    @State private var didRevealTogetherLobby = false
 
     private var isInTogetherLobby: Bool {
         together.activeSession?.room.state == .lobby
     }
 
-    private var isTogetherLobbyMediaReady: Bool {
-        guard let membership = together.activeSession else { return false }
-        if !membership.canWatch { return true }
-        guard plan != nil else { return false }
-        switch playerState {
-        case .paused, .playing, .seeking, .ended:
-            return true
-        case .idle, .loading, .error:
-            return false
-        }
+    /// The film has ended in a room with nothing lined up: everyone stays together on the end
+    /// screen instead of being dropped out one by one.
+    private var isAtTogetherEnd: Bool { together.activeSession != nil && isAtEnd }
+
+    /// The film is over and nothing follows it.
+    private var isAtEnd: Bool {
+        playerState == .ended
+            && !isUpNextVisible
+            && !isCheckingEnd
+            // Up Next is about to count down; it appears once the film is saved as watched.
+            && !(nextEpisode != nil && autoplayNextEnabled && !upNextDismissed)
+            && !hasBlockingPlaybackError
     }
 
     private var hasBlockingPlaybackError: Bool {
-        if stoppedByAdmin || initError != nil { return true }
+        if stoppedByAdmin || initError != nil || endFailure != nil { return true }
         if case .error = playerState { return true }
         return false
     }
+
+    /// Nothing here is left to steer: the film has ended, or a card says why it stopped. The remote
+    /// then belongs to the buttons on screen, never to the film or the room.
+    private var isPictureOver: Bool { hasBlockingPlaybackError || playerState == .ended }
 
     private enum HUDFocusTarget: Hashable {
         case surface
@@ -142,6 +153,12 @@ struct AetherPlayerView: View {
     /// Focus on the Up Next card's buttons, kept apart from `hudFocus` because the card is a
     /// shared view. `restoreFocus()` hands it `.playNow` whenever the card shows with the HUD hidden.
     @FocusState private var upNextFocus: UpNextOverlayView.Focus?
+    @FocusState private var cardFocus: CardFocus?
+
+    private enum CardFocus: Hashable {
+        case retry
+        case close
+    }
 
     init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -208,13 +225,29 @@ struct AetherPlayerView: View {
     /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private var upNextPhase: UpNextPhase? {
-        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
-        return UpNextTiming.phase(
-            positionMS: Int64(max(0, currentTime) * 1000.0),
-            durationMS: Int64(effectiveDuration * 1000.0),
-            segments: resolvedSegments,
-            hasEnded: playbackEnded
-        )
+        guard nextEpisode != nil, autoplayNextEnabled, !upNextDismissed, !hasBlockingPlaybackError else { return nil }
+        if playbackEnded { return .ended }
+        return isInCredits ? .credits : nil
+    }
+
+    /// What follows the clock, kept out of `body` so that only this runs as it moves.
+    private var clockWatchers: some View {
+        let durationMS = Int64(effectiveDuration * 1000.0)
+        let segments = resolvedSegments
+        return ZStack {
+            PlayerClockWatcher(clock: clock, value: \.time) { time in
+                if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
+                updateSkipState()
+            }
+            PlayerClockWatcher(clock: clock, initial: true) { clock in
+                UpNextTiming.phase(
+                    positionMS: Int64(max(0, clock.time) * 1000.0),
+                    durationMS: durationMS,
+                    segments: segments,
+                    hasEnded: false
+                ) == .credits
+            } onChange: { isInCredits = $0 }
+        }
     }
 
     /// The Up Next screen is on screen.
@@ -256,6 +289,9 @@ struct AetherPlayerView: View {
         return tabs
     }
 
+    /// For handlers and tasks. `body` must not read it: see `PlayerClock`.
+    private var currentTime: Double { clock.time }
+
     /// Playhead shown in the HUD: the in-flight skip target while a seek is pending,
     /// so rapid left/right presses accumulate and the timecode responds instantly.
     private var displayTime: Double {
@@ -263,6 +299,8 @@ struct AetherPlayerView: View {
     }
 
     private var isScrubbing: Bool { scrubTarget != nil }
+
+    private var isHUDShown: Bool { isHUDVisible && !isPictureOver }
 
     // MARK: Pause synopsis
 
@@ -362,36 +400,38 @@ struct AetherPlayerView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
-                    // While the Up Next card holds focus the catcher stays out of the way, so
-                    // up/down can't drop focus onto an invisible full-screen target.
-                    .focusable(!isHUDVisible && !isUpNextVisible, interactions: .activate)
+                    // While a card holds focus the catcher stays out of the way, so up/down can't
+                    // drop focus onto an invisible full-screen target.
+                    .focusable(
+                        !isHUDShown && !isUpNextVisible && !isAtTogetherEnd && !hasBlockingPlaybackError,
+                        interactions: .activate
+                    )
                     .focused($hudFocus, equals: .surface)
                     .focusEffectDisabled()
-                    .onTapGesture {
-                        // Also the click that dismisses the pause synopsis: it only shows the HUD.
-                        showHUDTemporarily()
-                    }
+                    .onTapGesture { remote(.select) }
 
                 // Raw touch-surface pans and arrow clicks, which `.onMoveCommand` can't tell apart.
                 RemoteInputObserver(
-                    onPan: handleRemotePan,
+                    onPan: { remote(.pan($0)) },
                     onArrowPress: { _ in lastArrowPressAt = .now }
                 )
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
 
                 if !isUpNextVisible {
-                    AetherSubtitleOverlayView(
-                        cues: subtitleCues,
-                        sourceTime: sourceTime,
-                        videoSize: videoSize,
-                        style: subtitleStyle
-                    )
+                    PlayerClockReader(clock: clock) { clock in
+                        AetherSubtitleOverlayView(
+                            cues: subtitleCues,
+                            sourceTime: clock.sourceTime,
+                            videoSize: videoSize,
+                            style: subtitleStyle
+                        )
+                    }
                 }
 
                 // Floating Skip Intro / Recap / Credits Liquid Glass pill. During an auto-skip
                 // countdown it reads "Skipping Intro in 3"; select skips now, Menu keeps watching.
-                if let segment = activeSkipSegment, !isHUDVisible {
+                if let segment = activeSkipSegment, !isHUDVisible, !isPictureOver {
                     VStack {
                         Spacer()
                         HStack {
@@ -418,8 +458,8 @@ struct AetherPlayerView: View {
                     .transition(.opacity)
                 }
 
-                // Liquid Glass Transport HUD (hidden while the Watch Together lobby is showing)
-                if isHUDVisible && !isInTogetherLobby {
+                // Liquid Glass Transport HUD
+                if isHUDShown && !isInTogetherLobby {
                     hudOverlay(engine: engine)
                         .transition(.opacity)
                 }
@@ -484,45 +524,56 @@ struct AetherPlayerView: View {
 
             // Persistent cinema-dark scrim while the lobby (or its Invite panel) is active, so
             // switching between the lobby card and the right-hand panel never slides or flashes it.
-            if isInTogetherLobby,
-               didRevealTogetherLobby || isTogetherLobbyMediaReady,
-               !hasBlockingPlaybackError {
+            if isInTogetherLobby || isAtTogetherEnd, !hasBlockingPlaybackError {
                 LuneColor.scrimInk.opacity(0.60)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
 
-            // Wait for the initial media load (and tvOS HDMI Match Frame Rate / Dynamic Range switch)
-            // before revealing the lobby card so it fades in once over the paused frame.
+            // The lobby shows at once and says that the video is still loading: people can already be
+            // invited, and an empty screen would look stuck.
             if let membership = together.activeSession,
                membership.room.state == .lobby,
                !showTogetherPanel,
                !hasBlockingPlaybackError {
-                if didRevealTogetherLobby || isTogetherLobbyMediaReady {
-                    WatchTogetherLobbyView(
-                        session: membership,
-                        title: activeTitle ?? itemDetail?.title ?? "Watch Together",
-                        onInvite: {
-                            togetherPanelInitialFocus = .invite
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                showInfoPanel = false
-                                showTogetherPanel = true
-                            }
-                        },
-                        onLeave: {
-                            leaveTogether()
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                WatchTogetherLobbyView(
+                    session: membership,
+                    title: activeTitle ?? itemDetail?.title ?? "Watch Together",
+                    onInvite: {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            showInfoPanel = false
+                            showTogetherPanel = true
                         }
-                    )
-                    .transition(.opacity)
-                } else {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(LuneColor.ink)
-                        .allowsHitTesting(false)
-                }
+                    },
+                    onLeave: {
+                        leaveTogether()
+                        closePlayer()
+                    }
+                )
+                .transition(.opacity)
+            }
+
+            if isAtTogetherEnd, !showTogetherPanel, let membership = together.activeSession {
+                WatchTogetherEndView(
+                    session: membership,
+                    nextEpisodeLabel: nextEpisode.map { next in
+                        DetailFormatting.episodeCode(
+                            season: next.seasonNumber,
+                            episode: next.episodeNumber,
+                            absolute: next.absoluteEpisodeNumber
+                        ).map { "Play \($0)" } ?? "Play next"
+                    },
+                    onPlayNext: {
+                        guard let nextEpisode else { return }
+                        Task { await playNextEpisode(nextEpisode) }
+                    },
+                    onLeave: {
+                        leaveTogether()
+                        closePlayer()
+                    }
+                )
+                .transition(.opacity)
             }
 
             if let membership = together.activeSession,
@@ -530,7 +581,6 @@ struct AetherPlayerView: View {
                (isInTogetherLobby || (isHUDVisible && !isUpNextVisible)) {
                 WatchTogetherPanel(
                     session: membership,
-                    initialFocus: togetherPanelInitialFocus,
                     onClose: {
                         withAnimation(.easeOut(duration: 0.25)) {
                             showTogetherPanel = false
@@ -540,19 +590,21 @@ struct AetherPlayerView: View {
                         let wasLobby = membership.room.state == .lobby
                         leaveTogether()
                         if wasLobby {
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                            closePlayer()
                         }
                     }
                 )
+                .equatable()
                 .frame(maxHeight: isInTogetherLobby ? 980 : 760, alignment: .top)
                 .padding(.top, 48)
                 .padding(.trailing, 48)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .ignoresSafeArea()
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                // Fades in place: a sliding glass card re-samples the video under it every frame.
+                .transition(.opacity)
             }
         }
+        .background(clockWatchers)
         .preferredColorScheme(.dark)
         .defaultFocus($hudFocus, .timeline)
         .onChange(of: isHUDVisible) { _, _ in
@@ -575,6 +627,15 @@ struct AetherPlayerView: View {
                 selectedInfoTab = entryTab
                 hudFocus = .infoTab(entryTab)
             }
+        }
+        .onChange(of: isPictureOver) { _, isOver in
+            // A swipe or a preview still under way ends here with the picture.
+            isRemotePanning = false
+            panIsScrubbing = false
+            if isOver { scrubTarget = nil }
+            restoreFocus()
+            // What takes focus next only appears in this same update, so ask again after it.
+            Task { @MainActor in restoreFocus() }
         }
         .onChange(of: activeSkipSegment?.id) { _, _ in
             if !isHUDVisible { restoreFocus() }
@@ -601,9 +662,6 @@ struct AetherPlayerView: View {
             skipTracker.reset(segments: resolvedSegments)
             updateSkipState()
         }
-        .onChange(of: currentTime) { _, _ in
-            updateSkipState()
-        }
         .onChange(of: hudFocus) { _, newFocus in
             switch newFocus {
             case .infoTab(let tab):
@@ -628,27 +686,9 @@ struct AetherPlayerView: View {
                 withAnimation(LuneMotion.ui) { isHUDVisible = true }
             }
         }
-        .onPlayPauseCommand {
-            // Up Next has no transport controls; its buttons take select.
-            if isUpNextVisible { return }
-            // Play/Pause on the pause synopsis brings the controls back and resumes (through the
-            // room when in one): it is a play button, not just a wake-up press.
-            if consumeInputForPauseSynopsis() {
-                togglePlayPause()
-                return
-            }
-            if isScrubbing {
-                commitScrub()
-            } else {
-                togglePlayPause()
-            }
-        }
-        .onMoveCommand { direction in
-            handleRemoteMove(direction)
-        }
-        .onExitCommand {
-            handleExitCommand()
-        }
+        .onPlayPauseCommand { remote(.playPause) }
+        .onMoveCommand { remote(.move($0)) }
+        .onExitCommand { remote(.menu) }
         .task(id: request.id) {
             await startInitialPlayback()
         }
@@ -666,17 +706,9 @@ struct AetherPlayerView: View {
         }
         .onChange(of: playerState) { _, newState in
             if newState == .ended {
-                Task {
-                    await syncProgressNow(forceCompleted: true)
-                    if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
-                        // Up Next counts down over the last frame, then plays the next episode.
-                        playbackEnded = true
-                    } else {
-                        teardownAndStop(resetDisplayCriteria: true)
-                        router.dismissPlayback()
-                    }
-                }
+                Task { await handleEnded() }
             } else if newState == .playing {
+                didFinish = false
                 scrubTarget = nil
                 scheduleHUDAutoHide()
             } else if newState == .paused {
@@ -685,15 +717,23 @@ struct AetherPlayerView: View {
             }
         }
         // Watch Together: follow the app's membership, the room's updates and its closing.
-        .onChange(of: together.activeSession?.roomID, initial: true) { _, _ in
-            didRevealTogetherLobby = false
+        .onChange(of: together.activeSession?.roomID, initial: true) { _, roomID in
             togetherSync.bind(together.activeSession)
+            // The end screen went with the room, and there is no film to go back to.
+            if roomID == nil, isAtEnd, !loads.isClosed { closePlayer() }
         }
-        .onChange(of: isTogetherLobbyMediaReady, initial: true) { _, ready in
-            guard isInTogetherLobby, ready, !didRevealTogetherLobby else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
-                didRevealTogetherLobby = true
+        .onChange(of: hasBlockingPlaybackError, initial: true) { hadFailed, failed in
+            togetherSync.notePlaybackFailed(failed)
+            guard failed != hadFailed else { return }
+            if failed {
+                showTogetherPanel = false
+                showInfoPanel = false
             }
+            restoreFocus()
+        }
+        .onChange(of: isAtTogetherEnd) { _, atEnd in
+            // The end screen takes focus itself; hand it back when the room moves on.
+            if !atEnd { restoreFocus() }
         }
         .onChange(of: together.activeSession?.room) { _, room in
             togetherSync.roomDidChange()
@@ -771,11 +811,11 @@ struct AetherPlayerView: View {
             }
             .onReceive(engine.$isSeeking) { togetherSync.noteSeeking($0) }
             .onReceive(engine.clock.$currentTime) { time in
-                currentTime = time
+                clock.setTime(time)
                 togetherSync.noteClock(time)
             }
-            .onReceive(engine.clock.$sourceTime) { sourceTime = $0 }
-            .onReceive(engine.clock.$bufferedPosition) { bufferedPosition = $0 }
+            .onReceive(engine.clock.$sourceTime) { clock.setSourceTime($0) }
+            .onReceive(engine.clock.$bufferedPosition) { clock.setBufferedTime($0) }
             .onReceive(engine.$duration) { duration = $0 }
             .onReceive(engine.$videoFormat) { videoFormat = $0 }
             .onReceive(engine.$audioTracks) { tracks in
@@ -919,7 +959,9 @@ struct AetherPlayerView: View {
                 // Focusable scrubber. Playing: left/right clicks skip ±10 s (repeatable).
                 // Paused: swipes / clicks preview a new position, select commits, Menu cancels.
                 // Select otherwise toggles play/pause; swipe down opens the info panel.
-                timelineBar(isFocused: hudFocus == .timeline)
+                PlayerClockReader(clock: clock) { _ in
+                    timelineBar(isFocused: hudFocus == .timeline)
+                }
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
                     .focusable(true, interactions: .activate)
@@ -947,7 +989,7 @@ struct AetherPlayerView: View {
         let total = max(1, effectiveDuration)
         let shownTime = displayTime
         let progress = min(max(shownTime / total, 0), 1)
-        let buffered = min(max(bufferedPosition / total, 0), 1)
+        let buffered = min(max(clock.bufferedTime / total, 0), 1)
         let barHeight: CGFloat = isFocused ? 12 : 8
 
         return VStack(spacing: 10) {
@@ -1107,16 +1149,22 @@ struct AetherPlayerView: View {
         if stoppedByAdmin {
             errorRecoveryCard(
                 title: "Playback stopped",
-                message: "This stream was stopped by a server administrator.",
+                message: "The person who runs this server stopped it.",
                 canRetry: false
+            )
+        } else if let endFailure {
+            errorRecoveryCard(
+                title: endFailure.heading,
+                message: endFailure.message(isAdmin: session.currentUser?.isAdmin == true),
+                canRetry: true
             )
         } else if case .error(let message) = playerState {
             errorRecoveryCard(
-                title: "Playback error",
+                title: "Couldn’t play this",
                 message: message,
                 canRetry: true
             )
-        } else if (playerState == .loading || isBuffering) && !isInTogetherLobby {
+        } else if (playerState == .loading || isBuffering || isCheckingEnd) && !isInTogetherLobby {
             ProgressView()
                 .controlSize(.large)
                 .tint(LuneColor.ink)
@@ -1158,29 +1206,25 @@ struct AetherPlayerView: View {
                 GlassEffectContainer(spacing: 16) {
                     HStack(spacing: 16) {
                         if canRetry {
-                            LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                                Task {
-                                    await loadItem(
-                                        itemID: activeItemID,
-                                        startPositionMS: currentTime > 1
-                                            ? Int64(currentTime * 1000.0)
-                                            : request.startPositionMs,
-                                        preferredAudioStreamIndex: request.audioStreamIndex,
-                                        subtitleStart: SubtitleStart(requestID: request.subtitleID),
-                                        maxBitrate: selectedMaxBitrate
-                                    )
-                                }
+                            LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                                retry()
                             }
+                            .focused($cardFocus, equals: .retry)
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
-                            teardownAndStop(resetDisplayCriteria: true)
-                            router.dismissPlayback()
+                            closePlayer()
                         }
+                        .focused($cardFocus, equals: .close)
                     }
                 }
                 .padding(.top, 8)
             }
+        }
+        .focusSection()
+        .onAppear {
+            let target: CardFocus = canRetry ? .retry : .close
+            Task { @MainActor in cardFocus = target }
         }
     }
 
@@ -1194,6 +1238,7 @@ struct AetherPlayerView: View {
                 isSelected: activeAudioTrackIndex == track.id
             ) {
                 engine.selectAudioTrack(index: track.id)
+                loads.pickAudio(track.id)
                 scheduleHUDAutoHide()
             }
         }
@@ -1207,6 +1252,7 @@ struct AetherPlayerView: View {
                 isSelected: activeSubtitleTrackIndex == nil
             ) {
                 engine.clearSubtitle()
+                loads.pickSubtitle(.off)
                 scheduleHUDAutoHide()
             }
         ]
@@ -1218,6 +1264,7 @@ struct AetherPlayerView: View {
                     isSelected: activeSubtitleTrackIndex == track.id
                 ) {
                     engine.selectSubtitleTrack(index: track.id)
+                    loads.pickSubtitle(.engineTrack(track.id))
                     scheduleHUDAutoHide()
                 }
             )
@@ -1239,21 +1286,64 @@ struct AetherPlayerView: View {
                 isSelected: selectedMaxBitrate == preset.bitrate
             ) {
                 selectedMaxBitrate = preset.bitrate
-                let posMS = Int64(max(0, currentTime) * 1000.0)
-                Task {
-                    await loadItem(
-                        itemID: activeItemID,
-                        startPositionMS: posMS,
-                        preferredAudioStreamIndex: activeAudioTrackIndex,
-                        subtitleStart: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off,
-                        maxBitrate: preset.bitrate
-                    )
-                }
+                load(from: loads.reload(
+                    activeItemID,
+                    positionSeconds: currentTime,
+                    audioStreamIndex: activeAudioTrackIndex,
+                    subtitle: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off
+                ))
             }
         }
     }
 
     // MARK: - Remote Actions
+
+    private enum RemoteInput {
+        case select
+        case playPause
+        case menu
+        case move(MoveCommandDirection)
+        case pan(RemoteInputObserver.PanPhase)
+    }
+
+    /// Every press and swipe that no button takes comes through here, so that none of them can
+    /// reach the film or the room while something else is on screen.
+    private func remote(_ input: RemoteInput) {
+        switch input {
+        case .menu:
+            handleExitCommand()
+        case _ where isPictureOver:
+            break
+        case .playPause:
+            handlePlayPause()
+        case _ where isInTogetherLobby:
+            // Only Play/Pause means anything in the lobby: it is this member's vote to start.
+            break
+        case .select:
+            // Also the click that dismisses the pause synopsis: it only shows the HUD.
+            showHUDTemporarily()
+        case .move(let direction):
+            handleRemoteMove(direction)
+        case .pan(let phase):
+            handleRemotePan(phase)
+        }
+    }
+
+    private func handlePlayPause() {
+        // Up Next has no transport controls; its buttons take select.
+        if isUpNextVisible { return }
+        // Play/Pause on the pause synopsis brings the controls back and resumes (through the
+        // room when in one): it is a play button, not just a wake-up press.
+        if consumeInputForPauseSynopsis() {
+            togglePlayPause()
+            return
+        }
+        if isScrubbing {
+            commitScrub()
+        } else {
+            togglePlayPause()
+        }
+    }
 
     private func togglePlayPause() {
         guard let engine else { return }
@@ -1436,19 +1526,21 @@ struct AetherPlayerView: View {
         guard let target = scrubTarget else { return }
         scrubTarget = nil
         guard togetherSync.mayControl() else { return }
-        pendingSeekTarget = target
+        // The engine starts the film over when told to play from its last half second.
+        let position = effectiveDuration > 1 ? min(target, effectiveDuration - 1) : target
+        pendingSeekTarget = position
         seekTask?.cancel()
         let inRoom = togetherSync.isActive
         seekTask = Task {
-            await seek(to: target)
-            if pendingSeekTarget == target {
+            await seek(to: position)
+            if pendingSeekTarget == position {
                 pendingSeekTarget = nil
             }
             // In a room, play goes through the room so everyone starts together.
             if !inRoom { engine?.play() }
         }
         if inRoom {
-            togetherSync.noteLocalSeek(to: target, immediate: true, thenPlay: true)
+            togetherSync.noteLocalSeek(to: position, immediate: true, thenPlay: true)
         }
     }
 
@@ -1460,12 +1552,15 @@ struct AetherPlayerView: View {
             return
         }
         if isInTogetherLobby {
-            teardownAndStop(resetDisplayCriteria: true)
-            router.dismissPlayback()
+            closePlayer()
             return
         }
         if let phase = upNextPhase {
             dismissUpNext(phase)
+            return
+        }
+        if isPictureOver {
+            closePlayer()
             return
         }
         if isScrubbing {
@@ -1486,8 +1581,7 @@ struct AetherPlayerView: View {
             withAnimation(.easeOut(duration: 0.2)) { isHUDVisible = false }
             return
         }
-        teardownAndStop(resetDisplayCriteria: true)
-        router.dismissPlayback()
+        closePlayer()
     }
 
     /// Puts focus wherever the current HUD state expects it, so the Siri Remote never
@@ -1503,11 +1597,15 @@ struct AetherPlayerView: View {
     }
 
     private func restoreFocus() {
-        if showTogetherPanel || isInTogetherLobby {
-            // The panel or lobby controls hold focus (they pull focus onto themselves when they appear).
+        if showTogetherPanel || isInTogetherLobby || isAtTogetherEnd {
+            // The panel, lobby or end screen controls hold focus (they pull focus onto themselves when they appear).
             return
         }
-        if isHUDVisible {
+        if hasBlockingPlaybackError {
+            if cardFocus == nil { cardFocus = stoppedByAdmin || initError != nil ? .close : .retry }
+            return
+        }
+        if isHUDShown {
             if showInfoPanel, !availableInfoTabs.isEmpty {
                 let tabs = availableInfoTabs
                 hudFocus = .infoTab(tabs.contains(selectedInfoTab) ? selectedInfoTab : tabs[0])
@@ -1517,7 +1615,7 @@ struct AetherPlayerView: View {
         } else if isUpNextVisible {
             if upNextFocus == nil { upNextFocus = .playNow }
         } else {
-            hudFocus = activeSkipSegment != nil ? .skipChapter : .surface
+            hudFocus = activeSkipSegment != nil && !isPictureOver ? .skipChapter : .surface
         }
     }
 
@@ -1588,6 +1686,86 @@ struct AetherPlayerView: View {
         Date.now.timeIntervalSince(pauseSynopsisDismissedAt) < 0.4
     }
 
+    // MARK: - The End
+
+    /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
+    /// no answer, "not sure" and an older server all mean it has ended.
+    private func handleEnded() async {
+        let token = loads.current
+        let itemID = activeItemID
+        if let plan, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
+            isCheckingEnd = true
+            let failure = await session.client.streamFailure(
+                streamPath: plan.streamURL,
+                positionMS: Int64(watched.seconds * 1000)
+            )
+            // Closed or moved on meanwhile: that saved it as watched.
+            guard loads.isCurrent(token), activeItemID == itemID else { return }
+            isCheckingEnd = false
+            // Seeking back, or Retry, set it going again.
+            guard playerState == .ended else { return }
+            if let failure {
+                await stopUnfinished(failure, plan: plan)
+                return
+            }
+        }
+        didFinish = true
+        await syncProgressNow(forceCompleted: true)
+        guard loads.isCurrent(token), activeItemID == itemID else { return }
+        if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
+            // Up Next counts down over the last frame, then plays the next episode.
+            playbackEnded = true
+        } else if together.activeSession == nil {
+            closePlayer()
+        }
+    }
+
+    /// Says what happened, and keeps the film in Continue Watching where it broke off.
+    private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
+        progressSyncTask?.cancel()
+        endFailure = failure
+        let mark = StreamEnding.watchedMark(
+            playedSeconds: watched.playedSeconds,
+            durationSeconds: Double(plan.durationMS) / 1000.0,
+            segments: resolvedSegments,
+            wasWatched: loads.wasWatched(activeItemID)
+        )
+        _ = try? await session.client.updateProgress(
+            itemID: activeItemID,
+            positionMS: Int64(watched.seconds * 1000),
+            completed: mark,
+            sessionID: plan.sessionID
+        )
+    }
+
+    private func retry() {
+        load(from: loads.retry(activeItemID, positionSeconds: endFailure != nil ? watched.seconds : currentTime))
+    }
+
+    /// The room has gone back from the end. A film that has ended can't be moved, only opened again.
+    private func replay(fromMS positionMS: Int64) {
+        var start = loads.retry(activeItemID, positionSeconds: 0)
+        start.positionMS = positionMS
+        playbackEnded = false
+        load(from: start)
+    }
+
+    private func load(from start: PlayerStart) {
+        Task {
+            await loadItem(
+                itemID: start.itemID,
+                startPositionMS: start.positionMS,
+                preferredAudioStreamIndex: start.audioStreamIndex,
+                subtitleStart: start.subtitle,
+                maxBitrate: selectedMaxBitrate
+            )
+        }
+    }
+
+    private func closePlayer() {
+        router.dismissPlayback(afterSaving: teardownAndStop(resetDisplayCriteria: true))
+    }
+
     // MARK: - Playback Lifecycle
 
     private func startInitialPlayback() async {
@@ -1596,11 +1774,13 @@ struct AetherPlayerView: View {
             engine = shared
             togetherSync.engine = shared
             togetherSync.isUserScrubbing = { scrubTarget != nil }
+            togetherSync.playedTo = { watched.seconds }
+            togetherSync.onReplay = { replay(fromMS: $0) }
             togetherSync.onFollowItem = { itemID, startMS in
                 Task { await followRoomItem(itemID, startPositionMS: startMS) }
             }
         } catch {
-            initError = error.localizedDescription
+            initError = error.plainMessage
             return
         }
 
@@ -1611,6 +1791,7 @@ struct AetherPlayerView: View {
         upNextCountdown = nil
         playbackEnded = false
         stoppedByAdmin = false
+        loads.reopen()
 
         await loadItem(
             itemID: request.itemID,
@@ -1628,7 +1809,15 @@ struct AetherPlayerView: View {
         subtitleStart: SubtitleStart,
         maxBitrate: Int64?
     ) async {
-        guard let engine else { return }
+        guard let engine, let token = loads.begin(PlayerStart(
+            itemID: itemID,
+            positionMS: startPositionMS,
+            audioStreamIndex: preferredAudioStreamIndex,
+            subtitle: subtitleStart
+        )) else { return }
+        endFailure = nil
+        isCheckingEnd = false
+        didFinish = false
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
@@ -1637,16 +1826,22 @@ struct AetherPlayerView: View {
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
 
+        // A saved limit only converts titles above it (or whose bitrate isn't known).
+        let sourceBitrate = maxBitrate == nil ? nil : await detailFetch?.bitrate
         let caps = await AppleTVCapabilities.probeForAether(
             maxBitrate: maxBitrate,
             startPositionMS: startPositionMS,
-            forceTranscode: maxBitrate != nil ? true : nil
+            forceTranscode: QualityLimit.needsConversion(limit: maxBitrate, sourceBitrate: sourceBitrate) ? true : nil
         )
 
         do {
-            let negotiated = try await session.client.negotiatePlayback(itemID: itemID, capabilities: caps)
+            let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: caps)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
-                playerState = .error("Invalid stream URL")
+                playerState = .error(PlainMessages.somethingWrong)
+                return
+            }
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
                 return
             }
 
@@ -1657,8 +1852,8 @@ struct AetherPlayerView: View {
                 if let explicit = startPositionMS {
                     return explicit > 1000 ? Double(explicit) / 1000.0 : nil
                 }
-                if negotiated.resumePositionMS > 1000 {
-                    return Double(negotiated.resumePositionMS) / 1000.0
+                if resumeMS > 1000 {
+                    return Double(resumeMS) / 1000.0
                 }
                 return nil
             }()
@@ -1705,27 +1900,37 @@ struct AetherPlayerView: View {
                 sidecarPositions: sidecarPositions
             )
 
+            guard loads.isCurrent(token) else {
+                abandon(negotiated)
+                return
+            }
+            loads.willLoad()
             try await engine.load(
                 url: streamURL,
-                startPosition: negotiated.mode == "direct" ? resumeSec : nil,
+                startPosition: negotiated.mode == "remux" ? nil : resumeSec,
                 options: options,
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )
 
+            guard loads.isCurrent(token) else {
+                // Closed while the engine was starting: silence it, unless another player has it now.
+                if loads.isClosed, loads.ownsEngine { engine.stop(resetDisplayCriteria: true) }
+                return
+            }
+            loads.didLoad(itemID)
+            watched = WatchedPosition(startSeconds: resumeSec ?? 0)
             startPeriodicProgressSync()
             prefetchNextEpisode(itemID: itemID)
             showHUDTemporarily()
-        } catch is CancellationError {
-            return
-        } catch let error as URLError where error.code == .cancelled {
-            // A cancelled request is not a playback failure (the load was superseded or abandoned).
-            return
         } catch {
-            playerState = .error(error.localizedDescription)
+            // A cancelled request is not a playback failure (the load was superseded or abandoned).
+            guard !error.isCancellation, loads.isCurrent(token) else { return }
+            playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
         }
 
-        if let loaded = await detailFetch {
+        if let loaded = await detailFetch, loads.isCurrent(token) {
             itemDetail = loaded
+            loads.noteOpened(itemID, alreadyWatched: loaded.progress?.completed == true)
             let provider = artworkProvider
             let scale = displayScale
             Task { await PlayerInfoTabView.warmPoster(for: loaded, provider: provider, displayScale: scale) }
@@ -1736,6 +1941,13 @@ struct AetherPlayerView: View {
     }
 
     typealias SubtitleStart = AetherSubtitleStart
+
+    /// Ends a server session that was made ready for a load nobody is waiting for any more.
+    private func abandon(_ negotiated: PlaybackPlan) {
+        if plan?.sessionID == negotiated.sessionID { plan = nil }
+        let client = session.client
+        Task.detached { try? await client.stopPlaybackSession(sessionID: negotiated.sessionID) }
+    }
 
     // MARK: - Skip Segments
 
@@ -1780,6 +1992,7 @@ struct AetherPlayerView: View {
 
     private func seek(to seconds: Double) async {
         guard let engine else { return }
+        watched.seek(to: seconds)
         await engine.seek(to: seconds)
         await syncProgressNow()
     }
@@ -1790,9 +2003,8 @@ struct AetherPlayerView: View {
         upNextDismissed = true
         upNextCountdown = nil
         cancelAutoSkip()
-        if phase == .ended {
-            teardownAndStop(resetDisplayCriteria: true)
-            router.dismissPlayback()
+        if phase == .ended && together.activeSession == nil {
+            closePlayer()
         }
     }
 
@@ -1818,6 +2030,7 @@ struct AetherPlayerView: View {
         // the last periodic sync (often ~80% from the credits) and reads as unwatched.
         let client = session.client
         let oldSession = plan?.sessionID
+        plan = nil
         Task.detached {
             _ = try? await client.updateProgress(
                 itemID: finishedItemID,
@@ -1844,8 +2057,10 @@ struct AetherPlayerView: View {
     private func followRoomItem(_ itemID: String, startPositionMS: Int64) async {
         guard itemID != activeItemID else { return }
         let previousItemID = activeItemID
-        let previousPositionMS = Int64(max(0, currentTime) * 1000.0)
-        let previousCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        let isSavable = loads.hasLoaded(previousItemID) && endFailure == nil
+        let previousPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
+        let previousCompleted = didFinish || isCheckingEnd
+            || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let previousSession = plan?.sessionID
         upNextDismissed = false
         upNextCountdown = nil
@@ -1884,7 +2099,6 @@ struct AetherPlayerView: View {
     // MARK: - Watch Together
 
     private func toggleTogetherPanel() {
-        togetherPanelInitialFocus = .standard
         withAnimation(.easeOut(duration: 0.25)) {
             showInfoPanel = false
             showTogetherPanel.toggle()
@@ -1897,20 +2111,28 @@ struct AetherPlayerView: View {
         Task { await together.leave() }
     }
 
-    private func teardownAndStop(resetDisplayCriteria: Bool) {
+    /// Stops playback and saves where it got to. The task ends once that is saved; nil when the
+    /// player had already been closed.
+    @discardableResult
+    private func teardownAndStop(resetDisplayCriteria: Bool) -> Task<Void, Never>? {
+        guard loads.close() else { return nil }
         hudHideTask?.cancel()
         progressSyncTask?.cancel()
 
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = activeItemID
-        let finalPositionMS = Int64(max(0, currentTime) * 1000.0)
-        let isCompleted = effectiveDuration > 0 && (currentTime / effectiveDuration) >= 0.92
+        // Nothing to save while the clock still belongs to the title before, or once a broken-off
+        // stream has saved its own position.
+        let isSavable = loads.hasLoaded(activeItemID) && endFailure == nil
+        let finalPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
+        let isCompleted = didFinish || isCheckingEnd
+            || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let client = session.client
 
         engine?.stop(resetDisplayCriteria: resetDisplayCriteria)
         plan = nil
 
-        Task.detached {
+        return Task.detached {
             if finalPositionMS > 0 {
                 _ = try? await client.updateProgress(
                     itemID: itemIDToSync,
@@ -1937,7 +2159,7 @@ struct AetherPlayerView: View {
     }
 
     private func syncProgressNow(forceCompleted: Bool = false) async {
-        guard let sessionID = plan?.sessionID else { return }
+        guard let sessionID = plan?.sessionID, loads.hasLoaded(activeItemID), endFailure == nil else { return }
         let posMS = Int64(max(0, currentTime) * 1000.0)
         if !forceCompleted && abs(posMS - lastSyncedPositionMS) < 1000 {
             return
@@ -1986,7 +2208,7 @@ private struct AetherTrackMenuButton: UIViewRepresentable {
     let title: String
     let systemImage: String
     let items: [AetherMenuItem]
-    /// Extra submenu below the items (the Subtitles menu's "Subtitle Style").
+    /// Extra submenu below the items (the Subtitles menu's "Subtitle style").
     var trailingMenu: UIMenu? = nil
     /// Rebuilds the menu when the trailing submenu's state changes.
     var trailingKey: SubtitleStyle? = nil

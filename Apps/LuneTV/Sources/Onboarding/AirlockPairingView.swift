@@ -132,7 +132,8 @@ struct AirlockPairingView: View {
                                     pair()
                                 }
                                 .focused($focusedField, equals: .pair)
-                                .disabled(isPairing || !isComplete)
+                                .luneBusy(isPairing)
+                                .disabled(!isComplete && !isPairing)
 
                                 LuneSecondaryGlassButton(
                                     "Change server",
@@ -141,7 +142,7 @@ struct AirlockPairingView: View {
                                 ) {
                                     session.cancelAirlockPairing()
                                 }
-                                .disabled(isPairing)
+                                .luneBusy(isPairing)
 
                                 if isPairing {
                                     ProgressView()
@@ -177,7 +178,7 @@ struct AirlockPairingView: View {
             do {
                 try await session.pairWithAirlock(code: code, deviceName: AirlockDeviceName.current)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
                 // A device-limit refusal leaves the code unused: keep it so it can be retried
                 // after a slot is freed. Any other failure means the code is spent or wrong.
                 if error as? AirlockPairError != .deviceLimitReached {

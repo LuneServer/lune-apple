@@ -162,7 +162,7 @@ struct CreateProfileView: View {
                     isPresented: $showRatingDialog,
                     titleVisibility: .visible
                 ) {
-                    Button(isKids ? "\(Self.kidsDefaultRating) (Kids default)" : "No Limit") {
+                    Button(isKids ? "\(Self.kidsDefaultRating) (Kids default)" : "No limit") {
                         maxRating = nil
                     }
                     ForEach(Self.ratings, id: \.self) { rating in
@@ -184,14 +184,14 @@ struct CreateProfileView: View {
                 } label: {
                     Label(isSaving ? "Creating…" : "Create profile", systemImage: "person.crop.circle.badge.plus")
                 }
-                .disabled(!canCreate)
+                .disabled(!canCreate && !isSaving)
 
                 Button(role: .cancel) {
+                    guard !isSaving else { return }
                     dismiss()
                 } label: {
                     Label("Cancel", systemImage: "xmark")
                 }
-                .disabled(isSaving)
             }
         }
         .modifier(LightModeFormInk(isLight: colorScheme == .light))
@@ -213,7 +213,7 @@ struct CreateProfileView: View {
                 onCreated(created)
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

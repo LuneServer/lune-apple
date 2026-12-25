@@ -79,7 +79,7 @@ private struct SubtitleGlyphEffects: ViewModifier {
 
 // MARK: - Player Menu & Saving
 
-/// The "Subtitle Style" submenu both players add to their Subtitles menu: Size and Colour pickers
+/// The "Subtitle style" submenu both players add to their Subtitles menu: Size and Colour pickers
 /// plus Background / Outline toggles. Selecting applies at once and saves to the user's synced
 /// preferences through `onSelect`.
 @MainActor
@@ -102,7 +102,7 @@ func subtitleStyleMenu(current: SubtitleStyle, onSelect: @escaping @MainActor (S
         image: UIImage(systemName: "textformat.size"),
         children: [
             UIMenu(title: "Size", subtitle: current.size.displayName, children: sizes),
-            UIMenu(title: "Colour", subtitle: current.color.displayName, children: colors),
+            UIMenu(title: "Color", subtitle: current.color.displayName, children: colors),
             pick("Background", selected: current.background) { $0.background.toggle() },
             pick("Outline", selected: current.outline) { $0.outline.toggle() },
         ]
@@ -112,10 +112,11 @@ func subtitleStyleMenu(current: SubtitleStyle, onSelect: @escaping @MainActor (S
 extension AuthSession {
     /// Saves a subtitle style picked in the player into the synced preferences.
     func saveSubtitleStyle(_ style: SubtitleStyle) async {
-        guard var prefs = currentUser?.preferences, prefs.subtitleStyle != style else { return }
-        prefs.subtitleStyle = style
+        guard let current = currentPreferences, current.subtitleStyle != style else { return }
+        var edited = current
+        edited.subtitleStyle = style
         // On failure the player keeps showing the picked style for this session and the next
         // pick (or a Settings change) saves it again.
-        _ = try? await updatePreferences(prefs)
+        try? await changePreferences(from: current, to: edited)
     }
 }

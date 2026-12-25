@@ -14,6 +14,14 @@ public final class PlaybackController {
         case ended
         case stoppedByAdmin
         case failed(String)
+
+        /// A card says why the video stopped.
+        public var isStoppedForGood: Bool {
+            switch self {
+            case .stoppedByAdmin, .failed: true
+            default: false
+            }
+        }
     }
 
     public let player: AVPlayer
@@ -55,6 +63,30 @@ public final class PlaybackController {
     private var nextEpisodeTask: Task<Void, Never>?
     private var lastSyncedPositionMS: Int64 = -1
     private var skipTracker = SkipSegmentTracker()
+    /// Bumped by every `load` and `stop`: a load that isn't the newest any more must not start playing.
+    private var generation = 0
+    /// What the last `load` was asked for, for `retry()`.
+    private var lastLoad: LoadRequest?
+    /// Whether `currentTimeSec` belongs to the current title yet.
+    private var hasAttached = false
+    private var watched = WatchedPosition()
+    private var isCheckingEnd = false
+    private var didFinish = false
+    /// The stream broke off and its position is already saved.
+    private var brokeOff = false
+    /// Set by the view: admins get told where to look when a file is damaged.
+    public var isAdmin = false
+    /// Whether the title was already watched when it was opened. nil until the view knows.
+    private var wasWatched: Bool?
+
+    private struct LoadRequest {
+        let itemID: String
+        let startPositionMS: Int64?
+        let audioStreamIndex: Int?
+        let subtitleIndex: Int?
+        let burnSubtitleStreamIndex: Int?
+        let maxBitrate: Int64?
+    }
 
     public init(client: LuneClient, player: AVPlayer = AVPlayer()) {
         self.client = client
@@ -75,11 +107,32 @@ public final class PlaybackController {
         // as watched, so the watched count and Next Up move on (otherwise it keeps the last
         // periodic sync, often ~80% from the credits, and reads as unwatched).
         let isAdvancingToNextEpisode = self.itemID != nil && self.nextEpisode?.id == itemID
+        generation += 1
+        let generation = generation
+        lastLoad = LoadRequest(
+            itemID: itemID,
+            startPositionMS: startPositionMS,
+            audioStreamIndex: audioStreamIndex,
+            subtitleIndex: subtitleIndex,
+            burnSubtitleStreamIndex: burnSubtitleStreamIndex,
+            maxBitrate: maxBitrate
+        )
         await stopInternal(
             syncFinalProgress: self.itemID != nil && self.itemID != itemID,
             markCompleted: isAdvancingToNextEpisode
         )
 
+        guard generation == self.generation else { return }
+        if self.itemID != itemID {
+            // Nothing of the title before may be saved, or started from, on this one.
+            currentTimeSec = Double(max(0, startPositionMS ?? 0)) / 1000.0
+            durationSec = 0
+            wasWatched = nil
+        }
+        hasAttached = false
+        didFinish = false
+        isCheckingEnd = false
+        brokeOff = false
         self.itemID = itemID
         self.maxBitrate = maxBitrate
         self.didFallbackToTranscode = forceTranscode
@@ -98,18 +151,37 @@ public final class PlaybackController {
         )
 
         do {
+            guard generation == self.generation else { return }
             let negotiated = try await client.negotiatePlayback(itemID: itemID, capabilities: caps)
+            guard generation == self.generation else {
+                // The player closed or moved on while the server got this ready.
+                Task.detached { [client] in try? await client.stopPlaybackSession(sessionID: negotiated.sessionID) }
+                return
+            }
             let desiredSeekMS: Int64? = (forceTranscode && (startPositionMS ?? 0) > 0) ? startPositionMS : nil
             try await attachPlan(negotiated, preferredSubtitleIndex: subtitleIndex, overrideSeekMS: desiredSeekMS)
             prefetchNextEpisode(itemID: itemID)
-        } catch is CancellationError {
-            return
-        } catch let error as URLError where error.code == .cancelled {
+        } catch where error.isCancellation || generation != self.generation {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             return
         } catch {
-            self.status = .failed(error.localizedDescription)
+            self.status = .failed(error.plainMessage ?? PlainMessages.somethingWrong)
         }
+    }
+
+    /// Starts the current title again after a failure: from where it had got to, or the way it was
+    /// first asked for when it never started.
+    public func retry() async {
+        guard let last = lastLoad else { return }
+        let position = brokeOff ? watched.seconds : currentTimeSec
+        await load(
+            itemID: last.itemID,
+            startPositionMS: hasAttached && position > 1 ? Int64(position * 1000.0) : last.startPositionMS,
+            audioStreamIndex: hasAttached ? selectedAudioIndex : last.audioStreamIndex,
+            subtitleIndex: hasAttached ? selectedSubtitleIndex : last.subtitleIndex,
+            burnSubtitleStreamIndex: hasAttached ? burnSubtitleStreamIndex : last.burnSubtitleStreamIndex,
+            maxBitrate: last.maxBitrate
+        )
     }
 
     public func togglePlayPause() {
@@ -120,7 +192,14 @@ public final class PlaybackController {
         }
     }
 
+    /// The title's details have loaded. Only the first answer counts: playing a watched title again
+    /// clears its mark on the server, so a later load (another quality, Retry) can't tell any more.
+    public func noteOpened(alreadyWatched: Bool) {
+        if wasWatched == nil { wasWatched = alreadyWatched }
+    }
+
     public func play() {
+        didFinish = false
         player.play()
         status = .playing
     }
@@ -136,6 +215,7 @@ public final class PlaybackController {
     public func seek(toAbsoluteSeconds targetSec: TimeInterval) async {
         guard let plan, let itemID else { return }
         let clamped = max(0, min(durationSec > 0 ? durationSec : targetSec, targetSec))
+        watched.seek(to: clamped)
 
         if plan.mode == "direct" {
             let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
@@ -182,6 +262,7 @@ public final class PlaybackController {
     public func handleUserScrub(toLocalSeconds localSeconds: TimeInterval) {
         guard localSeconds.isFinite && localSeconds >= 0 else { return }
         let absoluteSec = streamOffsetSec + localSeconds
+        watched.seek(to: absoluteSec)
         updateTimelineState(absoluteSeconds: absoluteSec)
         reloadEmbeddedSubtitleIfNeeded(forAbsoluteSeconds: absoluteSec)
         Task { await syncProgressNow() }
@@ -302,11 +383,16 @@ public final class PlaybackController {
 
     /// Stops playback, sends final watch progress, and fires `DELETE /api/v1/playback/sessions/{id}`
     /// in a detached task so server FFmpeg workers terminate immediately even if the caller's task is cancelled.
-    public func stop() {
+    /// The returned task ends once the position is saved; nil when there was nothing to stop.
+    @discardableResult
+    public func stop() -> Task<Void, Never>? {
+        generation += 1
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = itemID
-        let finalPositionMS = Int64(currentTimeSec * 1000.0)
-        let isCompleted = durationSec > 0 && (currentTimeSec / durationSec) >= 0.92
+        let finalPositionMS = hasAttached && !brokeOff ? Int64(currentTimeSec * 1000.0) : 0
+        let isCompleted = didFinish || isCheckingEnd
+            || (durationSec > 0 && (currentTimeSec / durationSec) >= StreamEnding.watchedFraction)
+        lastLoad = nil
 
         teardownObserversAndPlayer()
         status = .idle
@@ -316,19 +402,18 @@ public final class PlaybackController {
         activeChapter = nil
         skipState = .none
 
-        if sessionIDToStop != nil || itemIDToSync != nil {
-            Task.detached { [client] in
-                if let itemIDToSync, finalPositionMS > 0 {
-                    _ = try? await client.updateProgress(
-                        itemID: itemIDToSync,
-                        positionMS: finalPositionMS,
-                        completed: isCompleted ? true : nil,
-                        sessionID: sessionIDToStop
-                    )
-                }
-                if let sessionIDToStop {
-                    try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
-                }
+        guard sessionIDToStop != nil || itemIDToSync != nil else { return nil }
+        return Task.detached { [client] in
+            if let itemIDToSync, finalPositionMS > 0 {
+                _ = try? await client.updateProgress(
+                    itemID: itemIDToSync,
+                    positionMS: finalPositionMS,
+                    completed: isCompleted ? true : nil,
+                    sessionID: sessionIDToStop
+                )
+            }
+            if let sessionIDToStop {
+                try? await client.stopPlaybackSession(sessionID: sessionIDToStop)
             }
         }
     }
@@ -338,7 +423,7 @@ public final class PlaybackController {
     private func stopInternal(syncFinalProgress: Bool, markCompleted: Bool = false) async {
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = itemID
-        let finalPositionMS = Int64(currentTimeSec * 1000.0)
+        let finalPositionMS = hasAttached && !brokeOff ? Int64(currentTimeSec * 1000.0) : 0
 
         teardownObserversAndPlayer()
         plan = nil
@@ -390,8 +475,13 @@ public final class PlaybackController {
         preferredSubtitleIndex: Int?,
         overrideSeekMS: Int64? = nil
     ) async throws {
+        let generation = generation
         guard let streamURL = await client.resolveURL(plan.streamURL) else {
             throw LuneAPIError.invalidServerURL(plan.streamURL)
+        }
+        guard generation == self.generation else {
+            Task.detached { [client] in try? await client.stopPlaybackSession(sessionID: plan.sessionID) }
+            throw CancellationError()
         }
 
         let effectiveResumeMS = overrideSeekMS ?? plan.resumePositionMS
@@ -403,6 +493,8 @@ public final class PlaybackController {
         self.durationSec = Double(plan.durationMS) / 1000.0
         self.streamOffsetSec = seeksWithinFullTimeline ? 0 : Double(plan.resumePositionMS) / 1000.0
         self.currentTimeSec = Double(effectiveResumeMS) / 1000.0
+        self.watched = WatchedPosition(startSeconds: currentTimeSec)
+        self.hasAttached = true
         self.selectedAudioIndex = plan.selectedAudioIndex
         self.burnSubtitleStreamIndex = plan.burnSubtitleStreamIndex
 
@@ -487,8 +579,7 @@ public final class PlaybackController {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.status = .ended
-                await self.syncProgressNow(forceCompleted: true)
+                await self.handleReachedEnd()
             }
         }
 
@@ -499,11 +590,56 @@ public final class PlaybackController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let absSec = self.streamOffsetSec + seconds
+                if self.status == .playing { self.watched.note(absSec, rate: Double(self.player.rate)) }
                 self.updateTimelineState(absoluteSeconds: absSec)
             }
         }
 
         startPeriodicProgressSync()
+    }
+
+    /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
+    /// no answer, "not sure" and an older server all mean it has ended.
+    private func handleReachedEnd() async {
+        if let plan, let itemID, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
+            let generation = generation
+            isCheckingEnd = true
+            status = .buffering
+            let endedAt = watched.seconds
+            let failure = await client.streamFailure(
+                streamPath: plan.streamURL,
+                positionMS: Int64(watched.seconds * 1000.0)
+            )
+            // Closed or moved on meanwhile: that saved it as watched.
+            guard generation == self.generation else { return }
+            isCheckingEnd = false
+            // Seeking back meanwhile carries on from there.
+            guard watched.seconds == endedAt else {
+                if status == .buffering { status = player.timeControlStatus == .paused ? .paused : .playing }
+                return
+            }
+            if let failure {
+                progressSyncTask?.cancel()
+                brokeOff = true
+                status = .failed(failure.message(isAdmin: isAdmin))
+                let mark = StreamEnding.watchedMark(
+                    playedSeconds: watched.playedSeconds,
+                    durationSeconds: Double(plan.durationMS) / 1000.0,
+                    segments: plan.segments,
+                    wasWatched: wasWatched
+                )
+                _ = try? await client.updateProgress(
+                    itemID: itemID,
+                    positionMS: Int64(watched.seconds * 1000.0),
+                    completed: mark,
+                    sessionID: plan.sessionID
+                )
+                return
+            }
+        }
+        didFinish = true
+        status = .ended
+        await syncProgressNow(forceCompleted: true)
     }
 
     private func handlePlayerItemFailure(message: String) async {
@@ -661,7 +797,7 @@ public final class PlaybackController {
     }
 
     private func syncProgressNow(forceCompleted: Bool = false) async {
-        guard let itemID, let sessionID = plan?.sessionID else { return }
+        guard let itemID, let sessionID = plan?.sessionID, !brokeOff else { return }
         let posMS = Int64(max(0, currentTimeSec) * 1000.0)
         if !forceCompleted && abs(posMS - lastSyncedPositionMS) < 1000 {
             return

@@ -205,12 +205,16 @@ public struct MediaRequestDTO: Codable, Sendable, Hashable, Identifiable {
     public let externalService: String?
     public let externalID: Int?
     public let reviewedBy: String?
+    /// This and `sending` are nil from servers up to v0.10.2.
+    public let reviewedByName: String?
     public let reviewedAt: Date?
     public let createdAt: Date
     public let updatedAt: Date
+    /// On its way to Radarr or Sonarr this moment; the status is still the one from before.
+    public let sending: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, username, title, year, overview, status
+        case id, username, title, year, overview, status, sending
         case userID = "user_id"
         case displayName = "display_name"
         case mediaType = "media_type"
@@ -224,6 +228,7 @@ public struct MediaRequestDTO: Codable, Sendable, Hashable, Identifiable {
         case externalService = "external_service"
         case externalID = "external_id"
         case reviewedBy = "reviewed_by"
+        case reviewedByName = "reviewed_by_name"
         case reviewedAt = "reviewed_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
@@ -233,15 +238,19 @@ public struct MediaRequestDTO: Codable, Sendable, Hashable, Identifiable {
 public struct ListRequestsResponse: Codable, Sendable, Hashable {
     public let requests: [MediaRequestDTO]
     public let pendingCount: Int
+    /// nil from servers up to v0.10.2, which can't page this list.
+    public let hasMore: Bool?
 
-    public init(requests: [MediaRequestDTO], pendingCount: Int) {
+    public init(requests: [MediaRequestDTO], pendingCount: Int, hasMore: Bool? = nil) {
         self.requests = requests
         self.pendingCount = pendingCount
+        self.hasMore = hasMore
     }
 
     enum CodingKeys: String, CodingKey {
         case requests
         case pendingCount = "pending_count"
+        case hasMore = "has_more"
     }
 }
 

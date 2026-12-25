@@ -17,6 +17,7 @@ struct LibraryBrowseView: View {
     @Environment(AuthSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.luneNavigate) private var navigate
 
     @State private var model: LibraryBrowseModel
@@ -27,10 +28,13 @@ struct LibraryBrowseView: View {
     /// A trackpad or mouse is connected, or the pointer has hovered a poster.
     @State private var hasPointer = !GCMouse.mice().isEmpty
     @State private var contentWidth: CGFloat = 0
+    /// A count, as a new scroll can start before the one it replaces has ended.
+    @State private var movesUnderway = 0
 
     /// Narrower than this (Split View, Slide Over, a small Stage Manager window) the card would
     /// squeeze the wall to a couple of columns.
     private static let previewMinimumWidth: CGFloat = 900
+    private static let top = "top"
 
     private var showsPreviewCard: Bool {
         sizeClass == .regular && hasPointer && contentWidth >= Self.previewMinimumWidth
@@ -78,7 +82,7 @@ struct LibraryBrowseView: View {
                     AccountToolbarItem()
                 }
             }
-            .refreshable { await refresh() }
+            .refreshable { await refresh(force: true) }
             .task(id: library.id) {
                 await model.loadFacets(client: session.client)
             }
@@ -94,8 +98,17 @@ struct LibraryBrowseView: View {
             }
     }
 
-    private func refresh() async {
-        await model.refresh(client: session.client, filter: filter, ratingSource: session.primaryRatingSource)
+    private func refresh(force: Bool = false) async {
+        await model.refresh(
+            client: session.client,
+            filter: filter,
+            ratingSource: session.primaryRatingSource,
+            epoch: router.libraryRefreshEpoch,
+            force: force
+        )
+        if let why = model.errorMessage, !model.entries.isEmpty {
+            router.showNotice("Couldn\u{2019}t refresh \(library.name). \(why)")
+        }
     }
 
     private static var pointerConnectionChanges: AnyPublisher<Notification, Never> {
@@ -128,15 +141,6 @@ struct LibraryBrowseView: View {
     private var content: some View {
         if model.isLoading && model.entries.isEmpty {
             LoadingStateView(message: "Loading \(library.name)…")
-        } else if let error = model.errorMessage, model.entries.isEmpty {
-            MessageStateView(
-                title: "Couldn't load \(library.name)",
-                message: error,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: "Try again"
-            ) {
-                Task { await refresh() }
-            }
         } else {
             HStack(alignment: .top, spacing: 0) {
                 if showsPreviewCard, let entry = preview.settled ?? model.entries.first {
@@ -167,6 +171,48 @@ struct LibraryBrowseView: View {
     }
 
     private var wall: some View {
+        ScrollViewReader { scroll in
+            titles
+                .environment(\.luneArtworkSizesAfterLayout, movesUnderway > 0)
+                // A shorter list would leave the page blank, still scrolled past its end.
+                .onChange(of: filter) { Task { await move(to: Self.top, scroll: scroll) } }
+                .overlay(alignment: .trailing) {
+                    // No room for the alphabet beside a landscape iPhone's wall.
+                    if let letters = model.letters, !model.entries.isEmpty, verticalSizeClass != .compact {
+                        LetterStrip(width: layout.horizontalInset, letters: letters) { letter in
+                            await jump(to: letter, scroll: scroll)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+        }
+    }
+
+    private func jump(to letter: String, scroll: ScrollViewProxy) async {
+        let id = await model.firstEntry(of: letter, client: session.client)
+        guard !Task.isCancelled else { return }
+        if let id {
+            await move(to: id, scroll: scroll)
+        } else if model.loadMoreFailed {
+            router.showNotice("Couldn\u{2019}t load titles under \(TitleLetters.glyph(letter)). Try again.")
+        }
+    }
+
+    /// Every scroll made in code goes through here: see `luneArtworkSizesAfterLayout`.
+    private func move(to id: String, scroll: ScrollViewProxy) async {
+        movesUnderway += 1
+        defer { movesUnderway -= 1 }
+        // The wall has to take in the new titles before it can scroll to one; the second time
+        // corrects for rows it had only guessed the height of.
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            scroll.scrollTo(id, anchor: .top)
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    private var titles: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if isAnime {
@@ -194,7 +240,18 @@ struct LibraryBrowseView: View {
                         .padding(.horizontal, layout.horizontalInset)
                 }
 
-                if model.entries.isEmpty {
+                if let error = model.errorMessage, model.entries.isEmpty {
+                    // Under the filters, so whatever was just chosen can be changed back.
+                    MessageStateView(
+                        title: "Couldn't load \(library.name)",
+                        message: error,
+                        systemImage: "exclamationmark.triangle",
+                        actionTitle: "Try again"
+                    ) {
+                        Task { await refresh(force: true) }
+                    }
+                    .padding(.top, 60)
+                } else if model.entries.isEmpty {
                     emptyState
                 } else {
                     grid
@@ -202,8 +259,11 @@ struct LibraryBrowseView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 32)
+            .id(Self.top)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+        // The strip stands where the indicator would.
+        .scrollIndicators(model.letters == nil ? .automatic : .hidden)
     }
 
     private var grid: some View {
@@ -214,23 +274,24 @@ struct LibraryBrowseView: View {
                     card(for: entry)
                         .onAppear {
                             guard prefetchIDs.contains(entry.id) else { return }
-                            Task { await model.loadMoreIfNeeded(after: entry, client: session.client, filter: filter) }
+                            Task { await model.loadMoreIfNeeded(after: entry, client: session.client) }
                         }
                 }
             }
             .padding(.horizontal, layout.horizontalInset)
 
-            if model.hasMoreItems(filter: filter) {
-                ProgressView()
-                    .opacity(model.isLoadingMore ? 1 : 0)
-                    .frame(height: 44)
+            if model.hasMoreItems {
+                LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                    Task { await model.loadMore(client: session.client) }
+                }
             }
         }
+        .replacingTitles(model.isReplacing)
     }
 
     private var emptyState: some View {
         MessageStateView(
-            title: filter.hasActiveFilters ? "No matching titles" : "\(library.name) is Empty",
+            title: filter.hasActiveFilters ? "No matching titles" : "\(library.name) is empty",
             message: filter.hasActiveFilters
                 ? "Try adjusting or clearing your filters."
                 : "Scan this library on your Lune server to populate titles.",

@@ -23,7 +23,7 @@ struct NotificationsSheetView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if notifications.items.isEmpty {
                     ContentUnavailableView(
-                        "No Notifications",
+                        "No notifications",
                         systemImage: "bell.slash",
                         description: Text("Request updates and alerts will appear here.")
                     )

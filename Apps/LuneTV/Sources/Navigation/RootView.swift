@@ -24,6 +24,9 @@ public struct RootView: View {
             case .disconnected:
                 ServerConnectView()
 
+            case let .unreachable(serverURL):
+                ServerUnreachableView(serverURL: serverURL)
+
             case let .airlockPairing(prompt):
                 AirlockPairingView(prompt: prompt)
                     .id(prompt.reason)
@@ -59,7 +62,7 @@ public struct RootView: View {
                         pairing: pairing,
                         systemInfo: info,
                         onUsePassword: {
-                            session.cancelDevicePolling()
+                            session.abandonDevicePairing()
                             showPasswordLogin = true
                         }
                     )
@@ -85,7 +88,7 @@ public struct RootView: View {
             case .airlockPairing, .airlockPendingApproval:
                 showPasswordLogin = false
                 Task { await TopShelfSync.shared.clear() }
-            case .loading, .pairing, .totpEnrollmentRequired:
+            case .loading, .unreachable, .pairing, .totpEnrollmentRequired:
                 break
             }
         }
@@ -199,7 +202,7 @@ private struct SignedInShellView: View {
         // tvOS 27+: Settings opens from the sidebar footer as a full-screen page (Menu closes it).
         .fullScreenCover(isPresented: $bindableRouter.showSettings) {
             SettingsView(user: session.currentUser ?? user)
-                // Only one cover can be up per presenter, so Settings' "Switch Profile" presents
+                // Only one cover can be up per presenter, so Settings' "Switch profile" presents
                 // the switcher on top of Settings rather than from the shell.
                 .fullScreenCover(isPresented: profileSwitcherPresented(whileSettings: true)) {
                     ProfileSwitcherView()
@@ -264,7 +267,7 @@ private struct SignedInShellView: View {
             }
         }
         .alert(
-            "Watch Together Invite",
+            "Watch Together invite",
             isPresented: Binding(
                 get: {
                     together.incomingInvite != nil
@@ -279,7 +282,7 @@ private struct SignedInShellView: View {
                 Task { await acceptTogetherInvite(invite) }
             }
             Button("Decline", role: .destructive) {
-                Task { try? await together.declineInvite(invite) }
+                Task { await together.answerDecline(invite) }
             }
             Button("Later", role: .cancel) {
                 together.incomingInvite = nil
@@ -289,6 +292,8 @@ private struct SignedInShellView: View {
             let stateText = invite.state == .lobby ? "Waiting to start" : "Already watching"
             Text("\(invite.fromDisplayName) invited you to watch \(title). \(stateText).")
         }
+        .appNotices(router)
+        .watchTogetherInviteErrorAlert(together, isActive: !router.showNotifications && router.activePlayback == nil)
         .onChange(of: router.pendingDeepLink) { _, _ in
             consumePendingDeepLinkIfReady()
         }
@@ -589,16 +594,12 @@ private struct SignedInShellView: View {
     }
 
     private func acceptTogetherInvite(_ invite: TogetherInvite) async {
-        do {
-            let membership = try await together.acceptInvite(invite)
-            router.showNotifications = false
-            router.showSettings = false
-            router.showProfileSwitcher = false
-            selectedTab = .home
-            router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
-        } catch {
-            await together.refreshInvites(enabled: session.systemInfo?.watchTogetherEnabled == true, notifyNew: false)
-        }
+        guard let membership = await together.answerJoin(invite) else { return }
+        router.showNotifications = false
+        router.showSettings = false
+        router.showProfileSwitcher = false
+        selectedTab = .home
+        router.play(itemID: membership.room.itemID, startPositionMs: Int64(membership.expectedPositionMS()))
     }
 
     private func handleNotificationRoute(_ route: NotificationRoute) {
@@ -648,21 +649,14 @@ private struct SignedInShellView: View {
 
     private func loadLibraries() async {
         if !isReady {
-            await TopShelfSync.shared.clear()
-            let preloaded = await HomeView.preload(client: session.client)
-            libraries = preloaded.libraries
+            let preloaded = await HomeFeed.preload(client: session.client)
+            libraries = preloaded.libraries ?? []
             initialHomeData = preloaded
-            let combine = (session.currentUser ?? user).preferences.combineNextUp
-            await TopShelfSync.shared.sync(
-                continueItems: preloaded.continueItems,
-                nextUpItems: preloaded.nextUpItems,
-                combineNextUp: combine,
-                fetchArtwork: artworkFetcher
-            )
+            await syncTopShelf(continueItems: preloaded.continueItems, nextUpItems: preloaded.nextUpItems)
             #if DEBUG
             if !didApplyDebugLibraryTab, let arg = Self.debugTabArgument() {
                 didApplyDebugLibraryTab = true
-                if let match = preloaded.libraries.first(where: {
+                if let match = libraries.first(where: {
                     $0.kind.lowercased() == arg || $0.name.lowercased() == arg
                 }) {
                     selectedTab = .library(match.id)
@@ -685,16 +679,21 @@ private struct SignedInShellView: View {
         // When HomeView isn't active (e.g. playback finished from a Library or Search tab),
         // keep Top Shelf's Continue Watching snapshot fresh here too.
         if selectedTab != .home {
-            async let fetchedContinue = (try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)) ?? []
-            async let fetchedNextUp = (try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)) ?? []
-            let combine = (session.currentUser ?? user).preferences.combineNextUp
-            await TopShelfSync.shared.sync(
-                continueItems: await fetchedContinue,
-                nextUpItems: await fetchedNextUp,
-                combineNextUp: combine,
-                fetchArtwork: artworkFetcher
-            )
+            async let fetchedContinue = try? await session.client.continueWatching(limit: TopShelfConstants.maxItemsPerSection)
+            async let fetchedNextUp = try? await session.client.nextUp(limit: TopShelfConstants.maxItemsPerSection)
+            await syncTopShelf(continueItems: await fetchedContinue, nextUpItems: await fetchedNextUp)
         }
+    }
+
+    /// Updates the Top Shelf, or leaves it as it is when either list couldn't be fetched.
+    private func syncTopShelf(continueItems: [ContinueWatchingItemDTO]?, nextUpItems: [NextUpItemDTO]?) async {
+        guard let continueItems, let nextUpItems else { return }
+        await TopShelfSync.shared.sync(
+            continueItems: continueItems,
+            nextUpItems: nextUpItems,
+            combineNextUp: (session.currentUser ?? user).preferences.combineNextUp,
+            fetchArtwork: artworkFetcher
+        )
     }
 
     #if DEBUG
@@ -875,7 +874,7 @@ private struct NeedsSetupView: View {
                                             isChecking = false
                                         }
                                     }
-                                    .disabled(isChecking)
+                                    .luneBusy(isChecking)
 
                                     LuneSecondaryGlassButton("Switch server", systemImage: "server.rack", minHeight: 60) {
                                         Task {
@@ -926,12 +925,12 @@ private struct TOTPEnrollmentNoticeView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 20) {
-                            Text("Enable 2FA for \(user.displayName)")
+                            Text("Turn on two-step sign-in for \(user.displayName)")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
 
-                            Text("Your server administrator requires two-factor authentication before signing in on Apple TV. Scan the QR code or open Lune in a browser to enroll your authenticator app.")
+                            Text("This server asks for two-step sign-in. Scan the code or open Lune in a browser, turn it on there, then come back.")
                                 .font(LuneFont.body)
                                 .foregroundStyle(LuneColor.inkSecondary)
                                 .lineSpacing(5)
@@ -952,7 +951,7 @@ private struct TOTPEnrollmentNoticeView: View {
                             GlassEffectContainer(spacing: 20) {
                                 HStack(spacing: 20) {
                                     LunePrimaryButton(
-                                        isChecking ? "Checking…" : "I've enrolled 2FA",
+                                        isChecking ? "Checking…" : "I've turned it on",
                                         systemImage: "checkmark.shield"
                                     ) {
                                         Task {
@@ -961,12 +960,12 @@ private struct TOTPEnrollmentNoticeView: View {
                                             do {
                                                 try await session.refreshUser()
                                             } catch {
-                                                errorMessage = error.localizedDescription
+                                                errorMessage = error.plainMessage
                                             }
                                             isChecking = false
                                         }
                                     }
-                                    .disabled(isChecking)
+                                    .luneBusy(isChecking)
 
                                     LuneSecondaryGlassButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
                                         Task {

@@ -108,3 +108,9 @@ struct LibraryFilterState: Sendable, Hashable {
         animeScope = .all
     }
 }
+
+/// What a search page last searched for; `attempt` makes Try again search for the same words.
+struct SearchKey: Equatable {
+    let term: String
+    let attempt: Int
+}

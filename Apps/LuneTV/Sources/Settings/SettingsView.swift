@@ -65,6 +65,8 @@ struct SettingsView: View {
     @Environment(WatchTogetherCoordinator.self) private var together
 
     @State private var prefs: UserPreferences
+    /// `prefs` as last saved or sent, to tell what a change changed.
+    @State private var sentPrefs: UserPreferences
     @State private var playerEngine: PlayerEnginePreference = PlayerEnginePreference.current
     @State private var losslessAudio: Bool = AudioBridgePreference.isLosslessEnabled
     @State private var showEngineDialog = false
@@ -72,7 +74,6 @@ struct SettingsView: View {
     @AppStorage(LuneAppearance.userDefaultsKey) private var appearance: LuneAppearance = .system
     @State private var showTopShelfStyleDialog = false
     @State private var topShelfStyle: TopShelfStyle = TopShelfStyle.current
-    @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showAnimePresetDialog = false
     @State private var showAudioLanguageDialog = false
@@ -87,6 +88,8 @@ struct SettingsView: View {
     @State private var watchTogetherPolicy: TogetherInvitePolicy?
     @State private var showAbout = false
     @State private var showForgetServerDialog = false
+    @State private var showSwitchServerDialog = false
+    @State private var showSignOutDialog = false
     @FocusState private var isSignOutFocused: Bool
     @FocusState private var isForgetServerFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -94,6 +97,7 @@ struct SettingsView: View {
     init(user: UserDTO) {
         self.user = user
         _prefs = State(initialValue: user.preferences)
+        _sentPrefs = State(initialValue: user.preferences)
     }
 
     private var appVersionLabel: String {
@@ -127,9 +131,7 @@ struct SettingsView: View {
             }
         }
         .onChange(of: session.currentUser?.preferences) { _, updated in
-            if let updated {
-                prefs = updated
-            }
+            if updated != nil { showSavedPreferences() }
         }
         .sheet(isPresented: $showProfileIconPicker) {
             ProfileIconPickerSheet()
@@ -193,15 +195,8 @@ struct SettingsView: View {
                     .padding(.top, 2)
                 }
 
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(LuneColor.healthy)
-                        .frame(width: 9, height: 9)
-                    Text("Connected")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(LuneColor.inkSecondary)
-                }
-                .padding(.top, 4)
+                ServerStatusLabel()
+                    .padding(.top, 4)
 
                 if let url = session.serverURL {
                     Text(url.absoluteString)
@@ -497,14 +492,14 @@ struct SettingsView: View {
                     showSubtitleColorDialog = true
                 } label: {
                     HStack {
-                        Text("Colour")
+                        Text("Color")
                         Spacer()
                         Text(prefs.effectiveSubtitleStyle.color.displayName)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .confirmationDialog(
-                    "Subtitle colour",
+                    "Subtitle color",
                     isPresented: $showSubtitleColorDialog,
                     titleVisibility: .visible
                 ) {
@@ -622,10 +617,10 @@ struct SettingsView: View {
                             Spacer()
                             if !together.invites.isEmpty {
                                 Label(
-                                    "\(together.invites.count) Pending",
+                                    together.invites.count == 1 ? "1 invite" : "\(together.invites.count) invites",
                                     systemImage: "envelope.badge.fill"
                                 )
-                                .foregroundStyle(LuneColor.telemetry)
+                                .foregroundStyle(.secondary)
                             } else {
                                 Label("Enter code", systemImage: "person.2")
                                     .foregroundStyle(.secondary)
@@ -651,7 +646,7 @@ struct SettingsView: View {
                         Button("Anyone on this server") {
                             updateWatchTogetherPolicy(.everyone)
                         }
-                        Button("Only my favourites") {
+                        Button("Only my favorites") {
                             updateWatchTogetherPolicy(.favourites)
                         }
                         Button("Nobody") {
@@ -728,9 +723,15 @@ struct SettingsView: View {
                 }
 
                 Button("Switch server") {
-                    Task {
-                        await session.signOut(disconnectServer: true)
+                    showSwitchServerDialog = true
+                }
+                .confirmationDialog("Switch server?", isPresented: $showSwitchServerDialog, titleVisibility: .visible) {
+                    Button("Switch server") {
+                        Task { await session.signOut(disconnectServer: true) }
                     }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Signs you out here. You’ll need to sign in again, on this server too.")
                 }
 
                 Button {
@@ -757,15 +758,19 @@ struct SettingsView: View {
                 }
 
                 Button {
-                    Task {
-                        await session.signOut(disconnectServer: false)
-                    }
+                    showSignOutDialog = true
                 } label: {
                     Text("Sign out")
                         .fontWeight(isSignOutFocused ? .semibold : .regular)
                         .foregroundStyle(isSignOutFocused ? LuneColor.dangerOnLight : LuneColor.danger)
                 }
                 .focused($isSignOutFocused)
+                .confirmationDialog("Sign out of Lune?", isPresented: $showSignOutDialog, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive) {
+                        Task { await session.signOut(disconnectServer: false) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
 
             Section {
@@ -799,7 +804,7 @@ struct SettingsView: View {
     private func watchTogetherPolicyLabel(_ policy: TogetherInvitePolicy) -> String {
         switch policy {
         case .everyone: return "Anyone on this server"
-        case .favourites: return "Only my favourites"
+        case .favourites: return "Only my favorites"
         case .nobody: return "Nobody"
         }
     }
@@ -886,19 +891,27 @@ struct SettingsView: View {
     }
 
     private func savePreferences() {
-        let snapshot = prefs
-        isSaving = true
+        let base = sentPrefs
+        let edited = prefs
+        sentPrefs = edited
         errorMessage = nil
 
         Task {
             do {
-                _ = try await session.updatePreferences(snapshot)
-                router.notifyLibraryMutation()
+                try await session.changePreferences(from: base, to: edited)
+                if edited.changesLoadedPages(from: base) { router.notifyLibraryMutation() }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage.map { "Couldn’t save that. \($0)" }
+                showSavedPreferences()
             }
-            isSaving = false
         }
+    }
+
+    /// Shows what the server has, plus anything still being saved.
+    private func showSavedPreferences() {
+        guard let current = session.currentPreferences else { return }
+        prefs = current
+        sentPrefs = current
     }
 }
 
@@ -1094,6 +1107,32 @@ private struct AboutSheet: View {
             }
             .frame(maxWidth: 920)
             .padding(60)
+        }
+    }
+}
+
+/// Whether the server answers right now, asked again while Settings is open.
+private struct ServerStatusLabel: View {
+    @Environment(AuthSession.self) private var session
+
+    /// nil until the first answer.
+    @State private var isReachable: Bool?
+
+    var body: some View {
+        Group {
+            switch isReachable {
+            case nil: LuneStatusDot("Checking…", tone: .idle)
+            case true?: LuneStatusDot("Connected", tone: .healthy)
+            case false?: LuneStatusDot("Can’t reach the server", tone: .danger)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                let answered = (try? await session.client.systemInfo()) != nil
+                guard !Task.isCancelled else { return }
+                isReachable = answered
+                try? await Task.sleep(for: .seconds(answered ? 30 : 10))
+            }
         }
     }
 }

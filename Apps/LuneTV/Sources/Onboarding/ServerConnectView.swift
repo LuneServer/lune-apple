@@ -133,7 +133,7 @@ struct ServerConnectView: View {
                                 connect()
                             }
                             .focused($focusedField, equals: .connectButton)
-                            .disabled(isConnecting)
+                            .luneBusy(isConnecting)
 
                             if isConnecting {
                                 ProgressView()
@@ -177,7 +177,7 @@ struct ServerConnectView: View {
             do {
                 _ = try await session.connect(to: trimmed)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isConnecting = false
         }

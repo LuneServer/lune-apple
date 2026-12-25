@@ -21,6 +21,8 @@ final class WatchTogetherCoordinator {
     var incomingInvite: TogetherInvite?
     /// Short-lived notice for an invite that arrived while watching something else.
     private(set) var inPlayerInviteNotice: String?
+    /// Why answering an invite didn't work, shown as an alert until dismissed.
+    var inviteError: String?
 
     @ObservationIgnored private let client: LuneClient
     @ObservationIgnored private var didCheckForExistingRoom = false
@@ -51,6 +53,32 @@ final class WatchTogetherCoordinator {
     func join(code: String) async throws -> WatchTogetherSession {
         let response = try await client.joinTogetherRoom(code: code)
         return adopt(response)
+    }
+
+    /// Joins from an invite. On failure says why in `inviteError` and drops invites that are gone.
+    func answerJoin(_ invite: TogetherInvite) async -> WatchTogetherSession? {
+        do {
+            return try await acceptInvite(invite)
+        } catch {
+            await inviteFailed(error, fallback: "Couldn’t join the room. Try again.")
+            return nil
+        }
+    }
+
+    /// Declines an invite. On failure says why in `inviteError`.
+    func answerDecline(_ invite: TogetherInvite) async {
+        do {
+            try await declineInvite(invite)
+        } catch {
+            await inviteFailed(error, fallback: "Couldn’t decline the invite. Try again.")
+        }
+    }
+
+    private func inviteFailed(_ error: Error, fallback: String) async {
+        if !(error is CancellationError) {
+            inviteError = Self.message(for: error, fallback: fallback)
+        }
+        await refreshInvites(enabled: true, notifyNew: false)
     }
 
     /// Accepts a pending invite (works even if the room is locked).
@@ -223,12 +251,20 @@ final class WatchTogetherCoordinator {
         return overview.joinable
     }
 
-    /// Resets per-account state (sign-out, profile switch).
-    func resetForAccountChange() async {
-        await leave()
+    /// Resets per-account state (sign-out, profile switch). Signing out leaves the room first.
+    /// After a profile switch the server has already ended the old sign-in, so there is nothing to
+    /// send: the room drops this member by itself once its heartbeats stop.
+    func resetForAccountChange(leavingRoom: Bool = true) async {
+        if leavingRoom {
+            await leave()
+        } else {
+            session?.stop()
+            session = nil
+        }
         pendingRejoin = nil
         invites = []
         incomingInvite = nil
+        inviteError = nil
         inPlayerInviteNotice = nil
         inPlayerNoticeTask?.cancel()
         inPlayerNoticeTask = nil
@@ -249,13 +285,7 @@ final class WatchTogetherCoordinator {
         return description.prefix(1).uppercased() + description.dropFirst()
     }
 
-    /// "Sam", "Sam and Ana", "Sam, Ana and 2 more".
     static func formatNames(_ names: [String]) -> String {
-        switch names.count {
-        case 0: return ""
-        case 1: return names[0]
-        case 2: return "\(names[0]) and \(names[1])"
-        default: return "\(names[0]), \(names[1]) and \(names.count - 2) more"
-        }
+        TogetherText.names(names)
     }
 }

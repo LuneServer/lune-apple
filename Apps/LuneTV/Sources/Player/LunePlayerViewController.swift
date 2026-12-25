@@ -809,7 +809,7 @@ struct PlayerMediaInfoTabView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             if let plan {
-                compactCard(eyebrow: "PLAYBACK") {
+                compactCard(eyebrow: "Playback") {
                     HStack(spacing: 10) {
                         Text(plan.modeLabel)
                             .font(LuneFont.cardTitle)
@@ -836,7 +836,7 @@ struct PlayerMediaInfoTabView: View {
                 }
             }
 
-            compactCard(eyebrow: "VIDEO") {
+            compactCard(eyebrow: "Video") {
                 Text(resolutionValue)
                     .font(LuneFont.cardTitle)
                     .foregroundStyle(LuneColor.ink)
@@ -848,7 +848,7 @@ struct PlayerMediaInfoTabView: View {
                 specRow("Bitrate", DetailFormatting.bitrateLabel(item.bitrate) ?? "—")
             }
 
-            compactCard(eyebrow: "AUDIO & SUBTITLES") {
+            compactCard(eyebrow: "Audio & subtitles") {
                 Text(audioSummaryValue)
                     .font(LuneFont.cardTitle)
                     .foregroundStyle(LuneColor.ink)

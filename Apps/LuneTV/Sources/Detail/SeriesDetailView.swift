@@ -25,7 +25,8 @@ public struct SeriesDetailView: View {
     @State private var featuredEpisodeID: String?
     @State private var didSetInitialFocus = false
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
+    @Environment(\.dismiss) private var leave
     @State private var inWatchlist = false
     @State private var isFavorite = false
     @State private var isMutating = false
@@ -264,7 +265,6 @@ public struct SeriesDetailView: View {
         let displayOverview = (preview?.item.overview?.isEmpty == false)
             ? preview?.item.overview
             : detail.overview
-        let backdropPath = heroBackdropPath
 
         return VStack(alignment: .leading, spacing: 20) {
             if let episodeContext {
@@ -320,16 +320,13 @@ public struct SeriesDetailView: View {
         .padding(.top, 180)
         .frame(maxWidth: .infinity, minHeight: DetailPageMetrics.heroMinHeight, alignment: .bottomLeading)
         .background(alignment: .top) {
-            LuneArtworkImage(
-                path: backdropPath,
-                contentMode: .fill,
-                alignment: .top,
-                fallbackMarkSize: 80,
+            LuneHeroPicture(
+                backdropPath: preview?.item.backdropURL ?? detail.backdropURL,
+                posterPath: detail.posterURL,
+                placement: DetailPageMetrics.heroPoster,
+                scrim: LuneHeroScrim(leftScrim: .soft, includeTopVignette: true),
                 onShown: { shownBackdrop = $0 }
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
             .luneFadesIntoRoom()
         }
         .clipped()
@@ -442,13 +439,12 @@ public struct SeriesDetailView: View {
 
                     if session.systemInfo?.watchTogetherEnabled == true {
                         LuneSecondaryGlassButton(
-                            "Watch Together",
-                            systemImage: isStartingTogether ? "ellipsis" : "person.2",
+                            isStartingTogether ? "Opening the room…" : "Watch Together",
+                            systemImage: "person.2",
                             minHeight: 60
                         ) {
                             startWatchTogether(detail: detail, episode: ep)
                         }
-                        .disabled(isStartingTogether)
                         .focused($defaultFocusTarget, equals: .together)
                         .glassEffectID("series-together", in: actionNamespace)
                     }
@@ -733,12 +729,22 @@ public struct SeriesDetailView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(LuneColor.warning)
-                Text(errorMessage ?? "Unable to load series.")
-                    .font(LuneFont.body)
+                Text(loadFailure?.heading ?? "Couldn’t load this title")
+                    .font(LuneFont.sectionTitle)
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
-                LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                    Task { await loadData() }
+                Text(loadFailure?.message ?? PlainMessages.somethingWrong)
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                if loadFailure?.isFinal == true {
+                    LunePrimaryButton("Go back", systemImage: "chevron.left") {
+                        leave()
+                    }
+                } else {
+                    LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                        Task { await loadData() }
+                    }
                 }
             }
         }
@@ -751,7 +757,7 @@ public struct SeriesDetailView: View {
         if detail == nil {
             isLoading = true
         }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.seriesDetail(libraryID: libraryID, title: seriesTitle)
             detail = loaded
@@ -776,7 +782,7 @@ public struct SeriesDetailView: View {
         } catch is CancellationError {
             return
         } catch {
-            errorMessage = error.localizedDescription
+            loadFailure = DetailLoadFailure(error, title: seriesTitle)
             isLoading = false
         }
     }
@@ -795,7 +801,9 @@ public struct SeriesDetailView: View {
             }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite(_ detail: SeriesDetailDTO) async {
@@ -812,7 +820,9 @@ public struct SeriesDetailView: View {
             }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func toggleSeriesWatched(_ detail: SeriesDetailDTO, seasonNumber: Int?, completed: Bool) async {
@@ -826,9 +836,11 @@ public struct SeriesDetailView: View {
                 seasonNumber: seasonNumber,
                 completed: completed
             )
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(completed ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
@@ -846,8 +858,10 @@ public struct SeriesDetailView: View {
                     completed: true
                 )
             }
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(episode.progress?.completed == true ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }
