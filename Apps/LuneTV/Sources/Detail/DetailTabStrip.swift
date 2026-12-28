@@ -107,11 +107,9 @@ struct DetailTabStrip<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 24) {
-            GlassEffectContainer(spacing: 14) {
-                HStack(spacing: 14) {
-                    ForEach(tabs) { tab in
-                        tabButton(tab)
-                    }
+            HStack(spacing: 14) {
+                ForEach(tabs) { tab in
+                    tabButton(tab)
                 }
             }
 
@@ -250,13 +248,28 @@ private struct DetailPageScrollingModifier: ViewModifier {
     let proxy: ScrollViewProxy
     let reduceMotion: Bool
 
+    private var availableRoom: CGFloat {
+        DetailPageMetrics.screenHeight * (1 - DetailPageMetrics.tabsTopRestingPoint.y)
+    }
+
     func body(content: Content) -> some View {
         content
-            .onChange(of: focus) { _, newFocus in
+            .onChange(of: focus) { oldFocus, newFocus in
+                // Moving across tabs keeps the current scroll position unless the panel itself grows;
+                // settling immediately here uses the outgoing tab's stale `sectionHeight`.
+                if oldFocus?.isTab == true, newFocus?.isTab == true { return }
                 settle(newFocus)
             }
-            .onChange(of: sectionHeight) { _, _ in
-                if focus?.isTab == true { settle(focus) }
+            .onChange(of: sectionHeight) { oldHeight, newHeight in
+                guard abs(newHeight - oldHeight) >= 1 else { return }
+                guard focus?.isTab == true else { return }
+                // When shrinking between two tabs that both fit on screen, the scroll view was
+                // already pinned at `.end` and clamps to the new `.end` immediately; firing an
+                // animated `scrollTo(.end)` on top of that clamp bounces the UIKit-backed More menu.
+                let fitsBefore = oldHeight > 0 && oldHeight + DetailPageMetrics.panelFootMargin <= availableRoom
+                let fitsAfter = newHeight > 0 && newHeight + DetailPageMetrics.panelFootMargin <= availableRoom
+                if newHeight < oldHeight, fitsBefore, fitsAfter { return }
+                settle(focus)
             }
     }
 
@@ -264,8 +277,7 @@ private struct DetailPageScrollingModifier: ViewModifier {
         guard let target else { return }
         withAnimation(reduceMotion ? nil : LuneMotion.settle) {
             if target.isTab {
-                let room = DetailPageMetrics.screenHeight * (1 - DetailPageMetrics.tabsTopRestingPoint.y)
-                if sectionHeight > 0, sectionHeight + DetailPageMetrics.panelFootMargin <= room {
+                if sectionHeight > 0, sectionHeight + DetailPageMetrics.panelFootMargin <= availableRoom {
                     proxy.scrollTo(DetailScrollAnchor.end, anchor: .bottom)
                 } else {
                     proxy.scrollTo(DetailScrollAnchor.tabs, anchor: DetailPageMetrics.tabsTopRestingPoint)
