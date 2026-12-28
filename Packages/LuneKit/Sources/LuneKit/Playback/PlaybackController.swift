@@ -70,12 +70,14 @@ public final class PlaybackController {
     /// Whether `currentTimeSec` belongs to the current title yet.
     private var hasAttached = false
     private var watched = WatchedPosition()
-    private var isCheckingEnd = false
+    private var failureProbe: StreamFailureProbe = .none
     private var didFinish = false
     /// The stream broke off and its position is already saved.
     private var brokeOff = false
     /// Set by the view: admins get told where to look when a file is damaged.
     public var isAdmin = false
+    /// Optional async lookup used if a stream fails before `noteOpened(alreadyWatched:)` ran.
+    public var resolveAlreadyWatched: (@MainActor (String) async -> Bool?)?
     /// Whether the title was already watched when it was opened. nil until the view knows.
     private var wasWatched: Bool?
 
@@ -131,7 +133,7 @@ public final class PlaybackController {
         }
         hasAttached = false
         didFinish = false
-        isCheckingEnd = false
+        failureProbe = .none
         brokeOff = false
         self.itemID = itemID
         self.maxBitrate = maxBitrate
@@ -390,8 +392,9 @@ public final class PlaybackController {
         let sessionIDToStop = plan?.sessionID
         let itemIDToSync = itemID
         let finalPositionMS = hasAttached && !brokeOff ? Int64(currentTimeSec * 1000.0) : 0
-        let isCompleted = didFinish || isCheckingEnd
+        let isCompleted = didFinish || failureProbe.countsAsCompletedOnClose
             || (durationSec > 0 && (currentTimeSec / durationSec) >= StreamEnding.watchedFraction)
+        failureProbe = .none
         lastLoad = nil
 
         teardownObserversAndPlayer()
@@ -603,7 +606,7 @@ public final class PlaybackController {
     private func handleReachedEnd() async {
         if let plan, let itemID, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
             let generation = generation
-            isCheckingEnd = true
+            failureProbe = .ended
             status = .buffering
             let endedAt = watched.seconds
             let failure = await client.streamFailure(
@@ -612,14 +615,14 @@ public final class PlaybackController {
             )
             // Closed or moved on meanwhile: that saved it as watched.
             guard generation == self.generation else { return }
-            isCheckingEnd = false
+            failureProbe = .none
             // Seeking back meanwhile carries on from there.
             guard watched.seconds == endedAt else {
                 if status == .buffering { status = player.timeControlStatus == .paused ? .paused : .playing }
                 return
             }
             if let failure {
-                await recordStreamFailure(failure, plan: plan, itemID: itemID)
+                await recordStreamFailure(failure, plan: plan, itemID: itemID, generation: generation)
                 return
             }
         }
@@ -631,16 +634,16 @@ public final class PlaybackController {
     private func handlePlayerItemFailure(message: String) async {
         if let plan, let itemID {
             let generation = generation
-            isCheckingEnd = true
+            failureProbe = .error
             status = .buffering
             let failure = await client.streamFailure(
                 streamPath: plan.streamURL,
                 positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
             )
             guard generation == self.generation else { return }
-            isCheckingEnd = false
+            failureProbe = .none
             if let failure {
-                await recordStreamFailure(failure, plan: plan, itemID: itemID)
+                await recordStreamFailure(failure, plan: plan, itemID: itemID, generation: generation)
                 return
             }
         }
@@ -660,10 +663,15 @@ public final class PlaybackController {
         status = .failed(message)
     }
 
-    private func recordStreamFailure(_ failure: StreamFailure, plan: PlaybackPlan, itemID: String) async {
+    private func recordStreamFailure(_ failure: StreamFailure, plan: PlaybackPlan, itemID: String, generation: Int) async {
         progressSyncTask?.cancel()
         brokeOff = true
         status = .failed(failure.message(isAdmin: isAdmin))
+        if wasWatched == nil, let resolved = await resolveAlreadyWatched?(itemID) {
+            guard generation == self.generation else { return }
+            wasWatched = resolved
+        }
+        guard generation == self.generation else { return }
         let mark = StreamEnding.watchedMark(
             playedSeconds: watched.playedSeconds,
             durationSeconds: Double(plan.durationMS) / 1000.0,

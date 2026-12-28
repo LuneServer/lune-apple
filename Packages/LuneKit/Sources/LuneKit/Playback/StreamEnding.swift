@@ -38,6 +38,18 @@ public enum StreamFailure: String, Sendable, Hashable {
     }
 }
 
+/// What a `streamFailure` probe is investigating. Only `.ended` means playback actually reached
+/// the end of the stream (so closing mid-probe still counts as watched); `.error` must never mark
+/// an unwatched title as watched.
+public enum StreamFailureProbe: Sendable, Equatable {
+    case none
+    case ended
+    case error
+
+    public var isActive: Bool { self != .none }
+    public var countsAsCompletedOnClose: Bool { self == .ended }
+}
+
 /// When a stream's end isn't the film's end. Without proof from the server a film that ends has
 /// ended: plenty of good files stop a little before the length they state.
 public enum StreamEnding {

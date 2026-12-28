@@ -31,12 +31,26 @@ struct StreamEndingTests {
         }
         #expect(mark(500) == false)
         #expect(mark(500, watched: true) == true)
+        #expect(mark(0, watched: true) == true)
+        #expect(mark(0, watched: false) == false)
         #expect(mark(920) == true)
         #expect(mark(880, credits: 870_000) == true)
         #expect(mark(860, credits: 870_000) == false)
         // Not known whether it was watched before: the server decides, unless it played far enough.
         #expect(mark(500, watched: nil) == nil)
         #expect(mark(920, watched: nil) == true)
+    }
+
+    @Test("Only an ended-stream probe counts as watched when closed mid-probe, never an error probe")
+    func failureProbeState() {
+        #expect(!StreamFailureProbe.none.isActive)
+        #expect(!StreamFailureProbe.none.countsAsCompletedOnClose)
+
+        #expect(StreamFailureProbe.ended.isActive)
+        #expect(StreamFailureProbe.ended.countsAsCompletedOnClose)
+
+        #expect(StreamFailureProbe.error.isActive)
+        #expect(!StreamFailureProbe.error.countsAsCompletedOnClose)
     }
 
     @Test("Opening or skipping into the credits isn't having played into them")

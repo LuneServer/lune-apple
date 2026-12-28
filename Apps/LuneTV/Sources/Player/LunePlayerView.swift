@@ -18,6 +18,7 @@ public struct LunePlayerView: View {
     @State private var activeItemID: String
     @State private var activeTitle: String?
     @State private var itemDetail: MediaItemDetailDTO?
+    @State private var detailTask: Task<MediaItemDetailDTO?, Never>?
     @State private var selectedMaxBitrate: Int64?
     /// A style picked in the transport bar's Subtitles menu, shown at once while it saves.
     @State private var pickedSubtitleStyle: SubtitleStyle?
@@ -221,6 +222,8 @@ public struct LunePlayerView: View {
             await startInitialPlayback()
         }
         .onDisappear {
+            detailTask?.cancel()
+            detailTask = nil
             controller?.stop()
         }
         .onChange(of: controller?.status) { _, newStatus in
@@ -342,6 +345,10 @@ public struct LunePlayerView: View {
         }
 
         activeController.isAdmin = session.currentUser?.isAdmin == true
+        activeController.resolveAlreadyWatched = { id in
+            guard activeItemID == id, let loaded = await detailTask?.value else { return nil }
+            return loaded.progress?.completed == true
+        }
         activeItemID = request.itemID
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
@@ -351,7 +358,11 @@ public struct LunePlayerView: View {
 
         let parsedSubIndex = request.subtitleID.flatMap(Int.init)
 
-        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: request.itemID)
+        detailTask?.cancel()
+        let fetchTask = Task { [client = session.client, id = request.itemID] in
+            try? await client.itemDetail(id: id)
+        }
+        detailTask = fetchTask
         await activeController.load(
             itemID: request.itemID,
             startPositionMS: request.startPositionMs,
@@ -364,7 +375,7 @@ public struct LunePlayerView: View {
         if request.subtitleID == PlaybackLaunchRequest.subtitlesOffID {
             await activeController.selectSubtitle(index: nil)
         }
-        if let loaded = await detailFetch, activeItemID == request.itemID {
+        if let loaded = await fetchTask.value, activeItemID == request.itemID {
             itemDetail = loaded
             activeController.noteOpened(alreadyWatched: loaded.progress?.completed == true)
             if activeTitle == nil {
@@ -381,13 +392,17 @@ public struct LunePlayerView: View {
         activeTitle = next.title
         itemDetail = nil
 
-        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: next.id)
+        detailTask?.cancel()
+        let fetchTask = Task { [client = session.client, id = next.id] in
+            try? await client.itemDetail(id: id)
+        }
+        detailTask = fetchTask
         await controller.load(
             itemID: next.id,
             startPositionMS: 0,
             maxBitrate: selectedMaxBitrate
         )
-        if let loaded = await detailFetch, activeItemID == next.id {
+        if let loaded = await fetchTask.value, activeItemID == next.id {
             itemDetail = loaded
             controller.noteOpened(alreadyWatched: loaded.progress?.completed == true)
         }

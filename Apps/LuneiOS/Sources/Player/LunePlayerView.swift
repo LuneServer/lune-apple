@@ -72,8 +72,10 @@ struct LunePlayerView: View {
     @State private var loads = PlayerLoads()
     /// The last moment really watched, for a stream that breaks off.
     @State private var watched = WatchedPosition()
-    /// The server is being asked whether a stream that ended early was the whole film.
-    @State private var isCheckingEnd = false
+    /// What a `streamFailure` probe is checking: only `.ended` counts as watched if closed mid-probe.
+    @State private var failureProbe: StreamFailureProbe = .none
+    /// In-flight item detail fetch for the active load, awaited before saving a failure's watched mark.
+    @State private var detailTask: Task<MediaItemDetailDTO?, Never>?
     /// Checks whether a resumed load stalled before playing a single frame because the file is cut off.
     @State private var startupCheckTask: Task<Void, Never>?
     /// The stream broke off and the server has proven why.
@@ -439,7 +441,7 @@ struct LunePlayerView: View {
                 let previous = playerState
                 if case .error(let message) = state, let currentPlan = plan, currentPlan.itemID == activeItemID,
                    endFailure == nil, !stoppedByAdmin {
-                    if !isCheckingEnd {
+                    if !failureProbe.isActive {
                         let token = loads.current
                         let itemID = activeItemID
                         Task { await handlePlaybackError(message, plan: currentPlan, token: token, itemID: itemID) }
@@ -447,7 +449,7 @@ struct LunePlayerView: View {
                     return
                 }
                 playerState = state
-                if state == .ended, previous != .ended {
+                if state == .ended, previous != .ended, loads.hasLoaded(activeItemID) {
                     Task { await handleEnded() }
                 }
             }
@@ -837,7 +839,7 @@ struct LunePlayerView: View {
             )
         } else if case .error(let message) = playerState {
             errorCard(title: "Couldn’t play this", message: message, canRetry: true)
-        } else if playerState == .loading || isBuffering || isCheckingEnd || isEngineStarting || playerState == .idle {
+        } else if playerState == .loading || isBuffering || failureProbe.isActive || isEngineStarting || playerState == .idle {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
@@ -954,24 +956,24 @@ struct LunePlayerView: View {
     /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
     /// no answer, "not sure" and an older server all mean it has ended.
     private func handleEnded() async {
-        guard !isCheckingEnd, endFailure == nil, !didFinish else { return }
+        guard !failureProbe.isActive, endFailure == nil, !didFinish else { return }
         startupCheckTask?.cancel()
         startupCheckTask = nil
         let token = loads.current
         let itemID = activeItemID
         if let plan, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
-            isCheckingEnd = true
+            failureProbe = .ended
             let failure = await session.client.streamFailure(
                 streamPath: plan.streamURL,
                 positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
             )
             // Closed or moved on meanwhile: that saved it as watched.
             guard loads.isCurrent(token), activeItemID == itemID else { return }
-            isCheckingEnd = false
+            failureProbe = .none
             // Seeking back, or Retry, set it going again.
             guard playerState == .ended else { return }
             if let failure {
-                await stopUnfinished(failure, plan: plan)
+                await stopUnfinished(failure, plan: plan, token: token)
                 return
             }
         }
@@ -990,19 +992,19 @@ struct LunePlayerView: View {
     /// falling back to a generic failure card.
     private func handlePlaybackError(_ fallbackMessage: String, plan currentPlan: PlaybackPlan?, token: Int, itemID: String) async {
         guard loads.isCurrent(token), activeItemID == itemID,
-              endFailure == nil, !stoppedByAdmin, !isCheckingEnd else { return }
+              endFailure == nil, !stoppedByAdmin, !failureProbe.isActive else { return }
         startupCheckTask?.cancel()
         startupCheckTask = nil
         if let currentPlan, currentPlan.itemID == itemID {
-            isCheckingEnd = true
+            failureProbe = .error
             let failure = await session.client.streamFailure(
                 streamPath: currentPlan.streamURL,
                 positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
             )
             guard loads.isCurrent(token), activeItemID == itemID else { return }
-            isCheckingEnd = false
+            failureProbe = .none
             if let failure {
-                await stopUnfinished(failure, plan: currentPlan)
+                await stopUnfinished(failure, plan: currentPlan, token: token)
                 return
             }
         }
@@ -1026,7 +1028,7 @@ struct LunePlayerView: View {
                   activeItemID == itemID,
                   endFailure == nil,
                   !stoppedByAdmin,
-                  !isCheckingEnd,
+                  !failureProbe.isActive,
                   !didFinish,
                   playerState != .paused,
                   watched.playedSeconds == 0,
@@ -1040,35 +1042,50 @@ struct LunePlayerView: View {
                   activeItemID == itemID,
                   endFailure == nil,
                   !stoppedByAdmin,
-                  !isCheckingEnd,
+                  !failureProbe.isActive,
                   !didFinish,
                   watched.playedSeconds == 0 else { return }
             if let failure {
-                await stopUnfinished(failure, plan: currentPlan)
+                await stopUnfinished(failure, plan: currentPlan, token: token)
             }
         }
     }
 
     /// Says what happened, and keeps the film in Continue Watching where it broke off.
-    private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
+    private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan, token: Int) async {
         startupCheckTask?.cancel()
         startupCheckTask = nil
         progressSyncTask?.cancel()
         isEngineStarting = false
         endFailure = failure
         engine?.stop(resetDisplayCriteria: false)
+        let itemID = activeItemID
+        await applyDetailIfNeeded(for: itemID, token: token)
+        guard loads.isCurrent(token), activeItemID == itemID else { return }
         let mark = StreamEnding.watchedMark(
             playedSeconds: watched.playedSeconds,
             durationSeconds: Double(plan.durationMS) / 1000.0,
             segments: resolvedSegments,
-            wasWatched: loads.wasWatched(activeItemID)
+            wasWatched: loads.wasWatched(itemID)
         )
         _ = try? await session.client.updateProgress(
-            itemID: activeItemID,
+            itemID: itemID,
             positionMS: Int64(watched.seconds * 1000),
             completed: mark,
             sessionID: plan.sessionID
         )
+    }
+
+    /// Applies the active load's detail fetch once so `wasWatched` is known before saving a failure.
+    private func applyDetailIfNeeded(for itemID: String, token: Int) async {
+        guard (loads.wasWatched(itemID) == nil || itemDetail?.id != itemID),
+              let fetchTask = detailTask else { return }
+        if let loaded = await fetchTask.value, loads.isCurrent(token), activeItemID == itemID {
+            itemDetail = loaded
+            loads.noteOpened(itemID, alreadyWatched: loaded.progress?.completed == true)
+            if activeTitle == nil { activeTitle = loaded.title }
+            engine?.setNowPlayingInfo(nowPlayingInfo(title: loaded.title, detail: loaded))
+        }
     }
 
     private func retry() {
@@ -1136,20 +1153,24 @@ struct LunePlayerView: View {
             subtitle: subtitleStart
         )) else { return }
         endFailure = nil
-        isCheckingEnd = false
+        failureProbe = .none
         didFinish = false
         startupCheckTask?.cancel()
         startupCheckTask = nil
+        detailTask?.cancel()
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
         scrubTarget = nil
         playerState = .loading
 
-        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
+        let fetchTask = Task { [client = session.client] in
+            try? await client.itemDetail(id: itemID)
+        }
+        detailTask = fetchTask
 
         // A saved limit only converts titles above it (or whose bitrate isn't known).
-        let sourceBitrate = maxBitrate == nil ? nil : await detailFetch?.bitrate
+        let sourceBitrate = maxBitrate == nil ? nil : await fetchTask.value?.bitrate
         let capabilities = await AppleTVCapabilities.probeForAether(
             maxBitrate: maxBitrate,
             startPositionMS: startPositionMS,
@@ -1236,19 +1257,18 @@ struct LunePlayerView: View {
             }
             pip.refresh()
             loads.didLoad(itemID)
-            guard endFailure == nil, !didFinish, !stoppedByAdmin, !isCheckingEnd else { return }
-            if engine.state == .ended {
-                await handleEnded()
-                return
+            if endFailure == nil, !didFinish, !stoppedByAdmin, !failureProbe.isActive {
+                if engine.state == .ended {
+                    await handleEnded()
+                } else if case .error(let message) = engine.state {
+                    await handlePlaybackError(message, plan: negotiated, token: token, itemID: itemID)
+                } else {
+                    startPeriodicProgressSync()
+                    prefetchNextEpisode(itemID: itemID)
+                    showHUDTemporarily()
+                    scheduleStartupStallCheck(token: token, itemID: itemID, plan: negotiated, startSeconds: resumeSeconds ?? 0)
+                }
             }
-            if case .error(let message) = engine.state {
-                await handlePlaybackError(message, plan: negotiated, token: token, itemID: itemID)
-                return
-            }
-            startPeriodicProgressSync()
-            prefetchNextEpisode(itemID: itemID)
-            showHUDTemporarily()
-            scheduleStartupStallCheck(token: token, itemID: itemID, plan: negotiated, startSeconds: resumeSeconds ?? 0)
         } catch {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             guard !error.isCancellation, loads.isCurrent(token) else { return }
@@ -1260,12 +1280,7 @@ struct LunePlayerView: View {
             )
         }
 
-        if let loaded = await detailFetch, loads.isCurrent(token) {
-            itemDetail = loaded
-            loads.noteOpened(itemID, alreadyWatched: loaded.progress?.completed == true)
-            if activeTitle == nil { activeTitle = loaded.title }
-            engine.setNowPlayingInfo(nowPlayingInfo(title: loaded.title, detail: loaded))
-        }
+        await applyDetailIfNeeded(for: itemID, token: token)
     }
 
     /// Lock screen / Control Center identity. The engine fills in elapsed time, rate and duration.
@@ -1406,6 +1421,8 @@ struct LunePlayerView: View {
         guard loads.close() else { return nil }
         startupCheckTask?.cancel()
         startupCheckTask = nil
+        detailTask?.cancel()
+        detailTask = nil
         hudHideTask?.cancel()
         progressSyncTask?.cancel()
         seekTask?.cancel()
@@ -1416,7 +1433,7 @@ struct LunePlayerView: View {
         // stream has saved its own position.
         let isSavable = loads.hasLoaded(activeItemID) && endFailure == nil
         let finalPositionMS = isSavable ? Int64(max(0, currentTime) * 1000.0) : 0
-        let isCompleted = didFinish || isCheckingEnd
+        let isCompleted = didFinish || failureProbe.countsAsCompletedOnClose
             || (effectiveDuration > 0 && (currentTime / effectiveDuration) >= StreamEnding.watchedFraction)
         let client = session.client
 
