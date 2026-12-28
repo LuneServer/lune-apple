@@ -292,7 +292,7 @@ private struct SignedInShellView: View {
             let stateText = invite.state == .lobby ? "Waiting to start" : "Already watching"
             Text("\(invite.fromDisplayName) invited you to watch \(title). \(stateText).")
         }
-        .appNotices(router)
+        .appNotices(router, isActive: router.activePlayback == nil)
         .watchTogetherInviteErrorAlert(together, isActive: !router.showNotifications && router.activePlayback == nil)
         .onChange(of: router.pendingDeepLink) { _, _ in
             consumePendingDeepLinkIfReady()

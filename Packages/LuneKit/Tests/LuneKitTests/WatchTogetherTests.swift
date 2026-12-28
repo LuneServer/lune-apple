@@ -481,6 +481,15 @@ struct TogetherTextTests {
         #expect(TogetherText.lobbyStatus(member("Sam", failed: true)) == "Can’t play")
         #expect(TogetherText.lobbyStatus(member("Sam", canWatch: false)) == "Can’t watch")
     }
+
+    @Test("Closed notice is shown only for server-side removal or room end")
+    func closedNotice() {
+        #expect(TogetherText.closedNotice(for: .removed) == "You were removed from the Watch Together room")
+        #expect(TogetherText.closedNotice(for: .roomEnded) == "Watch Together ended")
+        #expect(TogetherText.closedNotice(for: .left) == nil)
+        #expect(TogetherText.closedNotice(for: .replaced) == nil)
+        #expect(TogetherText.closedNotice(for: .error) == nil)
+    }
 }
 
 @Suite("Watch Together playback failure")

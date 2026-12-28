@@ -45,4 +45,17 @@ public enum TogetherText {
         }
         return "It’s just you so far. Invite someone to watch with you."
     }
+
+    /// Why a Watch Together membership ended from the server's side; nil when the viewer left
+    /// themselves or was replaced elsewhere.
+    public static func closedNotice(for reason: TogetherCloseReason) -> String? {
+        switch reason {
+        case .removed:
+            return "You were removed from the Watch Together room"
+        case .roomEnded:
+            return "Watch Together ended"
+        case .left, .replaced, .error:
+            return nil
+        }
+    }
 }

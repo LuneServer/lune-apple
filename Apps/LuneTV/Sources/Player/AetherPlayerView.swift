@@ -726,6 +726,10 @@ struct AetherPlayerView: View {
         }
         // Watch Together: follow the app's membership, the room's updates and its closing.
         .onChange(of: together.activeSession?.roomID, initial: true) { _, roomID in
+            if roomID == nil, together.session?.closedReason != nil {
+                consumeClosedTogetherSession()
+                return
+            }
             togetherSync.bind(together.activeSession)
             // The end screen went with the room, and there is no film to go back to.
             if roomID == nil, isAtEnd, !loads.isClosed { closePlayer() }
@@ -751,9 +755,8 @@ struct AetherPlayerView: View {
             }
         }
         .onChange(of: together.session?.closedReason) { _, reason in
-            guard let reason else { return }
-            togetherSync.handleClosed(reason)
-            together.discardClosedSession()
+            guard reason != nil else { return }
+            consumeClosedTogetherSession()
         }
         .onChange(of: activeItemID, initial: true) { _, itemID in
             togetherSync.noteItemLoading(itemID)
@@ -2219,6 +2222,20 @@ struct AetherPlayerView: View {
         withAnimation(.easeOut(duration: 0.25)) { showTogetherPanel = false }
         togetherSync.bind(nil)
         Task { await together.leave() }
+    }
+
+    /// Handles a room membership that closed from the server's side. On the end screen the player
+    /// closes with the room, so the reason moves to the shell's notice banner instead of vanishing
+    /// with the player.
+    private func consumeClosedTogetherSession() {
+        guard let reason = together.session?.closedReason else { return }
+        let notice = TogetherText.closedNotice(for: reason)
+        togetherSync.handleClosed(reason)
+        together.discardClosedSession()
+        if isAtEnd {
+            if let notice { router.showNotice(notice) }
+            if !loads.isClosed { closePlayer() }
+        }
     }
 
     /// Stops playback and saves where it got to. The task ends once that is saved; nil when the

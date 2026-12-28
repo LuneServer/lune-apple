@@ -101,13 +101,8 @@ final class AetherTogetherSync {
     /// The membership ended from the server's side (room ended, removed).
     func handleClosed(_ reason: TogetherCloseReason) {
         bind(nil)
-        switch reason {
-        case .removed:
-            showNotice("You were removed from the Watch Together room", seconds: 5)
-        case .roomEnded:
-            showNotice("Watch Together ended", seconds: 5)
-        case .left, .replaced, .error:
-            break
+        if let notice = TogetherText.closedNotice(for: reason) {
+            showNotice(notice, seconds: 5)
         }
     }
 
