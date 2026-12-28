@@ -31,6 +31,8 @@ final class AetherTogetherSync {
     @ObservationIgnored var localItemID: String?
     /// A playback plan is attached (negotiation finished).
     @ObservationIgnored var hasPlan = false
+    /// Non-zero when the current stream is a pre-seeked EVENT/unknown-duration HLS fallback.
+    @ObservationIgnored var streamOffsetSeconds: Double = 0
     @ObservationIgnored var isUserScrubbing: @MainActor () -> Bool = { false }
     /// Switches the player to the room's item, starting at the given position (ms).
     @ObservationIgnored var onFollowItem: @MainActor (_ itemID: String, _ startPositionMS: Int64) -> Void = { _, _ in }
@@ -274,11 +276,17 @@ final class AetherTogetherSync {
     }
 
     private func performSeek(to seconds: Double, engine: AetherEngine) {
+        if streamOffsetSeconds > 0, seconds < streamOffsetSeconds {
+            isReplaying = true
+            onReplay(Int64(max(0, seconds) * 1000))
+            return
+        }
+        let localTarget = max(0, seconds - streamOffsetSeconds)
         seekInFlight = true
         estimator.noteSeek(to: seconds, at: Self.now())
         Task { [weak self] in
             // Exact: a keyframe landing seconds away would just trigger another correction.
-            await engine.seek(to: seconds, exact: true)
+            await engine.seek(to: localTarget, exact: true)
             self?.seekInFlight = false
         }
     }

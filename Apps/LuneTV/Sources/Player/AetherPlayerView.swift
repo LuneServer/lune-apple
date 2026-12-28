@@ -40,6 +40,9 @@ struct AetherPlayerView: View {
     @State private var isBuffering = false
     /// The engine accepted `load()` and declared play intent, but transport hasn't rolled yet.
     @State private var isEngineStarting = false
+    /// Non-zero only for pre-seeked EVENT/unknown-duration HLS streams whose local 0:00 sits at
+    /// this offset into the title.
+    @State private var streamOffsetSeconds: Double = 0
     @State private var clock = PlayerClock()
     /// The playhead is in the closing credits, where Up Next shows.
     @State private var isInCredits = false
@@ -175,6 +178,11 @@ struct AetherPlayerView: View {
     }
 
     private var effectiveDuration: Double {
+        // On a pre-seeked EVENT playlist `engine.$duration` is only the growing remuxed span,
+        // not the full title's length.
+        if streamOffsetSeconds > 0, let ms = plan?.durationMS, ms > 0 {
+            return Double(ms) / 1000.0
+        }
         if duration.isFinite && duration > 0 { return duration }
         if let ms = plan?.durationMS, ms > 0 { return Double(ms) / 1000.0 }
         return 0
@@ -839,11 +847,12 @@ struct AetherPlayerView: View {
             }
             .onReceive(engine.$isSeeking) { togetherSync.noteSeeking($0) }
             .onReceive(engine.clock.$currentTime) { time in
-                clock.setTime(time)
-                togetherSync.noteClock(time)
+                let absolute = streamOffsetSeconds + time
+                clock.setTime(absolute)
+                togetherSync.noteClock(absolute)
             }
-            .onReceive(engine.clock.$sourceTime) { clock.setSourceTime($0) }
-            .onReceive(engine.clock.$bufferedPosition) { clock.setBufferedTime($0) }
+            .onReceive(engine.clock.$sourceTime) { clock.setSourceTime(streamOffsetSeconds + $0) }
+            .onReceive(engine.clock.$bufferedPosition) { clock.setBufferedTime(streamOffsetSeconds + $0) }
             .onReceive(engine.$duration) { duration = $0 }
             .onReceive(engine.$videoFormat) { videoFormat = $0 }
             .onReceive(engine.$audioTracks) { tracks in
@@ -1951,6 +1960,8 @@ struct AetherPlayerView: View {
 
             negotiatedPlan = negotiated
             plan = negotiated
+            streamOffsetSeconds = clockPlan.streamOffsetSeconds
+            togetherSync.streamOffsetSeconds = clockPlan.streamOffsetSeconds
             let resumeSec = clockPlan.startSeconds(requestedStartMS: startPositionMS)
             let engineStartSec = clockPlan.engineStartPosition(requestedStartMS: startPositionMS)
 
@@ -2002,7 +2013,7 @@ struct AetherPlayerView: View {
             }
             // Seed watched before `engine.load` so an immediate end or failure at the resume point
             // asks the server about that position rather than 0:00.
-            watched = WatchedPosition(startSeconds: resumeSec ?? 0)
+            watched = WatchedPosition(startSeconds: resumeSec ?? streamOffsetSeconds)
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
@@ -2106,6 +2117,22 @@ struct AetherPlayerView: View {
     private func seek(to seconds: Double) async {
         guard let engine else { return }
         watched.seek(to: seconds)
+        if streamOffsetSeconds > 0 {
+            let localTarget = seconds - streamOffsetSeconds
+            let localLimit = max(duration, max(0, clock.bufferedTime - streamOffsetSeconds))
+            if localTarget >= 0, localLimit > 0, localTarget <= localLimit {
+                await engine.seek(to: localTarget)
+                await syncProgressNow()
+                return
+            }
+            load(from: PlayerStart(
+                itemID: activeItemID,
+                positionMS: Int64(max(0, seconds) * 1000.0),
+                audioStreamIndex: activeAudioTrackIndex,
+                subtitle: activeSubtitleTrackIndex.map(SubtitleStart.engineTrack) ?? .off
+            ))
+            return
+        }
         await engine.seek(to: seconds)
         await syncProgressNow()
     }

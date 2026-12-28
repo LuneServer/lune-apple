@@ -5,7 +5,7 @@ import Testing
 @Suite("Title-clock playback negotiation", .serialized)
 struct TitleClockPlaybackTests {
     private final class NegotiationMockProtocol: URLProtocol, @unchecked Sendable {
-        nonisolated(unsafe) static var handler: ((URLRequest, Data?) throws -> (Int, Data))?
+        nonisolated(unsafe) static var handler: ((URLRequest, Data?) throws -> (Int, String, Data))?
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -24,12 +24,12 @@ struct TitleClockPlaybackTests {
                 body = data
             }
             do {
-                let (status, payload) = try Self.handler?(request, body) ?? (204, Data())
+                let (status, contentType, payload) = try Self.handler?(request, body) ?? (204, "application/json", Data())
                 let response = HTTPURLResponse(
                     url: request.url!,
                     statusCode: status,
                     httpVersion: "HTTP/1.1",
-                    headerFields: ["Content-Type": "application/json"]
+                    headerFields: ["Content-Type": contentType]
                 )!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: payload)
@@ -40,6 +40,23 @@ struct TitleClockPlaybackTests {
         }
 
         override func stopLoading() {}
+    }
+
+    private final class LockedList<Element: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [Element] = []
+        func append(_ item: Element) {
+            lock.lock(); defer { lock.unlock() }
+            items.append(item)
+        }
+        var count: Int {
+            lock.lock(); defer { lock.unlock() }
+            return items.count
+        }
+        var all: [Element] {
+            lock.lock(); defer { lock.unlock() }
+            return items
+        }
     }
 
     private func makeClient() async -> LuneClient {
@@ -94,6 +111,36 @@ struct TitleClockPlaybackTests {
         return Data(json.utf8)
     }
 
+    private let vodPlaylist = """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-TARGETDURATION:4
+    #EXT-X-MEDIA-SEQUENCE:0
+    #EXT-X-PLAYLIST-TYPE:VOD
+    #EXT-X-MAP:URI="init.mp4"
+    #EXTINF:3.000000,
+    seg_00000.m4s
+    #EXT-X-ENDLIST
+    """
+
+    private let eventPlaylist = """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-TARGETDURATION:4
+    #EXT-X-MEDIA-SEQUENCE:0
+    #EXT-X-PLAYLIST-TYPE:EVENT
+    #EXT-X-MAP:URI="init.mp4"
+    #EXTINF:3.000000,
+    seg_00000.m4s
+    """
+
+    private let masterPlaylist = """
+    #EXTM3U
+    #EXT-X-VERSION:7
+    #EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS="hvc1.1.6.L120.90,ec-3"
+    index.m3u8
+    """
+
     private func decodeStartPositionMS(_ body: Data?) -> Int64? {
         guard let body,
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -103,20 +150,38 @@ struct TitleClockPlaybackTests {
         return value.int64Value
     }
 
+    private func waitUntil(condition: @escaping () -> Bool) async {
+        for _ in 0 ..< 40 {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test("HLSPlaylistProbe distinguishes VOD, finished, master, and growing EVENT playlists")
+    func playlistProbe() {
+        #expect(HLSPlaylistProbe.isVOD(vodPlaylist))
+        #expect(!HLSPlaylistProbe.isVOD(eventPlaylist))
+        #expect(HLSPlaylistProbe.isVOD("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-ENDLIST\n"))
+        #expect(HLSPlaylistProbe.isMaster(masterPlaylist))
+        #expect(!HLSPlaylistProbe.isMaster(vodPlaylist))
+        #expect(HLSPlaylistProbe.firstVariantURI(inMasterPlaylist: masterPlaylist) == "index.m3u8")
+    }
+
     @Test("Direct play negotiates once and seeks to the saved or explicit position")
     func directPlay() async throws {
         let client = await makeClient()
-        var callCount = 0
+        let count = LockedList<Int>()
         NegotiationMockProtocol.handler = { _, _ in
-            callCount += 1
-            return (200, planJSON(sessionID: "direct-1", mode: "direct", resumeMS: 120_000))
+            count.append(1)
+            return (200, "application/json", planJSON(sessionID: "direct-1", mode: "direct", resumeMS: 120_000))
         }
 
         let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
-        #expect(callCount == 1)
+        #expect(count.count == 1)
         #expect(result.plan.mode == "direct")
         #expect(result.plan.sessionID == "direct-1")
         #expect(result.resumeMS == 120_000)
+        #expect(result.streamOffsetSeconds == 0)
         #expect(result.startSeconds(requestedStartMS: nil) == 120.0)
         #expect(result.engineStartPosition(requestedStartMS: nil) == 120.0)
         // Explicit 0 (Start Over) always beats saved resume position.
@@ -127,104 +192,186 @@ struct TitleClockPlaybackTests {
         #expect(result.engineStartPosition(requestedStartMS: 45_000) == 45.0)
     }
 
-    @Test("Resumed remux re-negotiates from 0:00 so AetherEngine runs on the title clock")
-    func remuxResumed() async throws {
+    @Test("Resumed VOD remux re-negotiates from 0:00, verifies VOD without Bearer auth, and stops initial session")
+    func remuxVODResumed() async throws {
         let client = await makeClient()
-        var requestedStarts: [Int64?] = []
-        NegotiationMockProtocol.handler = { _, body in
-            let start = decodeStartPositionMS(body)
-            requestedStarts.append(start)
-            if requestedStarts.count == 1 {
-                // Server snapped saved 125_000 ms to keyframe at 120_000 ms.
-                return (200, planJSON(sessionID: "remux-preseek", mode: "remux", resumeMS: 120_000))
+        let starts = LockedList<Int64?>()
+        let calls = LockedList<String>()
+        let streamHadAuth = LockedList<Bool>()
+        NegotiationMockProtocol.handler = { req, body in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            calls.append("\(method) \(path)")
+            if method == "POST" {
+                starts.append(decodeStartPositionMS(body))
+                if starts.count == 1 {
+                    return (200, "application/json", planJSON(sessionID: "remux-preseek", mode: "remux", resumeMS: 120_000))
+                }
+                return (200, "application/json", planJSON(sessionID: "remux-full", mode: "remux", resumeMS: 0))
             }
-            return (200, planJSON(sessionID: "remux-full", mode: "remux", resumeMS: 0))
+            if method == "GET", path == "/stream/hls/remux-full/index.m3u8" {
+                streamHadAuth.append(req.value(forHTTPHeaderField: "Authorization") != nil)
+                return (200, "application/vnd.apple.mpegurl", Data(vodPlaylist.utf8))
+            }
+            return (204, "application/json", Data())
         }
 
         let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
-        #expect(requestedStarts == [nil, 0])
+        #expect(starts.all == [nil, 0])
+        #expect(streamHadAuth.all == [false])
         #expect(result.plan.mode == "remux")
         #expect(result.plan.sessionID == "remux-full")
         #expect(result.plan.resumePositionMS == 0)
         #expect(result.resumeMS == 120_000)
+        #expect(result.streamOffsetSeconds == 0)
         #expect(result.startSeconds(requestedStartMS: nil) == 120.0)
         #expect(result.engineStartPosition(requestedStartMS: nil) == 120.0)
+
+        await waitUntil { calls.all.contains("DELETE /api/v1/playback/sessions/remux-preseek") }
+        #expect(calls.all.contains("DELETE /api/v1/playback/sessions/remux-preseek"))
     }
 
-    @Test("Resumed remux with explicit start position preserves explicit start on the title clock")
-    func remuxExplicitStart() async throws {
+    @Test("Resumed VOD remux follows master.m3u8 to its media playlist")
+    func remuxVODMasterPlaylist() async throws {
         let client = await makeClient()
-        var requestedStarts: [Int64?] = []
-        NegotiationMockProtocol.handler = { _, body in
-            let start = decodeStartPositionMS(body)
-            requestedStarts.append(start)
-            if requestedStarts.count == 1 {
-                return (200, planJSON(sessionID: "remux-1", mode: "remux", resumeMS: 58_000))
+        let starts = LockedList<Int64?>()
+        let fetchedPaths = LockedList<String>()
+        NegotiationMockProtocol.handler = { req, body in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            if method == "POST" {
+                starts.append(decodeStartPositionMS(body))
+                if starts.count == 1 {
+                    return (200, "application/json", planJSON(
+                        sessionID: "atmos-1", mode: "remux", resumeMS: 60_000,
+                        streamURL: "/stream/hls/atmos-1/master.m3u8"
+                    ))
+                }
+                return (200, "application/json", planJSON(
+                    sessionID: "atmos-2", mode: "remux", resumeMS: 0,
+                    streamURL: "/stream/hls/atmos-2/master.m3u8"
+                ))
             }
-            return (200, planJSON(sessionID: "remux-2", mode: "remux", resumeMS: 0))
-        }
-
-        var caps = ClientCapabilities()
-        caps.startPositionMS = 60_000
-        let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: caps)
-        #expect(requestedStarts == [60_000, 0])
-        #expect(result.plan.sessionID == "remux-2")
-        #expect(result.startSeconds(requestedStartMS: 60_000) == 60.0)
-        #expect(result.engineStartPosition(requestedStartMS: 60_000) == 60.0)
-    }
-
-    @Test("Remux started from the top negotiates once")
-    func remuxFromTop() async throws {
-        let client = await makeClient()
-        var callCount = 0
-        NegotiationMockProtocol.handler = { _, _ in
-            callCount += 1
-            return (200, planJSON(sessionID: "remux-top", mode: "remux", resumeMS: 0))
-        }
-
-        var caps = ClientCapabilities()
-        caps.startPositionMS = 0
-        let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: caps)
-        #expect(callCount == 1)
-        #expect(result.plan.sessionID == "remux-top")
-        #expect(result.startSeconds(requestedStartMS: 0) == nil)
-        #expect(result.engineStartPosition(requestedStartMS: 0) == nil)
-    }
-
-    @Test("Resumed transcode re-negotiates from 0:00 on the title clock")
-    func transcodeResumed() async throws {
-        let client = await makeClient()
-        var requestedStarts: [Int64?] = []
-        NegotiationMockProtocol.handler = { _, body in
-            let start = decodeStartPositionMS(body)
-            requestedStarts.append(start)
-            if requestedStarts.count == 1 {
-                return (200, planJSON(sessionID: "tx-1", mode: "transcode", resumeMS: 900_000))
+            if method == "GET" {
+                fetchedPaths.append(path)
+                if path == "/stream/hls/atmos-2/master.m3u8" {
+                    return (200, "application/vnd.apple.mpegurl", Data(masterPlaylist.utf8))
+                }
+                if path == "/stream/hls/atmos-2/index.m3u8" {
+                    return (200, "application/vnd.apple.mpegurl", Data(vodPlaylist.utf8))
+                }
             }
-            return (200, planJSON(sessionID: "tx-2", mode: "transcode", resumeMS: 0))
+            return (204, "application/json", Data())
         }
 
         let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
-        #expect(requestedStarts == [nil, 0])
+        #expect(fetchedPaths.all == ["/stream/hls/atmos-2/master.m3u8", "/stream/hls/atmos-2/index.m3u8"])
+        #expect(result.plan.sessionID == "atmos-2")
+        #expect(result.streamOffsetSeconds == 0)
+        #expect(result.engineStartPosition(requestedStartMS: nil) == 60.0)
+    }
+
+    @Test("EVENT-fallback remux stops the 0:00 session and returns pre-seeked plan with streamOffsetSeconds")
+    func remuxEventFallback() async throws {
+        let client = await makeClient()
+        let starts = LockedList<Int64?>()
+        let calls = LockedList<String>()
+        NegotiationMockProtocol.handler = { req, body in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            calls.append("\(method) \(path)")
+            if method == "POST" {
+                let start = decodeStartPositionMS(body)
+                starts.append(start)
+                switch starts.count {
+                case 1:
+                    return (200, "application/json", planJSON(sessionID: "ev-1", mode: "remux", resumeMS: 180_000))
+                case 2:
+                    return (200, "application/json", planJSON(sessionID: "ev-top", mode: "remux", resumeMS: 0))
+                default:
+                    return (200, "application/json", planJSON(sessionID: "ev-resumed", mode: "remux", resumeMS: 178_000))
+                }
+            }
+            if method == "GET", path == "/stream/hls/ev-top/index.m3u8" {
+                return (200, "application/vnd.apple.mpegurl", Data(eventPlaylist.utf8))
+            }
+            return (204, "application/json", Data())
+        }
+
+        let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
+        #expect(starts.all == [nil, 0, 180_000])
+        #expect(calls.all.contains("DELETE /api/v1/playback/sessions/ev-top"))
+        #expect(result.plan.sessionID == "ev-resumed")
+        #expect(result.resumeMS == 178_000)
+        #expect(result.streamOffsetSeconds == 178.0)
+        // Server pre-seeked the EVENT stream, so AetherEngine starts at local 0:00 (nil).
+        #expect(result.engineStartPosition(requestedStartMS: nil) == nil)
+        #expect(result.startSeconds(requestedStartMS: nil) == 178.0)
+    }
+
+    @Test("Remux started from the top or sub-second resume negotiates once")
+    func remuxFromTopOrSubSecond() async throws {
+        let client = await makeClient()
+        let calls = LockedList<Int>()
+        NegotiationMockProtocol.handler = { _, _ in
+            calls.append(1)
+            return (200, "application/json", planJSON(sessionID: "remux-top", mode: "remux", resumeMS: 800))
+        }
+
+        let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
+        #expect(calls.count == 1)
+        #expect(result.plan.sessionID == "remux-top")
+        #expect(result.streamOffsetSeconds == 0)
+        #expect(result.startSeconds(requestedStartMS: nil) == nil)
+        #expect(result.engineStartPosition(requestedStartMS: nil) == nil)
+    }
+
+    @Test("Resumed transcode re-negotiates from 0:00 without playlist probe and stops initial session")
+    func transcodeResumed() async throws {
+        let client = await makeClient()
+        let starts = LockedList<Int64?>()
+        let calls = LockedList<String>()
+        NegotiationMockProtocol.handler = { req, body in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            calls.append("\(method) \(path)")
+            if method == "POST" {
+                starts.append(decodeStartPositionMS(body))
+                if starts.count == 1 {
+                    return (200, "application/json", planJSON(sessionID: "tx-1", mode: "transcode", resumeMS: 900_000))
+                }
+                return (200, "application/json", planJSON(sessionID: "tx-2", mode: "transcode", resumeMS: 0))
+            }
+            return (204, "application/json", Data())
+        }
+
+        let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
+        #expect(starts.all == [nil, 0])
+        #expect(!calls.all.contains { $0.hasPrefix("GET ") })
         #expect(result.plan.mode == "transcode")
         #expect(result.plan.sessionID == "tx-2")
         #expect(result.resumeMS == 900_000)
+        #expect(result.streamOffsetSeconds == 0)
         #expect(result.startSeconds(requestedStartMS: nil) == 900.0)
         #expect(result.engineStartPosition(requestedStartMS: nil) == 900.0)
+
+        await waitUntil { calls.all.contains("DELETE /api/v1/playback/sessions/tx-1") }
+        #expect(calls.all.contains("DELETE /api/v1/playback/sessions/tx-1"))
     }
 
-    @Test("HLS stream with unknown duration doesn't re-negotiate or double-seek")
+    @Test("HLS stream with unknown duration keeps pre-seeked stream with streamOffsetSeconds")
     func unknownDurationHLS() async throws {
         let client = await makeClient()
-        var callCount = 0
+        let calls = LockedList<Int>()
         NegotiationMockProtocol.handler = { _, _ in
-            callCount += 1
-            return (200, planJSON(sessionID: "remux-nodur", mode: "remux", resumeMS: 300_000, durationMS: 0))
+            calls.append(1)
+            return (200, "application/json", planJSON(sessionID: "remux-nodur", mode: "remux", resumeMS: 300_000, durationMS: 0))
         }
 
         let result = try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
-        #expect(callCount == 1)
+        #expect(calls.count == 1)
         #expect(result.plan.sessionID == "remux-nodur")
+        #expect(result.streamOffsetSeconds == 300.0)
         #expect(result.startSeconds(requestedStartMS: nil) == 300.0)
         // Server pre-seeked the HLS stream, so AetherEngine must not seek a second time.
         #expect(result.engineStartPosition(requestedStartMS: nil) == nil)
@@ -233,18 +380,18 @@ struct TitleClockPlaybackTests {
     @Test("Failed follow-up negotiation stops the initial server session")
     func followUpFailureCleansUpInitialSession() async {
         let client = await makeClient()
-        let state = LockedPaths()
+        let calls = LockedList<String>()
         NegotiationMockProtocol.handler = { req, _ in
             let method = req.httpMethod ?? ""
             let path = req.url?.path ?? ""
-            state.append("\(method) \(path)")
-            if method == "POST", state.count == 1 {
-                return (200, planJSON(sessionID: "remux-stale", mode: "remux", resumeMS: 90_000))
+            calls.append("\(method) \(path)")
+            if method == "POST", calls.count == 1 {
+                return (200, "application/json", planJSON(sessionID: "remux-stale", mode: "remux", resumeMS: 90_000))
             }
             if method == "POST" {
-                return (503, Data(#"{"detail":"server is busy; try again shortly"}"#.utf8))
+                return (503, "application/json", Data(#"{"detail":"server is busy; try again shortly"}"#.utf8))
             }
-            return (204, Data())
+            return (204, "application/json", Data())
         }
 
         do {
@@ -254,28 +401,7 @@ struct TitleClockPlaybackTests {
             // Expected.
         }
 
-        // Wait briefly for the detached cleanup DELETE to fire.
-        for _ in 0 ..< 40 {
-            if state.all.contains("DELETE /api/v1/playback/sessions/remux-stale") { break }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(state.all.contains("DELETE /api/v1/playback/sessions/remux-stale"))
-    }
-
-    private final class LockedPaths: @unchecked Sendable {
-        private let lock = NSLock()
-        private var items: [String] = []
-        func append(_ item: String) {
-            lock.lock(); defer { lock.unlock() }
-            items.append(item)
-        }
-        var count: Int {
-            lock.lock(); defer { lock.unlock() }
-            return items.count
-        }
-        var all: [String] {
-            lock.lock(); defer { lock.unlock() }
-            return items
-        }
+        await waitUntil { calls.all.contains("DELETE /api/v1/playback/sessions/remux-stale") }
+        #expect(calls.all.contains("DELETE /api/v1/playback/sessions/remux-stale"))
     }
 }

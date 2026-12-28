@@ -1046,6 +1046,32 @@ public actor LuneClient {
         }
     }
 
+    /// Fetches a signed HLS playlist as UTF-8 text without Bearer headers (same contract as the
+    /// player) so `negotiateOnTitleClock` can distinguish VOD remux playlists from EVENT fallbacks.
+    internal func fetchHLSPlaylistText(url: URL, timeout: TimeInterval = 10) async -> String? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        let prepared = withAirlockHeader(request)
+        let session = session
+        return await withTaskGroup(of: String?.self) { group in
+            group.addTask {
+                guard let (data, response) = try? await session.data(for: prepared),
+                      let http = response as? HTTPURLResponse,
+                      (200 ... 299).contains(http.statusCode) else {
+                    return nil
+                }
+                return String(data: data, encoding: .utf8)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(timeout))
+                return nil
+            }
+            let answer = await group.next() ?? nil
+            group.cancelAll()
+            return answer
+        }
+    }
+
     @discardableResult
     public func updateProgress(
         itemID: String,
