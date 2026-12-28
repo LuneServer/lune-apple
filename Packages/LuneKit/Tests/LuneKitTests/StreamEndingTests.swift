@@ -66,4 +66,77 @@ struct StreamEndingTests {
         position.seek(to: 30, now: 2)
         #expect(position.seconds == 30)
     }
+
+    @Test("Probe position is at least 1 ms so failures at 0:00 still ask about cut-off files")
+    func probePosition() {
+        #expect(StreamEnding.probePositionMS(seconds: 0) == 1)
+        #expect(StreamEnding.probePositionMS(seconds: -5) == 1)
+        #expect(StreamEnding.probePositionMS(seconds: .nan) == 1)
+        #expect(StreamEnding.probePositionMS(seconds: 20.5) == 20_500)
+    }
+
+    @Test("Startup stall check runs only for resumed loads that haven't played yet and aren't near the end")
+    func startupStallCheck() {
+        // Resumed at 20 s of a 60 s film with nothing played yet -> check.
+        #expect(StreamEnding.shouldCheckStartupStall(startSeconds: 20, playedSeconds: 0, statedDurationMS: 60_000))
+        // Once playback advances even slightly -> don't check.
+        #expect(!StreamEnding.shouldCheckStartupStall(startSeconds: 20, playedSeconds: 20.2, statedDurationMS: 60_000))
+        // Starting from 0:00 -> don't check via startup stall (handled by normal error/end paths).
+        #expect(!StreamEnding.shouldCheckStartupStall(startSeconds: 0, playedSeconds: 0, statedDurationMS: 60_000))
+        // Already near the end -> don't check.
+        #expect(!StreamEnding.shouldCheckStartupStall(startSeconds: 58, playedSeconds: 0, statedDurationMS: 60_000))
+        // Unknown duration -> don't check.
+        #expect(!StreamEnding.shouldCheckStartupStall(startSeconds: 20, playedSeconds: 0, statedDurationMS: 0))
+    }
+
+    @Test("streamFailure reads server proof headers and returns nil without proof or on older servers")
+    func streamFailureClient() async {
+        final class StreamFailureProtocol: URLProtocol, @unchecked Sendable {
+            nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, [String: String]))?
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func startLoading() {
+                let (status, headers) = Self.handler?(request) ?? (204, [:])
+                let response = HTTPURLResponse(
+                    url: request.url!,
+                    statusCode: status,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: headers
+                )!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            override func stopLoading() {}
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StreamFailureProtocol.self]
+        let client = LuneClient(
+            baseURL: URL(string: "http://127.0.0.1:5871")!,
+            sessionConfiguration: config
+        )
+
+        var seenExplainAt: String?
+        var seenRange: String?
+        StreamFailureProtocol.handler = { req in
+            seenExplainAt = req.value(forHTTPHeaderField: "X-Lune-Explain-At")
+            seenRange = req.value(forHTTPHeaderField: "Range")
+            return (204, ["X-Lune-Stream-Failure": "unreadable"])
+        }
+        let proven = await client.streamFailure(
+            streamPath: "/stream/direct/tok",
+            positionMS: StreamEnding.probePositionMS(seconds: 20)
+        )
+        #expect(proven == .unreadable)
+        #expect(seenExplainAt == "20000")
+        #expect(seenRange == "bytes=0-0")
+
+        // Older v0.10.2 server returns media bytes without X-Lune-Stream-Failure -> nil.
+        StreamFailureProtocol.handler = { _ in (206, ["Content-Type": "video/mp4"]) }
+        #expect(await client.streamFailure(streamPath: "/stream/direct/tok", positionMS: 20_000) == nil)
+
+        // Server unsure ("interrupted") -> nil (not proven).
+        StreamFailureProtocol.handler = { _ in (204, ["X-Lune-Stream-Failure": "interrupted"]) }
+        #expect(await client.streamFailure(streamPath: "/stream/direct/tok", positionMS: 20_000) == nil)
+    }
 }

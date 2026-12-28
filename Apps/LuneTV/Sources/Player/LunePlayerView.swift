@@ -28,6 +28,12 @@ public struct LunePlayerView: View {
     @State private var playbackEnded = false
     /// Pulled onto Up Next's Play next when it appears, out of the transport bar.
     @FocusState private var upNextFocus: UpNextOverlayView.Focus?
+    @FocusState private var cardFocus: CardFocus?
+
+    private enum CardFocus: Hashable {
+        case retry
+        case close
+    }
 
     public init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -304,15 +310,22 @@ public struct LunePlayerView: View {
                                     await controller.retry()
                                 }
                             }
+                            .focused($cardFocus, equals: .retry)
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
                             router.dismissPlayback(afterSaving: controller.stop())
                         }
+                        .focused($cardFocus, equals: .close)
                     }
                 }
                 .padding(.top, 8)
             }
+        }
+        .focusSection()
+        .onAppear {
+            let target: CardFocus = canRetry ? .retry : .close
+            Task { @MainActor in cardFocus = target }
         }
     }
 

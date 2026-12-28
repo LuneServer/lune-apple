@@ -608,7 +608,7 @@ public final class PlaybackController {
             let endedAt = watched.seconds
             let failure = await client.streamFailure(
                 streamPath: plan.streamURL,
-                positionMS: Int64(watched.seconds * 1000.0)
+                positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
             )
             // Closed or moved on meanwhile: that saved it as watched.
             guard generation == self.generation else { return }
@@ -619,21 +619,7 @@ public final class PlaybackController {
                 return
             }
             if let failure {
-                progressSyncTask?.cancel()
-                brokeOff = true
-                status = .failed(failure.message(isAdmin: isAdmin))
-                let mark = StreamEnding.watchedMark(
-                    playedSeconds: watched.playedSeconds,
-                    durationSeconds: Double(plan.durationMS) / 1000.0,
-                    segments: plan.segments,
-                    wasWatched: wasWatched
-                )
-                _ = try? await client.updateProgress(
-                    itemID: itemID,
-                    positionMS: Int64(watched.seconds * 1000.0),
-                    completed: mark,
-                    sessionID: plan.sessionID
-                )
+                await recordStreamFailure(failure, plan: plan, itemID: itemID)
                 return
             }
         }
@@ -643,6 +629,21 @@ public final class PlaybackController {
     }
 
     private func handlePlayerItemFailure(message: String) async {
+        if let plan, let itemID {
+            let generation = generation
+            isCheckingEnd = true
+            status = .buffering
+            let failure = await client.streamFailure(
+                streamPath: plan.streamURL,
+                positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
+            )
+            guard generation == self.generation else { return }
+            isCheckingEnd = false
+            if let failure {
+                await recordStreamFailure(failure, plan: plan, itemID: itemID)
+                return
+            }
+        }
         if let plan, (plan.mode == "direct" || plan.mode == "remux"), !didFallbackToTranscode, let itemID {
             didFallbackToTranscode = true
             await load(
@@ -657,6 +658,24 @@ public final class PlaybackController {
             return
         }
         status = .failed(message)
+    }
+
+    private func recordStreamFailure(_ failure: StreamFailure, plan: PlaybackPlan, itemID: String) async {
+        progressSyncTask?.cancel()
+        brokeOff = true
+        status = .failed(failure.message(isAdmin: isAdmin))
+        let mark = StreamEnding.watchedMark(
+            playedSeconds: watched.playedSeconds,
+            durationSeconds: Double(plan.durationMS) / 1000.0,
+            segments: plan.segments,
+            wasWatched: wasWatched
+        )
+        _ = try? await client.updateProgress(
+            itemID: itemID,
+            positionMS: Int64(watched.seconds * 1000.0),
+            completed: mark,
+            sessionID: plan.sessionID
+        )
     }
 
     private func updateTimelineState(absoluteSeconds: TimeInterval) {

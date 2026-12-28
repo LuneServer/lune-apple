@@ -45,10 +45,32 @@ public enum StreamEnding {
     public static let slackSeconds: Double = 3
     /// From here on a film counts as watched, whatever happens to its file.
     public static let watchedFraction: Double = 0.92
+    /// How long a resumed load may sit without advancing before we ask the server whether the
+    /// file is cut off or missing at that position.
+    public static let startupStallCheckDelaySeconds: Double = 5
 
     /// Whether the end came early enough to ask the server about it.
     public static func isEarly(positionSeconds: Double, statedDurationMS: Int64) -> Bool {
         statedDurationMS > 0 && Double(statedDurationMS) / 1000.0 - positionSeconds > slackSeconds
+    }
+
+    /// Position (ms) to send in `X-Lune-Explain-At`. The server treats `0` as unsure without
+    /// checking whether the file is cut off, so a failure right at the start still asks about 1 ms.
+    public static func probePositionMS(seconds: Double) -> Int64 {
+        guard seconds.isFinite, seconds > 0 else { return 1 }
+        return max(1, Int64(seconds * 1000.0))
+    }
+
+    /// Whether a resumed load that hasn't moved the playhead yet should ask the server if the file
+    /// is cut off or missing at that position. Only when opening partway through a title with a
+    /// known length and nothing has played yet.
+    public static func shouldCheckStartupStall(
+        startSeconds: Double,
+        playedSeconds: Double,
+        statedDurationMS: Int64
+    ) -> Bool {
+        guard startSeconds.isFinite, startSeconds > 0, playedSeconds <= 0 else { return false }
+        return isEarly(positionSeconds: startSeconds, statedDurationMS: statedDurationMS)
     }
 
     /// The watched mark to save when a proven failure stops the film. Watched if it already was

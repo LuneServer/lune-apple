@@ -38,6 +38,8 @@ struct LunePlayerView: View {
     // Engine state mirrored through Combine.
     @State private var playerState: PlaybackState = .idle
     @State private var isBuffering = false
+    /// The engine accepted `load()` and declared play intent, but transport hasn't rolled yet.
+    @State private var isEngineStarting = false
     @State private var clock = PlayerClock()
     /// The playhead is in the closing credits, where Up Next shows.
     @State private var isInCredits = false
@@ -69,6 +71,8 @@ struct LunePlayerView: View {
     @State private var watched = WatchedPosition()
     /// The server is being asked whether a stream that ended early was the whole film.
     @State private var isCheckingEnd = false
+    /// Checks whether a resumed load stalled before playing a single frame because the file is cut off.
+    @State private var startupCheckTask: Task<Void, Never>?
     /// The stream broke off and the server has proven why.
     @State private var endFailure: StreamFailure?
     /// The film ran to its end, wherever its file says that is.
@@ -165,7 +169,13 @@ struct LunePlayerView: View {
         let segments = resolvedSegments
         return ZStack {
             PlayerClockWatcher(clock: clock, value: \.time) { time in
-                if loads.hasLoaded(activeItemID), playerState == .playing { watched.note(time) }
+                if loads.hasLoaded(activeItemID), playerState == .playing {
+                    watched.note(time)
+                    if watched.playedSeconds > 0, startupCheckTask != nil {
+                        startupCheckTask?.cancel()
+                        startupCheckTask = nil
+                    }
+                }
                 updateSkipState()
             }
             PlayerClockWatcher(clock: clock, initial: true) { clock in
@@ -301,7 +311,7 @@ struct LunePlayerView: View {
                     skipFeedbackView(skipFeedback)
                 }
 
-                if isHUDVisible && !isUpNextVisible {
+                if isHUDVisible && !isUpNextVisible && !hasStoppedForGood {
                     hud(engine: engine)
                         .transition(.opacity)
                 }
@@ -402,8 +412,6 @@ struct LunePlayerView: View {
         }
         .onChange(of: playerState) { _, newState in
             switch newState {
-            case .ended:
-                Task { await handleEnded() }
             case .playing:
                 didFinish = false
                 scheduleHUDAutoHide()
@@ -419,7 +427,25 @@ struct LunePlayerView: View {
     private func bindEngineObservers(_ engine: AetherEngine) -> some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .onReceive(engine.$state) { playerState = $0 }
+            .onReceive(engine.$state) { state in
+                let previous = playerState
+                if case .error(let message) = state, let currentPlan = plan, currentPlan.itemID == activeItemID,
+                   endFailure == nil, !stoppedByAdmin {
+                    if !isCheckingEnd {
+                        let token = loads.current
+                        let itemID = activeItemID
+                        Task { await handlePlaybackError(message, plan: currentPlan, token: token, itemID: itemID) }
+                    }
+                    return
+                }
+                playerState = state
+                if state == .ended, previous != .ended {
+                    Task { await handleEnded() }
+                }
+            }
+            .onReceive(engine.$playbackPhase) { phase in
+                isEngineStarting = phase == .loading
+            }
             .onReceive(engine.$isBuffering) { isBuffering = $0 }
             .onReceive(engine.clock.$currentTime) { clock.setTime($0) }
             .onReceive(engine.clock.$sourceTime) { clock.setSourceTime($0) }
@@ -803,7 +829,7 @@ struct LunePlayerView: View {
             )
         } else if case .error(let message) = playerState {
             errorCard(title: "Couldn’t play this", message: message, canRetry: true)
-        } else if playerState == .loading || isBuffering || isCheckingEnd || playerState == .idle {
+        } else if playerState == .loading || isBuffering || isCheckingEnd || isEngineStarting || playerState == .idle {
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
@@ -920,13 +946,16 @@ struct LunePlayerView: View {
     /// The stream has nothing more. That is the end of the film unless the server proves otherwise:
     /// no answer, "not sure" and an older server all mean it has ended.
     private func handleEnded() async {
+        guard !isCheckingEnd, endFailure == nil, !didFinish else { return }
+        startupCheckTask?.cancel()
+        startupCheckTask = nil
         let token = loads.current
         let itemID = activeItemID
         if let plan, StreamEnding.isEarly(positionSeconds: watched.seconds, statedDurationMS: plan.durationMS) {
             isCheckingEnd = true
             let failure = await session.client.streamFailure(
                 streamPath: plan.streamURL,
-                positionMS: Int64(watched.seconds * 1000)
+                positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
             )
             // Closed or moved on meanwhile: that saved it as watched.
             guard loads.isCurrent(token), activeItemID == itemID else { return }
@@ -949,10 +978,77 @@ struct LunePlayerView: View {
         }
     }
 
+    /// Asks the server whether a playback/load error came from a damaged or missing file before
+    /// falling back to a generic failure card.
+    private func handlePlaybackError(_ fallbackMessage: String, plan currentPlan: PlaybackPlan?, token: Int, itemID: String) async {
+        guard loads.isCurrent(token), activeItemID == itemID,
+              endFailure == nil, !stoppedByAdmin, !isCheckingEnd else { return }
+        startupCheckTask?.cancel()
+        startupCheckTask = nil
+        if let currentPlan, currentPlan.itemID == itemID {
+            isCheckingEnd = true
+            let failure = await session.client.streamFailure(
+                streamPath: currentPlan.streamURL,
+                positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
+            )
+            guard loads.isCurrent(token), activeItemID == itemID else { return }
+            isCheckingEnd = false
+            if let failure {
+                await stopUnfinished(failure, plan: currentPlan)
+                return
+            }
+        }
+        isEngineStarting = false
+        playerState = .error(fallbackMessage)
+    }
+
+    /// When a resumed load sits without advancing a single frame (e.g. a cut-off file opened at or
+    /// past its break), asks the server whether the file is proven damaged instead of staying black.
+    private func scheduleStartupStallCheck(token: Int, itemID: String, plan currentPlan: PlaybackPlan, startSeconds: Double) {
+        startupCheckTask?.cancel()
+        guard StreamEnding.shouldCheckStartupStall(
+            startSeconds: startSeconds,
+            playedSeconds: watched.playedSeconds,
+            statedDurationMS: currentPlan.durationMS
+        ) else { return }
+        startupCheckTask = Task {
+            try? await Task.sleep(for: .seconds(StreamEnding.startupStallCheckDelaySeconds))
+            guard !Task.isCancelled,
+                  loads.isCurrent(token),
+                  activeItemID == itemID,
+                  endFailure == nil,
+                  !stoppedByAdmin,
+                  !isCheckingEnd,
+                  !didFinish,
+                  playerState != .paused,
+                  watched.playedSeconds == 0,
+                  playerState != .ended else { return }
+            let failure = await session.client.streamFailure(
+                streamPath: currentPlan.streamURL,
+                positionMS: StreamEnding.probePositionMS(seconds: watched.seconds)
+            )
+            guard !Task.isCancelled,
+                  loads.isCurrent(token),
+                  activeItemID == itemID,
+                  endFailure == nil,
+                  !stoppedByAdmin,
+                  !isCheckingEnd,
+                  !didFinish,
+                  watched.playedSeconds == 0 else { return }
+            if let failure {
+                await stopUnfinished(failure, plan: currentPlan)
+            }
+        }
+    }
+
     /// Says what happened, and keeps the film in Continue Watching where it broke off.
     private func stopUnfinished(_ failure: StreamFailure, plan: PlaybackPlan) async {
+        startupCheckTask?.cancel()
+        startupCheckTask = nil
         progressSyncTask?.cancel()
+        isEngineStarting = false
         endFailure = failure
+        engine?.stop(resetDisplayCriteria: false)
         let mark = StreamEnding.watchedMark(
             playedSeconds: watched.playedSeconds,
             durationSeconds: Double(plan.durationMS) / 1000.0,
@@ -1034,10 +1130,13 @@ struct LunePlayerView: View {
         endFailure = nil
         isCheckingEnd = false
         didFinish = false
+        startupCheckTask?.cancel()
+        startupCheckTask = nil
         progressSyncTask?.cancel()
         seekTask?.cancel()
         pendingSeekTarget = nil
         scrubTarget = nil
+        playerState = .loading
 
         async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: itemID)
 
@@ -1050,6 +1149,7 @@ struct LunePlayerView: View {
             clientName: LuneDevice.clientName
         )
 
+        var negotiatedPlan: PlaybackPlan?
         do {
             let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: capabilities)
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
@@ -1060,6 +1160,7 @@ struct LunePlayerView: View {
                 abandon(negotiated)
                 return
             }
+            negotiatedPlan = negotiated
             plan = negotiated
 
             let resumeSeconds: Double? = {
@@ -1116,6 +1217,9 @@ struct LunePlayerView: View {
                 abandon(negotiated)
                 return
             }
+            // Seed watched before `engine.load` so an immediate end or failure at the resume point
+            // asks the server about that position rather than 0:00.
+            watched = WatchedPosition(startSeconds: resumeSeconds ?? 0)
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
@@ -1131,14 +1235,28 @@ struct LunePlayerView: View {
             }
             pip.refresh()
             loads.didLoad(itemID)
-            watched = WatchedPosition(startSeconds: resumeSeconds ?? 0)
+            guard endFailure == nil, !didFinish, !stoppedByAdmin, !isCheckingEnd else { return }
+            if engine.state == .ended {
+                await handleEnded()
+                return
+            }
+            if case .error(let message) = engine.state {
+                await handlePlaybackError(message, plan: negotiated, token: token, itemID: itemID)
+                return
+            }
             startPeriodicProgressSync()
             prefetchNextEpisode(itemID: itemID)
             showHUDTemporarily()
+            scheduleStartupStallCheck(token: token, itemID: itemID, plan: negotiated, startSeconds: resumeSeconds ?? 0)
         } catch {
             // A cancelled request is not a playback failure (the load was superseded or abandoned).
             guard !error.isCancellation, loads.isCurrent(token) else { return }
-            playerState = .error(error.plainMessage ?? PlainMessages.somethingWrong)
+            await handlePlaybackError(
+                error.plainMessage ?? PlainMessages.somethingWrong,
+                plan: negotiatedPlan,
+                token: token,
+                itemID: itemID
+            )
         }
 
         if let loaded = await detailFetch, loads.isCurrent(token) {
@@ -1269,6 +1387,8 @@ struct LunePlayerView: View {
     @discardableResult
     private func teardownAndStop() -> Task<Void, Never>? {
         guard loads.close() else { return nil }
+        startupCheckTask?.cancel()
+        startupCheckTask = nil
         hudHideTask?.cancel()
         progressSyncTask?.cancel()
         seekTask?.cancel()
