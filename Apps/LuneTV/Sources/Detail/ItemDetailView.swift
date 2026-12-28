@@ -51,7 +51,6 @@ public struct ItemDetailView: View {
     @State private var shownBackdrop: String?
 
     @FocusState private var defaultFocusTarget: DetailFocusTarget?
-    @Namespace private var actionNamespace
 
     public init(itemID: String) {
         self.itemID = itemID
@@ -349,46 +348,40 @@ public struct ItemDetailView: View {
 
     /// At most four labelled pills: Play / Resume, Watch Together, Watchlist, More.
     private func actionBar(_ item: MediaItemDetailDTO) -> some View {
-        GlassEffectContainer(spacing: 20) {
-            HStack(spacing: 20) {
-                LunePrimaryButton(
-                    primaryPlayTitle,
-                    systemImage: "play.fill",
-                    progress: DetailFacts.resumeFraction(item.progress, fallbackDurationMS: item.durationMS)
-                ) {
-                    launchPlayback(item: item, startPositionMS: isInProgress ? item.progress?.positionMS : 0)
-                }
-                .focused($defaultFocusTarget, equals: .play)
-                .glassEffectID("item-play", in: actionNamespace)
+        HStack(spacing: 20) {
+            LunePrimaryButton(
+                primaryPlayTitle,
+                systemImage: "play.fill",
+                progress: DetailFacts.resumeFraction(item.progress, fallbackDurationMS: item.durationMS)
+            ) {
+                launchPlayback(item: item, startPositionMS: isInProgress ? item.progress?.positionMS : 0)
+            }
+            .focused($defaultFocusTarget, equals: .play)
 
-                if session.systemInfo?.watchTogetherEnabled == true {
-                    LuneSecondaryGlassButton(
-                        isStartingTogether ? "Opening the room…" : "Watch Together",
-                        systemImage: "person.2",
-                        minHeight: 60
-                    ) {
-                        startWatchTogether(item: item)
-                    }
-                    .focused($defaultFocusTarget, equals: .together)
-                    .glassEffectID("item-together", in: actionNamespace)
-                }
-
+            if session.systemInfo?.watchTogetherEnabled == true {
                 LuneSecondaryGlassButton(
-                    "Watchlist",
-                    systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
-                    isActive: inWatchlist,
+                    isStartingTogether ? "Opening the room…" : "Watch Together",
+                    systemImage: "person.2",
                     minHeight: 60
                 ) {
-                    Task { await toggleWatchlist() }
+                    startWatchTogether(item: item)
                 }
-                .accessibilityLabel(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist")
-                .focused($defaultFocusTarget, equals: .watchlist)
-                .glassEffectID("item-watchlist", in: actionNamespace)
-
-                moreMenu(item)
-                    .focused($defaultFocusTarget, equals: .more)
-                    .glassEffectID("item-more", in: actionNamespace)
+                .focused($defaultFocusTarget, equals: .together)
             }
+
+            LuneSecondaryGlassButton(
+                "Watchlist",
+                systemImage: inWatchlist ? "bookmark.fill" : "bookmark",
+                isActive: inWatchlist,
+                minHeight: 60
+            ) {
+                Task { await toggleWatchlist() }
+            }
+            .accessibilityLabel(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist")
+            .focused($defaultFocusTarget, equals: .watchlist)
+
+            moreMenu(item)
+                .focused($defaultFocusTarget, equals: .more)
         }
     }
 
