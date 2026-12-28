@@ -1937,6 +1937,8 @@ struct AetherPlayerView: View {
         playbackEnded = false
         stoppedByAdmin = false
         pendingExitTogetherNotice = nil
+        streamOffsetSeconds = 0
+        togetherSync.streamOffsetSeconds = 0
         loads.reopen()
 
         await loadItem(
@@ -1965,6 +1967,7 @@ struct AetherPlayerView: View {
         failureProbe = .none
         pendingExitTogetherNotice = nil
         didFinish = false
+        togetherSync.noteStreamReloading()
         startupCheckTask?.cancel()
         startupCheckTask = nil
         detailTask?.cancel()
@@ -2003,8 +2006,6 @@ struct AetherPlayerView: View {
 
             negotiatedPlan = negotiated
             plan = negotiated
-            streamOffsetSeconds = clockPlan.streamOffsetSeconds
-            togetherSync.streamOffsetSeconds = clockPlan.streamOffsetSeconds
             let resumeSec = clockPlan.startSeconds(requestedStartMS: startPositionMS)
             let engineStartSec = clockPlan.engineStartPosition(requestedStartMS: startPositionMS)
 
@@ -2054,8 +2055,11 @@ struct AetherPlayerView: View {
                 abandon(negotiated)
                 return
             }
-            // Seed watched before `engine.load` so an immediate end or failure at the resume point
-            // asks the server about that position rather than 0:00.
+            // Seed watched and the stream offset right before `engine.load` so ticks from the
+            // outgoing stream keep its offset until handoff, and an immediate end or failure at
+            // the resume point asks the server about that position rather than 0:00.
+            streamOffsetSeconds = clockPlan.streamOffsetSeconds
+            togetherSync.streamOffsetSeconds = clockPlan.streamOffsetSeconds
             watched = WatchedPosition(startSeconds: resumeSec ?? streamOffsetSeconds)
             loads.willLoad()
             try await engine.load(
@@ -2071,6 +2075,7 @@ struct AetherPlayerView: View {
                 return
             }
             loads.didLoad(itemID)
+            togetherSync.noteStreamLoaded()
             if endFailure == nil, !didFinish, !stoppedByAdmin, !failureProbe.isActive {
                 if engine.state == .ended {
                     await handleEnded()
@@ -2216,6 +2221,8 @@ struct AetherPlayerView: View {
             }
         }
         engine?.stop(resetDisplayCriteria: false)
+        streamOffsetSeconds = 0
+        togetherSync.streamOffsetSeconds = 0
 
         await loadItem(
             itemID: next.id,
@@ -2259,6 +2266,8 @@ struct AetherPlayerView: View {
         }
         engine?.stop(resetDisplayCriteria: false)
         plan = nil
+        streamOffsetSeconds = 0
+        togetherSync.streamOffsetSeconds = 0
 
         await loadItem(
             itemID: itemID,

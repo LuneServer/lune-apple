@@ -404,4 +404,62 @@ struct TitleClockPlaybackTests {
         await waitUntil { calls.all.contains("DELETE /api/v1/playback/sessions/remux-stale") }
         #expect(calls.all.contains("DELETE /api/v1/playback/sessions/remux-stale"))
     }
+
+    @Test("Cancelling during remux playlist probe stops the 0:00 session and throws CancellationError")
+    func cancellationDuringPlaylistProbeCleansUpSession() async {
+        final class TaskBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var task: Task<TitleClockPlan, Error>?
+            func set(_ task: Task<TitleClockPlan, Error>) {
+                lock.lock(); defer { lock.unlock() }
+                self.task = task
+            }
+            func cancel() {
+                lock.lock()
+                let t = task
+                lock.unlock()
+                t?.cancel()
+            }
+        }
+
+        let client = await makeClient()
+        let calls = LockedList<String>()
+        let posts = LockedList<Int>()
+        let box = TaskBox()
+        NegotiationMockProtocol.handler = { req, _ in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            calls.append("\(method) \(path)")
+            if method == "POST" {
+                posts.append(1)
+                if posts.count == 1 {
+                    return (200, "application/json", planJSON(sessionID: "remux-init", mode: "remux", resumeMS: 120_000))
+                }
+                return (200, "application/json", planJSON(sessionID: "remux-probe", mode: "remux", resumeMS: 0))
+            }
+            if method == "GET", path == "/stream/hls/remux-probe/index.m3u8" {
+                box.cancel()
+                throw URLError(.cancelled)
+            }
+            return (204, "application/json", Data())
+        }
+
+        let task = Task {
+            try await client.negotiateOnTitleClock(itemID: "item-1", capabilities: ClientCapabilities())
+        }
+        box.set(task)
+
+        do {
+            _ = try await task.value
+            Issue.record("Expected CancellationError when cancelled during playlist probe")
+        } catch is CancellationError {
+            // Expected.
+        } catch {
+            Issue.record("Expected CancellationError, got \(error)")
+        }
+
+        await waitUntil { calls.all.contains("DELETE /api/v1/playback/sessions/remux-probe") }
+        #expect(calls.all.contains("DELETE /api/v1/playback/sessions/remux-probe"))
+        #expect(posts.count == 2)
+    }
 }

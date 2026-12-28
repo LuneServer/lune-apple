@@ -1128,6 +1128,7 @@ struct LunePlayerView: View {
         upNextCountdown = nil
         playbackEnded = false
         stoppedByAdmin = false
+        streamOffsetSeconds = 0
         loads.reopen()
 
         await loadItem(
@@ -1192,7 +1193,6 @@ struct LunePlayerView: View {
             }
             negotiatedPlan = negotiated
             plan = negotiated
-            streamOffsetSeconds = clockPlan.streamOffsetSeconds
 
             let resumeSeconds = clockPlan.startSeconds(requestedStartMS: startPositionMS)
             let engineStartSeconds = clockPlan.engineStartPosition(requestedStartMS: startPositionMS)
@@ -1239,8 +1239,10 @@ struct LunePlayerView: View {
                 abandon(negotiated)
                 return
             }
-            // Seed watched before `engine.load` so an immediate end or failure at the resume point
-            // asks the server about that position rather than 0:00.
+            // Seed watched and the stream offset right before `engine.load` so ticks from the
+            // outgoing stream keep its offset until handoff, and an immediate end or failure at
+            // the resume point asks the server about that position rather than 0:00.
+            streamOffsetSeconds = clockPlan.streamOffsetSeconds
             watched = WatchedPosition(startSeconds: resumeSeconds ?? streamOffsetSeconds)
             loads.willLoad()
             try await engine.load(
@@ -1404,6 +1406,7 @@ struct LunePlayerView: View {
             }
         }
         engine?.stop(resetDisplayCriteria: false)
+        streamOffsetSeconds = 0
 
         await loadItem(
             itemID: next.id,

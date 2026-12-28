@@ -143,12 +143,27 @@ public extension LuneClient {
         // EVENT fallback: stop the 0:00 FFmpeg session right away so no stray process keeps running,
         // then negotiate pre-seeked at the resume point and expose `streamOffsetSeconds`.
         let discardedID = fullTimeline.sessionID
-        try? await stopPlaybackSession(sessionID: discardedID)
+        if Task.isCancelled {
+            stopSessionInBackground(discardedID)
+            throw CancellationError()
+        }
+        do {
+            try await stopPlaybackSession(sessionID: discardedID)
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                stopSessionInBackground(discardedID)
+                throw CancellationError()
+            }
+        }
         try Task.checkCancellation()
 
         var preSeekedCaps = capabilities
         preSeekedCaps.startPositionMS = capabilities.startPositionMS ?? initial.resumePositionMS
         let preSeeked = try await negotiatePlayback(itemID: itemID, capabilities: preSeekedCaps)
+        if Task.isCancelled {
+            stopSessionInBackground(preSeeked.sessionID)
+            throw CancellationError()
+        }
         return TitleClockPlan(
             plan: preSeeked,
             resumeMS: preSeeked.resumePositionMS,

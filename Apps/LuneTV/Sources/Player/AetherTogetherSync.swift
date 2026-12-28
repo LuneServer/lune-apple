@@ -42,8 +42,8 @@ final class AetherTogetherSync {
     @ObservationIgnored var playedTo: @MainActor () -> Double = { 0 }
     /// Opens the film that has ended again, at the given position (ms), because the room went back.
     @ObservationIgnored var onReplay: @MainActor (_ positionMS: Int64) -> Void = { _ in }
-    /// `onReplay` was called and the engine still shows the film that ended.
-    @ObservationIgnored private var isReplaying = false
+    /// `onReplay` or a stream reload is in flight and the engine hasn't attached the new stream yet.
+    @ObservationIgnored private var isReloading = false
 
     @ObservationIgnored private var engineState: PlaybackState = .idle
     @ObservationIgnored private var isBuffering = false
@@ -80,6 +80,7 @@ final class AetherTogetherSync {
         seekSendTask = nil
         scheduledAnchor = -1
         followRequestedItemID = nil
+        isReloading = false
         syncState = TogetherSyncState()
         countdownSeconds = nil
         session = next
@@ -112,7 +113,6 @@ final class AetherTogetherSync {
 
     func noteEngineState(_ state: PlaybackState) {
         engineState = state
-        if state != .ended { isReplaying = false }
         updateAdvancing()
     }
 
@@ -128,6 +128,7 @@ final class AetherTogetherSync {
     /// This player has given up on the title (or is trying again): the room stops waiting for it.
     func notePlaybackFailed(_ failed: Bool) {
         playbackFailed = failed
+        if failed { isReloading = false }
         session?.report(playbackFailed: failed)
     }
 
@@ -144,8 +145,17 @@ final class AetherTogetherSync {
     func noteItemLoading(_ itemID: String) {
         localItemID = itemID
         syncState.resetEpoch()
-        isReplaying = false
         if followRequestedItemID == itemID { followRequestedItemID = nil }
+    }
+
+    /// A replacement stream (replay, quality switch, or out-of-window EVENT seek) is negotiating.
+    func noteStreamReloading() {
+        isReloading = true
+    }
+
+    /// The newly loaded stream is now attached to the engine.
+    func noteStreamLoaded() {
+        isReloading = false
     }
 
     private func updateAdvancing() {
@@ -205,9 +215,9 @@ final class AetherTogetherSync {
         scheduleAnchorTick(room: room, serverNow: serverNow)
 
         let loaded: Bool = {
+            guard !isReloading else { return false }
             switch engineState {
-            case .playing, .paused, .seeking: return hasPlan
-            case .ended: return hasPlan && !isReplaying
+            case .playing, .paused, .seeking, .ended: return hasPlan
             default: return false
             }
         }()
@@ -239,7 +249,7 @@ final class AetherTogetherSync {
         case .replay(let seconds):
             // One that broke off stays on its card, where Try again picks up at the room's position.
             if !playbackFailed {
-                isReplaying = true
+                isReloading = true
                 onReplay(Int64(seconds * 1000))
             }
         }
@@ -276,10 +286,15 @@ final class AetherTogetherSync {
     }
 
     private func performSeek(to seconds: Double, engine: AetherEngine) {
-        if streamOffsetSeconds > 0, seconds < streamOffsetSeconds {
-            isReplaying = true
-            onReplay(Int64(max(0, seconds) * 1000))
-            return
+        if streamOffsetSeconds > 0 {
+            let localTarget = seconds - streamOffsetSeconds
+            let localLimit = max(engine.duration, engine.clock.bufferedPosition)
+            let outsideWindow = localTarget < 0 || (localLimit > 0 && localTarget > localLimit)
+            if outsideWindow {
+                isReloading = true
+                onReplay(Int64(max(0, seconds) * 1000))
+                return
+            }
         }
         let localTarget = max(0, seconds - streamOffsetSeconds)
         seekInFlight = true
