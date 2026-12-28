@@ -23,7 +23,7 @@ struct ItemDetailView: View {
     @State private var loadedSeasonKey: String?
     @State private var similar: SimilarItemsResponse?
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
 
     @State private var inWatchlist = false
     @State private var isFavorite = false
@@ -61,10 +61,10 @@ struct ItemDetailView: View {
                 LoadingStateView(message: "Loading details…")
             } else {
                 MessageStateView(
-                    title: "Couldn't load title",
-                    message: errorMessage ?? "Something went wrong.",
+                    title: loadFailure?.heading ?? "Couldn’t load this title",
+                    message: loadFailure?.message ?? PlainMessages.somethingWrong,
                     systemImage: "exclamationmark.triangle",
-                    actionTitle: "Try again"
+                    actionTitle: loadFailure?.isFinal == true ? nil : "Try again"
                 ) {
                     Task { await loadData() }
                 }
@@ -181,7 +181,7 @@ struct ItemDetailView: View {
     }
 
     private func hero(_ item: MediaItemDetailDTO) -> some View {
-        DetailHeroBand(artworkPath: item.backdropURL ?? item.posterURL, fallbackTitle: item.title) {
+        DetailHeroBand(backdropPath: item.backdropURL, posterPath: item.posterURL, fallbackTitle: item.title) {
             seriesBreadcrumb(item)
 
             DetailTitle(title: item.title, originalTitle: item.originalTitle)
@@ -494,7 +494,7 @@ struct ItemDetailView: View {
     private func loadData() async {
         let targetID = currentItemID
         if item == nil { isLoading = true }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.itemDetail(id: targetID)
             guard !Task.isCancelled, targetID == currentItemID else { return }
@@ -533,7 +533,7 @@ struct ItemDetailView: View {
             similar = similarResult
         } catch {
             guard !error.isCancellation, targetID == currentItemID else { return }
-            errorMessage = error.localizedDescription
+            loadFailure = DetailLoadFailure(error, title: nil)
             isLoading = false
         }
     }
@@ -552,7 +552,9 @@ struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite() async {
@@ -569,7 +571,9 @@ struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func toggleWatched(_ item: MediaItemDetailDTO) async {
@@ -585,7 +589,9 @@ struct ItemDetailView: View {
             isWatched = target
             // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleEpisodeWatched(_ episode: SeriesEpisodeDTO) async {
@@ -598,6 +604,8 @@ struct ItemDetailView: View {
                 _ = try await session.client.updateProgress(itemID: episode.item.id, positionMS: episode.item.durationMS, completed: true)
             }
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(episode.progress?.completed == true ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }

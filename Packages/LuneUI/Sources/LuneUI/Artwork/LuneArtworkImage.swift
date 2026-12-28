@@ -19,6 +19,13 @@ public extension EnvironmentValues {
     }
 }
 
+public extension EnvironmentValues {
+    /// Set while a lazy grid is being scrolled to a title: artwork then takes its size just after
+    /// the layout pass. Taken within it, every card the jump brings in starts the pass again, and
+    /// on iOS that can go round for good and freeze the app.
+    @Entry var luneArtworkSizesAfterLayout = false
+}
+
 /// Async artwork view with smooth fade-in transition, Graphite (`#141417`) placeholder,
 /// and Horizon mark or monogram fallback.
 ///
@@ -42,6 +49,7 @@ public struct LuneArtworkImage: View {
     @Environment(\.luneArtworkProvider) private var provider
     @Environment(\.luneArtworkFetcher) private var fetcher
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.luneArtworkSizesAfterLayout) private var sizesAfterLayout
     @State private var loadedImage: CGImage?
     @State private var pointSize: CGSize = .zero
 
@@ -118,7 +126,11 @@ public struct LuneArtworkImage: View {
             .onGeometryChange(for: CGSize.self) { proxy in
                 proxy.size
             } action: { newSize in
-                pointSize = newSize
+                if sizesAfterLayout {
+                    Task { @MainActor in pointSize = newSize }
+                } else {
+                    pointSize = newSize
+                }
             }
             .task(id: LoadKey(path: path, pixelSize: pixelSize)) {
                 await loadArtwork()

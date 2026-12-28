@@ -104,7 +104,7 @@ struct CollectionsView: View {
             nextOffset = response.collections.count
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
         if generation == loadGeneration { isLoading = false }
     }
@@ -167,7 +167,9 @@ struct CollectionDetailView: View {
     }
 
     private func content(_ detail: CollectionDetailDTO) -> some View {
-        let backdropPath = detail.backdropURL ?? detail.items.first?.backdropURL ?? detail.posterURL
+        let backdropPath = detail.backdropURL ?? detail.items.first?.backdropURL
+        let posterPath = detail.posterURL ?? detail.items.first?.posterURL
+        let usesPoster = LuneHeroPicture.usesPoster(backdropPath: backdropPath, posterPath: posterPath)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ZStack(alignment: .bottomLeading) {
@@ -175,7 +177,14 @@ struct CollectionDetailView: View {
                         .aspectRatio(16.0 / 9.0, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                         .overlay {
-                            LuneArtworkImage(path: backdropPath, fallbackMonogram: detail.name)
+                            LuneHeroPicture(
+                                backdropPath: backdropPath,
+                                posterPath: posterPath,
+                                placement: .init(insets: EdgeInsets(
+                                    top: 60, leading: 0, bottom: 16, trailing: layout.horizontalInset
+                                )),
+                                fallbackMonogram: detail.name
+                            )
                         }
                         .clipped()
                     LinearGradient(
@@ -193,6 +202,10 @@ struct CollectionDetailView: View {
                             .foregroundStyle(.white.opacity(0.72))
                     }
                     .padding(layout.horizontalInset)
+                    // Leaves the poster its side of the band.
+                    .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                        usesPoster ? width * 0.66 : width
+                    }
                 }
                 .luneCinemaBand()
 
@@ -219,7 +232,7 @@ struct CollectionDetailView: View {
         do {
             detail = try await session.client.getCollection(id: collectionID)
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }

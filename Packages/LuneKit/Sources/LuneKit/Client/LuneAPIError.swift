@@ -135,57 +135,42 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
         return nil
     }
 
+    /// A plain sentence to show people (`PlainMessages`). The server's own text stays in the case.
     public var errorDescription: String? {
         switch self {
-        case let .invalidServerURL(raw):
-            return "Invalid server URL: \(raw)"
-        case let .notLuneServer(found):
-            return "Server at this address is not a Lune server (\(found))."
+        case .invalidServerURL:
+            return "That address isn’t right. Check it and try again."
+        case .notLuneServer:
+            return "There’s no Lune server at that address. Check it and try again."
         case .unauthenticated:
-            return "Not signed in."
-        case let .unauthorized(detail):
-            return detail
-        case let .totpRequired(detail):
-            return detail
-        case let .pinRequired(detail):
-            return detail
-        case let .profileAuth(_, detail):
-            return detail
-        case let .totpEnrollmentRequired(detail):
-            return detail
-        case let .forbidden(detail):
-            return detail
-        case let .notFound(detail):
-            return detail
-        case let .conflict(detail):
-            return detail
+            return PlainMessages.signedOut
+        case let .unauthorized(detail), let .totpRequired(detail), let .pinRequired(detail),
+             let .profileAuth(_, detail), let .totpEnrollmentRequired(detail), let .forbidden(detail),
+             let .notFound(detail), let .conflict(detail):
+            return PlainMessages.sentence(forDetail: detail, status: httpStatus)
         case let .rateLimited(retryAfter, detail):
-            if let retryAfter, retryAfter > 0 {
-                return "\(detail) (retry after \(Int(ceil(retryAfter)))s)"
+            guard let retryAfter, retryAfter > 0 else {
+                return PlainMessages.sentence(forDetail: detail, status: 429)
             }
-            return detail
+            return PlainMessages.tooManyAttempts(retryAfter: retryAfter)
         case .devicePending:
-            return "Authorization pending."
+            return "Waiting for you to approve the sign-in."
         case .deviceExpired:
-            return "Pairing code expired. Generate a new code to try again."
+            return "That code has run out. Get a new one to try again."
         case .deviceDenied:
-            return "Pairing request was denied."
+            return "That sign-in was turned down."
         case .airlockPendingApproval:
             return "Waiting for the server owner to approve this device."
         case .airlockDeviceRevoked:
             return "This device was removed from the server. Pair it again with a new code."
         case let .airlockSignInRefused(refusal, detail):
-            return refusal.message ?? detail
+            return refusal.message ?? PlainMessages.sentence(forDetail: detail, status: refusal.httpStatus)
         case let .httpError(status, title, detail, _, _):
-            if !detail.isEmpty { return detail }
-            if let title, !title.isEmpty { return title }
-            return "Server returned HTTP \(status)."
-        case .invalidResponse:
-            return "Invalid server response."
-        case let .decodingError(msg):
-            return "Failed to decode server response: \(msg)"
-        case let .networkError(msg):
-            return msg
+            return PlainMessages.sentence(forDetail: detail.isEmpty ? title ?? "" : detail, status: status)
+        case .invalidResponse, .decodingError:
+            return PlainMessages.unreadable
+        case let .networkError(message):
+            return message
         }
     }
 
@@ -343,5 +328,19 @@ public enum LuneAPIError: Error, LocalizedError, Sendable, Hashable {
             return seconds
         }
         return nil
+    }
+}
+
+extension LuneAPIError {
+    private static let wrongPasswordDetail = "invalid username or password"
+
+    /// The server checked a password the person typed, and it was wrong.
+    public var isWrongPassword: Bool {
+        guard case let .unauthorized(detail) = self else { return false }
+        return detail.localizedCaseInsensitiveContains(Self.wrongPasswordDetail)
+    }
+
+    static func isWrongPassword(_ body: Data) -> Bool {
+        String(decoding: body, as: UTF8.self).localizedCaseInsensitiveContains(wrongPasswordDetail)
     }
 }

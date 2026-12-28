@@ -19,10 +19,17 @@ final class WatchTogetherSession {
     let memberID: String
     private(set) var room: TogetherRoom
     private(set) var closedReason: TogetherCloseReason?
+    /// The people and groups this user can invite, fetched when the room opens so the invite panel
+    /// has its list from the start. Nil until the first answer.
+    private(set) var people: TogetherPeople?
 
     @ObservationIgnored private let client: LuneClient
     @ObservationIgnored private var clock: TogetherClock
     @ObservationIgnored private var local = (status: TogetherLocalStatus.loading, positionMS: Int64(0), epoch: UInt64(0))
+    /// This player has given up on the title; sent with every heartbeat until it tries again.
+    @ObservationIgnored private var playbackFailed = false
+    /// Cleared once the server has refused `playback_failed` (v0.10.2 and older).
+    @ObservationIgnored private var serverKnowsPlaybackFailed = true
     @ObservationIgnored private var heartbeatTask: Task<Void, Never>?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var heartbeatInFlight = false
@@ -63,6 +70,7 @@ final class WatchTogetherSession {
         guard !isStarted, closedReason == nil else { return }
         isStarted = true
         openStream()
+        Task { await refreshPeople() }
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -99,6 +107,13 @@ final class WatchTogetherSession {
         }
     }
 
+    /// Tells the room whether this player has stopped with an error, so nobody waits for it.
+    func report(playbackFailed failed: Bool) {
+        guard failed != playbackFailed else { return }
+        playbackFailed = failed
+        Task { await sendHeartbeat() }
+    }
+
     @discardableResult
     func control(_ action: TogetherControlAction, positionMS: Int64? = nil, itemID: String? = nil) async throws -> TogetherRoom {
         let updated = try await client.controlTogetherRoom(id: roomID, action: action, positionMS: positionMS, itemID: itemID)
@@ -128,6 +143,23 @@ final class WatchTogetherSession {
             userIDs: userIDs,
             groupIDs: groupIDs
         )
+    }
+
+    /// Refetches the people who can be invited; the list on screen stays if that fails.
+    func refreshPeople() async {
+        guard let latest = try? await client.togetherPeople(), latest != people else { return }
+        people = latest
+    }
+
+    /// Stars someone at once, and takes it back if the server refuses.
+    func setFavourite(_ favourite: Bool, for person: TogetherPerson) async throws {
+        people = people?.settingFavourite(favourite, userID: person.userID)
+        do {
+            try await client.setTogetherFavourite(userID: person.userID, favourite: favourite)
+        } catch {
+            people = people?.settingFavourite(!favourite, userID: person.userID)
+            throw error
+        }
     }
 
     func updateSettings(controlMode: TogetherControlMode? = nil, waitForAll: Bool? = nil, locked: Bool? = nil) async throws {
@@ -223,12 +255,14 @@ final class WatchTogetherSession {
         let sentAt = ProcessInfo.processInfo.systemUptime
         let sentWall = Self.wallMS()
         let snapshot = local
+        let failed = playbackFailed && serverKnowsPlaybackFailed
         do {
             let ack = try await client.togetherHeartbeat(
                 id: roomID,
                 status: snapshot.status,
                 positionMS: snapshot.positionMS,
-                epoch: snapshot.epoch
+                epoch: snapshot.epoch,
+                playbackFailed: failed
             )
             let rttMS = (ProcessInfo.processInfo.systemUptime - sentAt) * 1000
             clock.addSample(serverTimeMS: ack.serverTimeMS, sendWallMS: sentWall, rttMS: rttMS)
@@ -237,6 +271,12 @@ final class WatchTogetherSession {
                 Task { await resync() }
             }
         } catch {
+            if failed, (error as? LuneAPIError)?.httpStatus == 422 {
+                // An older server refuses the whole heartbeat over the extra field: go on without it.
+                serverKnowsPlaybackFailed = false
+                heartbeatQueued = true
+                return
+            }
             handleMembershipError(error)
         }
     }

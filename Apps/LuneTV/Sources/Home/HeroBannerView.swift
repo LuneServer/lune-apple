@@ -14,6 +14,8 @@ struct HeroBannerContent: Sendable, Hashable {
     let isDualAudio: Bool
     let overview: String?
     let backdropPath: String?
+    /// Shown upright beside the text when there is no backdrop.
+    let posterPath: String?
     let primaryLabel: String
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
@@ -27,6 +29,9 @@ struct HeroBannerContent: Sendable, Hashable {
 /// shelf sits cleanly below it at scroll offset 0.
 struct HeroBannerView: View {
     static let height: CGFloat = 552
+    private static let posterPlacement = LuneHeroPicture.PosterPlacement(
+        insets: EdgeInsets(top: 96, leading: 0, bottom: 48, trailing: 80)
+    )
 
     let content: HeroBannerContent
     var primaryFocus: FocusState<Bool>.Binding
@@ -47,17 +52,16 @@ struct HeroBannerView: View {
         ZStack(alignment: .bottomLeading) {
             // Full-bleed edge-to-edge backdrop with Obsidian scrim. LuneArtworkImage
             // cross-fades between backdrops when the featured item changes.
-            LuneArtworkImage(
-                path: content.backdropPath,
-                contentMode: .fill,
-                alignment: .top,
+            LuneHeroPicture(
+                backdropPath: content.backdropPath,
+                posterPath: content.posterPath,
+                placement: Self.posterPlacement,
+                scrim: LuneHeroScrim(leftScrim: .standard, includeTopVignette: true),
                 fallbackMarkSize: 96,
                 onShown: { onBackdropShown?($0) }
             )
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
-            .clipped()
-            .overlay(LuneHeroScrim(leftScrim: .standard, includeTopVignette: true))
             .luneFadesIntoRoom()
 
             lockup

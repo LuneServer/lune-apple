@@ -1,25 +1,42 @@
 import SwiftUI
+import LuneKit
 import LuneUI
 
 /// A request's status as a dot beside words, the same on tvOS and iOS (lune-brand v3, The Dot Plus
-/// Words Rule).
+/// Words Rule), with what more there is to say on the line below.
 ///
-/// The Live Blue Rule: only `processing` (the downloader is working on it right now) is live, so
-/// only its dot is Lunar Blue and pulses. `available` is healthy, `declined` danger, and everything
-/// else (requested, pending, approved) idle.
+/// The Live Blue Rule: only what is happening this moment (downloading, being sent) is live, so only
+/// its dot is Lunar Blue and pulses.
 struct RequestStatusLabel: View {
-    let status: String
+    let text: RequestStatusText
+
+    #if os(tvOS)
+    private static let detailFont = LuneFont.cardSubtitle
+    private static let spacing: CGFloat = 8
+    #else
+    private static let detailFont = Font.subheadline
+    private static let spacing: CGFloat = 4
+    #endif
 
     var body: some View {
-        LuneStatusDot(status.capitalized, tone: tone)
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            LuneStatusDot(text.label, tone: tone)
+            if let detail = text.detail {
+                Text(detail)
+                    .font(Self.detailFont)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var tone: LuneStatusDot.Tone {
-        switch status.lowercased() {
-        case "processing": return .live
-        case "available": return .healthy
-        case "declined", "failed": return .danger
-        default: return .idle
+        switch text.tone {
+        case .live: .live
+        case .healthy: .healthy
+        case .warning: .warning
+        case .danger: .danger
+        case .idle: .idle
         }
     }
 }

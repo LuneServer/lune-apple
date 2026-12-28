@@ -90,6 +90,8 @@ public struct SeriesSummaryDTO: Codable, Sendable, Hashable, Identifiable {
 
 public struct ListSeriesResponse: Codable, Sendable, Hashable {
     public let series: [SeriesSummaryDTO]
+    /// With `letters=true` and a title sort. nil from servers up to v0.10.2.
+    public let letters: [TitleLetterDTO]?
 }
 
 public struct SeriesEpisodeDTO: Codable, Sendable, Hashable, Identifiable {
@@ -220,6 +222,9 @@ public struct SeriesListQuery: Sendable, Hashable {
     public var hdr: Bool?
     public var dualAudio: Bool?
     public var watched: String?
+    /// Servers up to v0.10.2 don't know these two and answer as if they weren't there.
+    public var favorite: Bool?
+    public var letters: Bool?
     public var sort: String?
 
     public init(
@@ -236,6 +241,8 @@ public struct SeriesListQuery: Sendable, Hashable {
         hdr: Bool? = nil,
         dualAudio: Bool? = nil,
         watched: String? = nil,
+        favorite: Bool? = nil,
+        letters: Bool? = nil,
         sort: String? = nil
     ) {
         self.libraryID = libraryID
@@ -251,6 +258,8 @@ public struct SeriesListQuery: Sendable, Hashable {
         self.hdr = hdr
         self.dualAudio = dualAudio
         self.watched = watched
+        self.favorite = favorite
+        self.letters = letters
         self.sort = sort
     }
 
@@ -269,6 +278,8 @@ public struct SeriesListQuery: Sendable, Hashable {
         if let hdr, hdr { items.append(.init(name: "hdr", value: "true")) }
         if let dualAudio, dualAudio { items.append(.init(name: "dual_audio", value: "true")) }
         if let watched, !watched.isEmpty { items.append(.init(name: "watched", value: watched)) }
+        if let favorite, favorite { items.append(.init(name: "favorite", value: "true")) }
+        if let letters, letters { items.append(.init(name: "letters", value: "true")) }
         if let sort, !sort.isEmpty { items.append(.init(name: "sort", value: sort)) }
         return items
     }

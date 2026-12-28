@@ -69,8 +69,13 @@ enum DetailPageMetrics {
     static let tabsTopRestingPoint = UnitPoint(x: 0, y: 0.08)
     /// The tvOS screen, in points.
     static let screenHeight: CGFloat = 1080
-    /// Widest the hero copy column runs: no side poster, so the text never spans the whole screen.
+    /// Widest the hero copy column runs, so the text never spans the whole screen.
     static let heroCopyMaxWidth: CGFloat = 1240
+    /// Where the poster of a title with no backdrop stands, clear of the copy column.
+    static let heroPoster = LuneHeroPicture.PosterPlacement(
+        maxHeight: 560,
+        insets: EdgeInsets(top: 180, leading: 0, bottom: 0, trailing: gutter)
+    )
 }
 
 // MARK: - Tab Strip

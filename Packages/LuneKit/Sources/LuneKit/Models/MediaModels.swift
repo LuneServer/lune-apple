@@ -668,12 +668,29 @@ public struct ListItemsResponse: Codable, Sendable, Hashable {
     public let total: Int
     public let limit: Int
     public let offset: Int
+    /// With `letters=true` and a title sort. nil from servers up to v0.10.2.
+    public let letters: [TitleLetterDTO]?
 
-    public init(items: [MediaItemSummaryDTO], total: Int, limit: Int, offset: Int) {
+    public init(items: [MediaItemSummaryDTO], total: Int, limit: Int, offset: Int, letters: [TitleLetterDTO]? = nil) {
         self.items = items
         self.total = total
         self.limit = limit
         self.offset = offset
+        self.letters = letters
+    }
+}
+
+/// Where one first letter starts in a whole title-sorted list, filters included.
+public struct TitleLetterDTO: Codable, Sendable, Hashable {
+    /// `A` to `Z`, `#` for digits and symbols (before A), or `other` for accents and other scripts (after Z).
+    public let letter: String
+    public let offset: Int
+    public let count: Int
+
+    public init(letter: String, offset: Int, count: Int) {
+        self.letter = letter
+        self.offset = offset
+        self.count = count
     }
 }
 
@@ -741,6 +758,10 @@ public struct MediaListQuery: Sendable, Hashable {
     public var hdr: Bool?
     public var dualAudio: Bool?
     public var watched: String?
+    /// Servers up to v0.10.2 don't know these three and answer as if they weren't there.
+    public var favorite: Bool?
+    public var standalone: Bool?
+    public var letters: Bool?
     public var sort: String?
     public var limit: Int?
     public var offset: Int?
@@ -760,6 +781,9 @@ public struct MediaListQuery: Sendable, Hashable {
         hdr: Bool? = nil,
         dualAudio: Bool? = nil,
         watched: String? = nil,
+        favorite: Bool? = nil,
+        standalone: Bool? = nil,
+        letters: Bool? = nil,
         sort: String? = nil,
         limit: Int? = nil,
         offset: Int? = nil
@@ -778,6 +802,9 @@ public struct MediaListQuery: Sendable, Hashable {
         self.hdr = hdr
         self.dualAudio = dualAudio
         self.watched = watched
+        self.favorite = favorite
+        self.standalone = standalone
+        self.letters = letters
         self.sort = sort
         self.limit = limit
         self.offset = offset
@@ -799,6 +826,9 @@ public struct MediaListQuery: Sendable, Hashable {
         if let hdr, hdr { items.append(.init(name: "hdr", value: "true")) }
         if let dualAudio, dualAudio { items.append(.init(name: "dual_audio", value: "true")) }
         if let watched, !watched.isEmpty { items.append(.init(name: "watched", value: watched)) }
+        if let favorite, favorite { items.append(.init(name: "favorite", value: "true")) }
+        if let standalone, standalone { items.append(.init(name: "standalone", value: "true")) }
+        if let letters, letters { items.append(.init(name: "letters", value: "true")) }
         if let sort, !sort.isEmpty { items.append(.init(name: "sort", value: sort)) }
         if let limit { items.append(.init(name: "limit", value: String(limit))) }
         if let offset, offset > 0 { items.append(.init(name: "offset", value: String(offset))) }

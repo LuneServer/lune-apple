@@ -93,6 +93,8 @@ enum AetherDolbyLPCMBridge {
 /// so display-criteria switches and audio session ownership stay seamless across episodes.
 @MainActor
 final class AetherEngineHolder {
+    /// The player screen whose title the engine is playing.
+    weak var owner: PlayerLoads?
     static let shared = AetherEngineHolder()
 
     private var cachedEngine: AetherEngine?

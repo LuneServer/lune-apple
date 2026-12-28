@@ -64,7 +64,7 @@ struct RecentLibraryView: View {
         do {
             entries = try await session.client.recentlyAdded(libraryID: libraryID, limit: 30)
         } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
+            if !Task.isCancelled { errorMessage = error.plainMessage }
         }
         isLoading = false
     }
@@ -79,25 +79,15 @@ struct DiscoverView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var sort: LibrarySortOption = .title
-    @State private var entries: [CatalogEntry] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var model = DiscoverListModel()
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
 
-    private var clientKind: LuneClient.LocalDiscoverKind {
-        switch kind {
-        case .genre: return .genre
-        case .person: return .person
-        case .studio: return .studio
-        }
-    }
-
     var body: some View {
         Group {
-            if isLoading && entries.isEmpty {
+            if model.isLoading && model.entries.isEmpty {
                 LoadingStateView()
-            } else if let errorMessage, entries.isEmpty {
+            } else if let errorMessage = model.errorMessage, model.entries.isEmpty {
                 MessageStateView(
                     title: "Couldn't load \(value)",
                     message: errorMessage,
@@ -106,21 +96,32 @@ struct DiscoverView: View {
                 ) {
                     Task { await load() }
                 }
-            } else if entries.isEmpty {
+            } else if model.entries.isEmpty {
                 MessageStateView(
-                    title: "No Titles",
+                    title: "No titles found",
                     message: "Nothing in your libraries matches \(kind.label.lowercased()) \"\(value)\".",
                     systemImage: "magnifyingglass"
                 )
             } else {
                 ScrollView {
                     LazyVGrid(columns: layout.gridColumns, alignment: .leading, spacing: layout.gridSpacing + 8) {
-                        ForEach(entries) { entry in
+                        ForEach(model.entries) { entry in
                             CatalogEntryCard(entry: entry)
+                                .onAppear {
+                                    guard model.hasMore else { return }
+                                    Task { await model.loadMoreIfNeeded(after: entry, client: session.client) }
+                                }
                         }
                     }
                     .padding(.horizontal, layout.horizontalInset)
                     .padding(.vertical, 8)
+                    .replacingTitles(model.isReplacing)
+
+                    if model.hasMore {
+                        LoadMoreFooter(isLoading: model.isLoadingMore, failed: model.loadMoreFailed) {
+                            Task { await model.loadMore(client: session.client) }
+                        }
+                    }
                 }
             }
         }
@@ -140,21 +141,17 @@ struct DiscoverView: View {
                 }
             }
         }
-        .task(id: "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)") {
+        .task(id: loadKey) {
             await load()
         }
     }
 
     private func load() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            let result = try await session.client.discoverLocal(kind: clientKind, value: value, sort: sort.rawValue, limit: 80)
-            entries = result.series.map { .series($0) } + result.items.map { .item($0) }
-        } catch {
-            if !Task.isCancelled { errorMessage = error.localizedDescription }
-        }
-        isLoading = false
+        await model.load(kind: kind, value: value, sort: sort, key: loadKey, client: session.client)
+    }
+
+    private var loadKey: String {
+        "\(kind.rawValue)|\(value)|\(sort.rawValue)|\(session.primaryRatingSource.rawValue)"
     }
 }
 
@@ -176,6 +173,8 @@ struct SearchView: View {
     @State private var isSearching = false
     @State private var hasSearched = false
     @State private var errorMessage: String?
+    /// Bumped by Try again.
+    @State private var attempt = 0
 
     private var layout: LuneLayout { LuneLayout(sizeClass) }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -186,11 +185,18 @@ struct SearchView: View {
                 if trimmedQuery.isEmpty {
                     suggestions
                 } else if let errorMessage {
-                    MessageStateView(title: "Search failed", message: errorMessage, systemImage: "exclamationmark.triangle")
-                        .padding(.top, 60)
+                    MessageStateView(
+                        title: "Search failed",
+                        message: errorMessage,
+                        systemImage: "exclamationmark.triangle",
+                        actionTitle: "Try again"
+                    ) {
+                        attempt += 1
+                    }
+                    .padding(.top, 60)
                 } else if hasSearched && seriesResults.isEmpty && itemResults.isEmpty && !isSearching {
                     MessageStateView(
-                        title: "No Results for \"\(trimmedQuery)\"",
+                        title: "No results for \"\(trimmedQuery)\"",
                         message: "Try another title, original title, or browse by genre."
                     )
                     .padding(.top, 60)
@@ -217,7 +223,7 @@ struct SearchView: View {
                 .padding(.top, 60)
             }
         }
-        .task(id: trimmedQuery) {
+        .task(id: SearchKey(term: trimmedQuery, attempt: attempt)) {
             await performDebouncedSearch(for: trimmedQuery)
         }
         .task {
@@ -333,17 +339,13 @@ struct SearchView: View {
             itemResults = result.items
             hasSearched = true
         } catch {
-            if !Task.isCancelled, !error.isCancellation { errorMessage = error.localizedDescription }
+            if !Task.isCancelled, !error.isCancellation {
+                seriesResults = []
+                itemResults = []
+                hasSearched = false
+                errorMessage = error.plainMessage
+            }
         }
         isSearching = false
-    }
-}
-
-extension Error {
-    /// `CancellationError` or a cancelled `URLSession` task: neither is a failure to show.
-    var isCancellation: Bool {
-        if self is CancellationError { return true }
-        if let urlError = self as? URLError, urlError.code == .cancelled { return true }
-        return false
     }
 }

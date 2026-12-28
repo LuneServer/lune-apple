@@ -12,6 +12,8 @@ enum RequestsSectionTab: String, CaseIterable, Identifiable, Hashable {
     case tv
     case anime
     case myRequests
+    /// Admins only: what is waiting for a yes or no.
+    case toApprove
     case allRequests
 
     var id: String { rawValue }
@@ -23,14 +25,15 @@ enum RequestsSectionTab: String, CaseIterable, Identifiable, Hashable {
         case .tv: return "TV shows"
         case .anime: return "Anime"
         case .myRequests: return "My requests"
-        case .allRequests: return "All Requests"
+        case .toApprove: return "To approve"
+        case .allRequests: return "All requests"
         }
     }
 
     var isDiscover: Bool {
         switch self {
         case .trending, .movies, .tv, .anime: return true
-        case .myRequests, .allRequests: return false
+        case .myRequests, .toApprove, .allRequests: return false
         }
     }
 }
@@ -193,18 +196,14 @@ struct DiscoverFilterState: Sendable, Hashable {
 // MARK: - Card Labels & Badges
 
 enum RequestsFormat {
-    /// "2024 · In Library" / "2024 · Requested".
-    static func discoverSubtitle(for item: AnnotatedDiscoverItem) -> String? {
-        var parts: [String] = []
-        if let year = item.year, year > 0 {
-            parts.append(String(year))
+    /// "2024 · In library", or where the request stands once it has been asked for.
+    static func discoverSubtitle(for item: AnnotatedDiscoverItem, isAdmin: Bool) -> String? {
+        let year = item.year.flatMap { $0 > 0 ? String($0) : nil }
+        if item.inLibrary { return [year, "In library"].compactMap(\.self).joined(separator: " · ") }
+        if let status = item.requestStatus, !status.isEmpty {
+            return RequestWords.discoverText(status: status, isAdmin: isAdmin).label
         }
-        if item.inLibrary {
-            parts.append("In Library")
-        } else if let status = item.requestStatus, !status.isEmpty {
-            parts.append(statusLabel(for: status))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return year
     }
 
     /// Top-left media type badge (`Movie`, `Series`, or `Anime`), matching lune-web.
@@ -232,45 +231,24 @@ enum RequestsFormat {
         return [LunePosterBadgeItem(rating: score)]
     }
 
-    static func statusLabel(for status: String) -> String {
-        switch status.lowercased() {
-        case "available": return "Available"
-        case "approved": return "Approved"
-        case "processing": return "Processing"
-        case "declined": return "Declined"
-        default: return "Requested"
+    /// Where a request stands, for whoever reads the list it is in.
+    static func statusText(for request: MediaRequestDTO, in tab: RequestsSectionTab) -> RequestStatusText {
+        tab == .myRequests ? request.requesterText() : request.adminText()
+    }
+
+    /// The line under a request's poster: where it stands, after who asked on the admin's lists.
+    static func requestSubtitle(for request: MediaRequestDTO, in tab: RequestsSectionTab) -> String {
+        let name = request.displayName.isEmpty ? request.username : request.displayName
+        switch tab {
+        case .toApprove: return name
+        case .allRequests: return "\(name) · \(request.adminText().label)"
+        default: return request.requesterText().label
         }
     }
 
-    static func statusBadge(for status: String) -> LunePosterBadgeItem {
-        switch status.lowercased() {
-        case "available":
-            return LunePosterBadgeItem(text: "Available", style: .standard)
-        case "processing":
-            // The downloader is working on it right now: the one live request state, so the one
-            // in Lunar Blue (lune-web shows it as "Processing" with a blue spinner).
-            return LunePosterBadgeItem(text: "Processing", style: .live)
-        case "approved":
-            return LunePosterBadgeItem(text: "Approved", style: .standard)
-        case "declined":
-            return LunePosterBadgeItem(text: "Declined", style: .standard)
-        default:
-            return LunePosterBadgeItem(text: "Requested", style: .standard)
-        }
-    }
-
-    /// "2024 · Movie" on My Requests; "2024 · Requester" on All Requests.
-    static func requestSubtitle(for request: MediaRequestDTO, showsRequester: Bool) -> String? {
-        var parts: [String] = []
-        if let year = request.year, year > 0 {
-            parts.append(String(year))
-        }
-        if showsRequester && !request.displayName.isEmpty {
-            parts.append(request.displayName)
-        } else {
-            parts.append(request.isAnime ? "Anime" : (request.mediaType == "tv" ? "Series" : "Movie"))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// The downloader is working on it right now: the one live request state, so the one badge.
+    static func liveBadge(for request: MediaRequestDTO) -> [LunePosterBadgeItem] {
+        request.status == "processing" ? [LunePosterBadgeItem(text: "Downloading", style: .live)] : []
     }
 
     /// `Anime`, `TV series` or `Movie`, for the meta line (never an uppercase kicker).
@@ -324,8 +302,8 @@ extension AnnotatedDiscoverItem {
 
 // MARK: - Browse Model
 
-/// Discover grid + My / All Requests state: loading, server-driven infinite scroll (following
-/// `next_page`), the "Not in Library" filter, and optimistic updates after a request is made or
+/// Discover grid + the request lists' state: loading, server-driven infinite scroll (following
+/// `next_page`), the "Not in library" filter, and optimistic updates after a request is made or
 /// cancelled.
 @MainActor
 @Observable
@@ -349,6 +327,19 @@ final class RequestsBrowseModel {
     private(set) var isLoadingMore = false
     private(set) var isLoadingRequests = false
     private(set) var errorMessage: String?
+    /// The titles on screen belong to the tab or filters before these.
+    private(set) var isReplacing = false
+    private(set) var hasMoreRequests = false
+    private(set) var loadMoreFailed = false
+    /// What `discoverItems` / `requestsList` were loaded for.
+    private var loadedDiscoverKey: String?
+    private var loadedRequestsTab: RequestsSectionTab?
+    private var discoverLoadedAt = Date.distantPast
+    /// Coming back to Discover within this long keeps the pages (and the place) it had.
+    private static let discoverFreshSeconds: TimeInterval = 600
+    private static let requestsPageSize = 200
+    /// Where the next page of requests starts.
+    private var requestsOffset = 0
 
     /// The Discover page to request next (the server's `next_page`, which can skip pages it
     /// already read into one response) and whether it exists.
@@ -365,16 +356,19 @@ final class RequestsBrowseModel {
 
     func availableTabs(isAdmin: Bool) -> [RequestsSectionTab] {
         var tabs: [RequestsSectionTab] = [.trending, .movies, .tv, .anime, .myRequests]
-        if isAdmin { tabs.append(.allRequests) }
+        if isAdmin { tabs += [.toApprove, .allRequests] }
         return tabs
     }
 
-    /// "My Requests (3)": pending requests badge the admin's All Requests or the user's own list.
+    /// "To approve (3)": pending requests count on the admin's tab, or on the user's own list.
     func tabLabel(for tab: RequestsSectionTab, isAdmin: Bool) -> String {
         guard pendingCount > 0 else { return tab.label }
-        let badgeTab: RequestsSectionTab = isAdmin ? .allRequests : .myRequests
+        let badgeTab: RequestsSectionTab = isAdmin ? .toApprove : .myRequests
         return tab == badgeTab ? "\(tab.label) (\(pendingCount))" : tab.label
     }
+
+    /// Whether the tab on screen has nothing to show.
+    var isEmpty: Bool { activeTab.isDiscover ? discoverItems.isEmpty : requestsList.isEmpty }
 
     var visibleDiscoverItems: [AnnotatedDiscoverItem] {
         guard hideInLibrary else { return discoverItems }
@@ -412,7 +406,7 @@ final class RequestsBrowseModel {
     /// Empty-state wording for the Discover grid.
     var discoverEmptyState: (title: String, message: String) {
         if hideInLibrary && !discoverItems.isEmpty {
-            return ("Everything here is in your library", "Turn off \"Not in Library\" to see all matching titles.")
+            return ("Everything here is in your library", "Turn off \"Not in library\" to see all matching titles.")
         }
         return (
             "No titles found",
@@ -422,8 +416,32 @@ final class RequestsBrowseModel {
         )
     }
 
-    var requestsEmptyTitle: String {
-        activeTab == .allRequests ? "No requests yet" : "You haven't requested anything yet"
+    var requestsEmptyState: (title: String, message: String) {
+        switch activeTab {
+        case .toApprove: ("Nothing to approve", "New requests from people on your server appear here.")
+        case .allRequests: ("No requests yet", "What people on your server ask for appears here.")
+        default: (
+            "You haven't requested anything yet",
+            "Browse Trending, Movies, TV shows or Anime above to request titles for your server."
+        )
+        }
+    }
+
+    struct RequestGroup: Identifiable {
+        /// nil on the admin's lists, which aren't divided.
+        let section: RequestSection?
+        let requests: [MediaRequestDTO]
+        var id: String { section?.title ?? "all" }
+    }
+
+    /// The loaded requests as they are listed: the viewer's own by where they stand.
+    var requestGroups: [RequestGroup] {
+        guard activeTab == .myRequests else { return [RequestGroup(section: nil, requests: requestsList)] }
+        let current = RequestWords.withoutReplaced(requestsList)
+        return RequestSection.allCases.compactMap { section in
+            let requests = current.filter { RequestSection(status: $0.status) == section }
+            return requests.isEmpty ? nil : RequestGroup(section: section, requests: requests)
+        }
     }
 
     private func discoverQuery(tab: String, page: Int) -> DiscoverQuery {
@@ -441,64 +459,136 @@ final class RequestsBrowseModel {
         )
     }
 
-    func loadCurrentTab(client: LuneClient) async {
+    /// Loads the tab on screen. Titles of another tab or filter stay, dimmed, until the new ones are
+    /// here; if they can't be loaded, they go, so an old answer never looks like the new one.
+    func loadCurrentTab(client: LuneClient, ratingSource: RatingSource, force: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         isLoadingMore = false
+        loadMoreFailed = false
         errorMessage = nil
+        isLoadingDiscover = false
+        isLoadingRequests = false
+        isReplacing = false
         if activeTab.isDiscover {
+            let key = "\(activeTab.rawValue)|\(filters.hashValue)|\(ratingSource.rawValue)"
+            if !force, key == loadedDiscoverKey, !discoverItems.isEmpty,
+               Date().timeIntervalSince(discoverLoadedAt) < Self.discoverFreshSeconds { return }
             isLoadingDiscover = true
+            isReplacing = key != loadedDiscoverKey && !discoverItems.isEmpty
             let query = discoverQuery(tab: activeTab.rawValue, page: 1)
             do {
                 let result = try await client.discoverRequests(query: query)
                 guard generation == loadGeneration else { return }
                 discoverItems = result.results
+                loadedDiscoverKey = key
+                discoverLoadedAt = Date()
+                isReplacing = false
                 nextDiscoverPage = result.resolvedNextPage(requested: 1)
                 hasMoreDiscoverPages = result.resolvedHasMore
             } catch is CancellationError {
                 return
             } catch {
                 guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
+                if key != loadedDiscoverKey {
+                    discoverItems = []
+                    hasMoreDiscoverPages = false
+                    loadedDiscoverKey = nil
+                }
+                isReplacing = false
             }
             if generation == loadGeneration {
                 isLoadingDiscover = false
                 // A short or empty first page (or one that is all in-library under
-                // "Not in Library") must not end the list while more pages exist.
+                // "Not in library") must not end the list while more pages exist.
                 if visibleDiscoverItems.isEmpty && hasMoreDiscoverPages {
                     await loadNextPageIfNeeded(client: client)
                 }
             }
         } else {
             isLoadingRequests = true
+            let tab = activeTab
+            // The two lists hold different people's requests: never show one under the other's name.
+            if loadedRequestsTab != tab { requestsList = [] }
             defer {
                 if generation == loadGeneration { isLoadingRequests = false }
             }
-            let scope = activeTab == .allRequests ? "all" : "mine"
             do {
-                let response = try await client.listRequests(scope: scope, limit: 100)
-                guard generation == loadGeneration else { return }
-                requestsList = response.requests
-                pendingCount = response.pendingCount
+                // As many as are on screen, so a refresh keeps the place.
+                var loaded: [MediaRequestDTO] = []
+                var pending = 0
+                var more = true
+                while more, loaded.count < max(1, requestsList.count) {
+                    let page = try await requestsPage(client, tab: tab, offset: loaded.count)
+                    guard generation == loadGeneration else { return }
+                    loaded += page.requests
+                    pending = page.pendingCount
+                    more = page.hasMore == true && !page.requests.isEmpty
+                }
+                requestsList = Self.unique(loaded)
+                requestsOffset = loaded.count
+                hasMoreRequests = more
+                pendingCount = pending
+                loadedRequestsTab = tab
             } catch is CancellationError {
                 return
             } catch {
                 guard generation == loadGeneration else { return }
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }
 
-    /// Call when a card near the end appears, or when "Not in Library" hides everything loaded.
+    private func requestsPage(_ client: LuneClient, tab: RequestsSectionTab, offset: Int) async throws -> ListRequestsResponse {
+        try await client.listRequests(
+            scope: tab == .myRequests ? "mine" : "all",
+            status: tab == .toApprove ? "pending" : nil,
+            limit: Self.requestsPageSize,
+            offset: offset
+        )
+    }
+
+    private static func unique(_ requests: [MediaRequestDTO]) -> [MediaRequestDTO] {
+        var seen = Set<String>()
+        return requests.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Call when a request near the end of the list appears.
+    func loadMoreRequestsIfNeeded(after request: MediaRequestDTO, client: LuneClient) async {
+        guard hasMoreRequests, requestsList.suffix(Self.prefetchThreshold).contains(where: { $0.id == request.id }) else { return }
+        await loadMoreRequests(client: client)
+    }
+
+    func loadMoreRequests(client: LuneClient) async {
+        guard hasMoreRequests, !isLoadingMore, !isLoadingRequests, !activeTab.isDiscover else { return }
+        isLoadingMore = true
+        loadMoreFailed = false
+        let generation = loadGeneration
+        do {
+            let page = try await requestsPage(client, tab: activeTab, offset: requestsOffset)
+            guard generation == loadGeneration else { return }
+            requestsOffset += page.requests.count
+            requestsList = Self.unique(requestsList + page.requests)
+            hasMoreRequests = page.hasMore == true && !page.requests.isEmpty
+        } catch {
+            guard generation == loadGeneration else { return }
+            loadMoreFailed = !error.isCancellation
+        }
+        isLoadingMore = false
+    }
+
+    /// Call when a card near the end appears, or when "Not in library" hides everything loaded.
     func loadNextPageIfNeeded(client: LuneClient) async {
         guard hasMoreDiscoverPages, !isLoadingMore, !isLoadingDiscover else { return }
         isLoadingMore = true
+        loadMoreFailed = false
         let generation = loadGeneration
         let tab = activeTab.rawValue
 
         do {
             // Keep paging while the server has more until at least one visible card is appended,
-            // so short or empty pages, already-in-library pages under "Not in Library", or
+            // so short or empty pages, already-in-library pages under "Not in library", or
             // duplicates don't stall infinite scroll. Capped per call so a long run of empty
             // pages can't spin; the next card that scrolls into view continues.
             var fetched = 0
@@ -518,6 +608,7 @@ final class RequestsBrowseModel {
             }
         } catch {
             // Keep existing items on pagination failure; the next card that scrolls in retries.
+            if generation == loadGeneration { loadMoreFailed = !error.isCancellation }
         }
 
         if generation == loadGeneration {
@@ -541,12 +632,31 @@ final class RequestsBrowseModel {
     }
 
     func applyCancelledRequest(requestID: String) {
+        // Only a request still waiting for approval was in the count.
+        let status = requestsList.first { $0.id == requestID }?.status
+            ?? discoverItems.first { $0.requestID == requestID }?.requestStatus
+        if status?.lowercased() == "pending" { pendingCount = max(0, pendingCount - 1) }
+        if requestsList.contains(where: { $0.id == requestID }) { requestsOffset = max(0, requestsOffset - 1) }
         discoverItems = discoverItems.map { item in
             guard item.requestID == requestID else { return item }
             return item.withRequest(id: nil, status: nil)
         }
         requestsList.removeAll { $0.id == requestID }
-        pendingCount = max(0, pendingCount - 1)
+    }
+
+    /// A request was approved or declined: `updated` is the server's answer.
+    func applyReviewedRequest(_ updated: MediaRequestDTO) {
+        guard let old = requestsList.first(where: { $0.id == updated.id }) else { return }
+        if old.status == "pending", updated.status != "pending" { pendingCount = max(0, pendingCount - 1) }
+        discoverItems = discoverItems.map { item in
+            item.requestID == updated.id ? item.withRequest(id: updated.id, status: updated.status) : item
+        }
+        if activeTab == .toApprove, updated.status != "pending" {
+            requestsList.removeAll { $0.id == updated.id }
+            requestsOffset = max(0, requestsOffset - 1)
+        } else {
+            requestsList = requestsList.map { $0.id == updated.id ? updated : $0 }
+        }
     }
 
     /// The current copy of a Discover title (after its request state changed).

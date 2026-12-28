@@ -2,23 +2,18 @@ import SwiftUI
 import LuneKit
 import LuneUI
 
-/// The room's lobby, shown over the player while the video loads paused behind it.
-/// Everyone presses Start when they're ready; the room begins once all eligible members vote
-/// (or when the host chooses "Start now for everyone").
+/// The room's lobby, shown over the player from the start, while the video loads paused behind it.
+/// Everyone says when they're ready; the room begins once all eligible members have (or when the
+/// host chooses "Start now for everyone"). Wording follows lune-web's `WatchTogetherLobby`.
 struct WatchTogetherLobbyView: View {
     let session: WatchTogetherSession
     let title: String
     let onInvite: () -> Void
     let onLeave: () -> Void
 
-    @State private var busy: BusyAction?
+    @State private var isBusy = false
     @State private var errorMessage: String?
     @FocusState private var focus: Focus?
-
-    private enum BusyAction {
-        case vote
-        case start
-    }
 
     private enum Focus: Hashable {
         case startVote
@@ -32,25 +27,21 @@ struct WatchTogetherLobbyView: View {
         let me = session.me
         let votedMe = me?.startReady ?? false
         let votes = room.lobbyVotes
-        let pendingNames = room.members
-            .filter { $0.canWatch && $0.status != .away && !$0.startReady && $0.id != session.memberID }
-            .map(\.displayName)
-        let loadingHere = me?.status != .ready && me?.canWatch != false
+        let loadingHere = me?.status != .ready && me?.canWatch != false && me?.playbackFailed != true
 
         LuneGlassCard(cornerRadius: LuneRadius.hero, padding: 48) {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
-                            Text("WATCH TOGETHER")
-                                .font(LuneFont.pill)
-                                .tracking(1.6)
+                            Text("Watching together")
+                                .font(.system(size: 21, weight: .medium))
                                 .foregroundStyle(LuneColor.inkSecondary)
                             Text("·")
-                                .font(LuneFont.pill)
+                                .font(.system(size: 21, weight: .medium))
                                 .foregroundStyle(LuneColor.inkMuted)
                             Text(TogetherCode.format(room.code))
-                                .font(LuneFont.pill)
-                                .tracking(1.8)
+                                .font(.system(size: 21, weight: .semibold))
+                                .tracking(1.2)
                                 .foregroundStyle(LuneColor.ink)
                                 .luneTabular()
                         }
@@ -69,9 +60,10 @@ struct WatchTogetherLobbyView: View {
                                     name: member.id == session.memberID ? "You" : member.displayName,
                                     avatarURL: member.avatarURL,
                                     avatarIcon: member.avatarIcon,
-                                    isReady: member.startReady,
+                                    status: TogetherText.lobbyStatus(member),
+                                    isReady: member.canWatch && member.startReady,
                                     isHost: member.isHost,
-                                    isInvited: false
+                                    isFaded: !member.canWatch || member.status == .away || member.playbackFailed
                                 )
                             }
                             ForEach(room.invited) { invitee in
@@ -79,9 +71,10 @@ struct WatchTogetherLobbyView: View {
                                     name: invitee.displayName,
                                     avatarURL: invitee.avatarURL,
                                     avatarIcon: invitee.avatarIcon,
+                                    status: "Invited",
                                     isReady: false,
                                     isHost: false,
-                                    isInvited: true
+                                    isFaded: true
                                 )
                             }
                         }
@@ -90,7 +83,7 @@ struct WatchTogetherLobbyView: View {
                     .focusable(false)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(summaryText(room: room, votedMe: votedMe, votes: votes, pendingNames: pendingNames))
+                        Text(TogetherText.lobbyLine(room: room, memberID: session.memberID))
                             .font(.system(size: 24, weight: .medium))
                             .foregroundStyle(LuneColor.ink.opacity(0.88))
                             .fixedSize(horizontal: false, vertical: true)
@@ -100,16 +93,10 @@ struct WatchTogetherLobbyView: View {
                                 ProgressView()
                                     .tint(LuneColor.inkSecondary)
                                     .scaleEffect(0.65)
-                                Text("Loading the video…")
+                                Text("Getting the video ready…")
                                     .font(.system(size: 20, weight: .regular))
                                     .foregroundStyle(LuneColor.inkSecondary)
                             }
-                        }
-
-                        if me?.canWatch == false {
-                            Text("Your profile can’t watch this title.")
-                                .font(.system(size: 21, weight: .medium))
-                                .foregroundStyle(LuneColor.warning)
                         }
 
                         if let errorMessage {
@@ -121,53 +108,35 @@ struct WatchTogetherLobbyView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
-                        GlassEffectContainer(spacing: 18) {
-                            HStack(spacing: 18) {
-                                if votedMe {
-                                    LuneSecondaryGlassButton(
-                                        busy == .vote ? "Updating…" : "Not ready yet",
-                                        systemImage: "checkmark.circle.fill",
-                                        isActive: true,
-                                        minHeight: 60
-                                    ) {
-                                        run(.vote) { try await session.setStartReady(false) }
-                                    }
-                                    .focused($focus, equals: .startVote)
-                                    .disabled(busy != nil || me?.canWatch == false)
-                                } else {
-                                    LunePrimaryButton(
-                                        busy == .vote ? "Starting…" : "Start",
-                                        systemImage: "play.fill"
-                                    ) {
-                                        run(.vote) { try await session.setStartReady(true) }
-                                    }
-                                    .focused($focus, equals: .startVote)
-                                    .disabled(busy != nil || me?.canWatch == false)
-                                    .opacity(me?.canWatch == false ? 0.5 : 1)
+                        HStack(spacing: 18) {
+                            // One button for both votes, and never disabled while it sends: either
+                            // would drop focus.
+                            if me?.canWatch != false {
+                                LunePrimaryButton(
+                                    votedMe ? "Not ready yet" : "I’m ready",
+                                    systemImage: votedMe ? "checkmark.circle" : "play"
+                                ) {
+                                    run { try await session.setStartReady(!votedMe) }
                                 }
-
-                                LuneSecondaryGlassButton("Invite people", systemImage: "person.badge.plus", minHeight: 60) {
-                                    onInvite()
-                                }
-                                .focused($focus, equals: .invite)
-
-                                LuneSecondaryGlassButton("Leave", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
-                                    onLeave()
-                                }
-                                .focused($focus, equals: .leave)
+                                .focused($focus, equals: .startVote)
                             }
+
+                            LuneSecondaryGlassButton("Invite people", systemImage: "person.badge.plus", minHeight: 60) {
+                                onInvite()
+                            }
+                            .focused($focus, equals: .invite)
+
+                            LuneSecondaryGlassButton("Leave", systemImage: "rectangle.portrait.and.arrow.right", minHeight: 60) {
+                                onLeave()
+                            }
+                            .focused($focus, equals: .leave)
                         }
 
                         if session.isHost && room.members.count > 1 && votes.voted < votes.total {
-                            LuneSecondaryGlassButton(
-                                busy == .start ? "Starting…" : "Start now for everyone",
-                                systemImage: "play.circle.fill",
-                                minHeight: 60
-                            ) {
-                                run(.start) { try await session.startNow() }
+                            LuneSecondaryGlassButton("Start now for everyone", systemImage: "play.circle.fill", minHeight: 60) {
+                                run { try await session.startNow() }
                             }
                             .focused($focus, equals: .forceStart)
-                            .disabled(busy != nil)
                         }
                     }
                     .padding(.top, 4)
@@ -176,7 +145,8 @@ struct WatchTogetherLobbyView: View {
             }
             .focusSection()
             .onAppear {
-                Task { @MainActor in focus = .startVote }
+                let target: Focus = session.canWatch ? .startVote : .invite
+                Task { @MainActor in focus = target }
             }
     }
 
@@ -184,9 +154,10 @@ struct WatchTogetherLobbyView: View {
         name: String,
         avatarURL: String?,
         avatarIcon: String?,
+        status: String?,
         isReady: Bool,
         isHost: Bool,
-        isInvited: Bool
+        isFaded: Bool
     ) -> some View {
         VStack(spacing: 10) {
             ProfileAvatarCircle(avatarURL: avatarURL, avatarIcon: avatarIcon, size: 76)
@@ -202,12 +173,12 @@ struct WatchTogetherLobbyView: View {
                             .offset(x: 3, y: 3)
                     }
                 }
-                .opacity(isInvited ? 0.55 : 1)
+                .opacity(isFaded ? 0.55 : 1)
 
             HStack(spacing: 4) {
                 Text(name)
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(isInvited ? LuneColor.inkSecondary : LuneColor.ink)
+                    .foregroundStyle(isFaded ? LuneColor.inkSecondary : LuneColor.ink)
                     .lineLimit(1)
                 if isHost {
                     Image(systemName: "crown.fill")
@@ -217,38 +188,21 @@ struct WatchTogetherLobbyView: View {
             }
             .frame(maxWidth: 112)
 
-            if isInvited {
-                Text("Invited")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(LuneColor.inkMuted)
+            if let status {
+                Text(status)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .lineLimit(1)
             }
         }
     }
 
-    private func summaryText(
-        room: TogetherRoom,
-        votedMe: Bool,
-        votes: (voted: Int, total: Int),
-        pendingNames: [String]
-    ) -> String {
-        if room.members.count == 1 {
-            return "It’s just you so far. Invite people, then press Start."
-        }
-        if votedMe && !pendingNames.isEmpty {
-            return "Waiting for \(WatchTogetherCoordinator.formatNames(pendingNames)) to press Start…"
-        }
-        if votedMe {
-            return "Starting…"
-        }
-        return "\(votes.voted) of \(votes.total) ready. Playback starts once everyone presses Start."
-    }
-
-    private func run(_ kind: BusyAction, _ operation: @escaping () async throws -> Void) {
-        guard busy == nil else { return }
-        busy = kind
+    private func run(_ operation: @escaping () async throws -> Void) {
+        guard !isBusy else { return }
+        isBusy = true
         errorMessage = nil
         Task {
-            defer { busy = nil }
+            defer { isBusy = false }
             do {
                 try await operation()
             } catch {

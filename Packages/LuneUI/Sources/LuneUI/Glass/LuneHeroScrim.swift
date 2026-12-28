@@ -161,7 +161,7 @@ private struct LuneBandOpensIntoRoomKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var luneBandOpensIntoRoom: Bool {
         get { self[LuneBandOpensIntoRoomKey.self] }
         set { self[LuneBandOpensIntoRoomKey.self] = newValue }

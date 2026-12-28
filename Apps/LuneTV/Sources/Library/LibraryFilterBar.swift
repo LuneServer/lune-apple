@@ -11,6 +11,8 @@ struct LibraryFilterBar: View {
     let facets: LibraryFacets
     let ratingSource: RatingSource
     @Binding var state: LibraryFilterState
+    /// The A–Z strip stands at the right: the row fades out before it.
+    var endsBeforeLetters: Bool = false
     var canShuffle: Bool = false
     var onShuffle: () -> Void = {}
 
@@ -62,6 +64,21 @@ struct LibraryFilterBar: View {
             .padding(.vertical, 14)
         }
         .scrollClipDisabled()
+        .padding(.trailing, endsBeforeLetters ? LuneSpacing.tabRootGridInset : 0)
+        .mask {
+            // Open on every other side, for a focused pill's lift and pills scrolled off to the left.
+            HStack(spacing: 0) {
+                Color.black
+                if endsBeforeLetters {
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: LuneSpacing.tabRootGridInset)
+                    Color.clear.frame(width: LuneSpacing.tabRootGridInset)
+                }
+            }
+            .padding(.vertical, -40)
+            .padding(.leading, -200)
+            .padding(.trailing, endsBeforeLetters ? 0 : -200)
+        }
         .focusSection()
     }
 }

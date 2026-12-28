@@ -213,10 +213,10 @@ public actor ArtworkLoader {
             let (data, response): (Data, URLResponse)
             do {
                 (data, response) = try await session.data(for: request)
-            } catch is CancellationError {
+            } catch where error.isCancellation {
                 throw CancellationError()
             } catch {
-                throw LuneAPIError.networkError(error.localizedDescription)
+                throw LuneAPIError.networkError(error.plainMessage ?? PlainMessages.cannotReachServer)
             }
 
             guard let httpResponse = response as? HTTPURLResponse else {

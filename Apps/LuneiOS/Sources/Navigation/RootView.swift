@@ -19,6 +19,9 @@ struct RootView: View {
             case .disconnected:
                 ServerConnectView()
 
+            case let .unreachable(serverURL):
+                ServerUnreachableView(serverURL: serverURL)
+
             case let .airlockPairing(prompt):
                 AirlockPairingView(prompt: prompt)
                     .id(prompt.reason)
@@ -134,6 +137,7 @@ struct SignedInShellView: View {
         }
         .environment(\.luneShowSettings, { showSettings = true })
         .environment(\.luneShowNotifications, { showNotifications = true })
+        .appNotices(router, isActive: !showSettings)
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -361,8 +365,8 @@ struct SignedInShellView: View {
 
     private func loadLibraries() async {
         if !isReady {
-            let preloaded = await HomeView.preload(client: session.client)
-            libraries = preloaded.libraries
+            let preloaded = await HomeFeed.preload(client: session.client)
+            libraries = preloaded.libraries ?? []
             initialHomeData = preloaded
             isReady = true
             return
@@ -621,7 +625,7 @@ struct AccountToolbarItem: ToolbarContent {
                     size: 30
                 )
             }
-            .accessibilityLabel("Account and Settings")
+            .accessibilityLabel("Account and settings")
         }
     }
 }

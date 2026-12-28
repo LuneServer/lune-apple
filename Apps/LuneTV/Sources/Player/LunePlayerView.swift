@@ -18,6 +18,7 @@ public struct LunePlayerView: View {
     @State private var activeItemID: String
     @State private var activeTitle: String?
     @State private var itemDetail: MediaItemDetailDTO?
+    @State private var detailTask: Task<MediaItemDetailDTO?, Never>?
     @State private var selectedMaxBitrate: Int64?
     /// A style picked in the transport bar's Subtitles menu, shown at once while it saves.
     @State private var pickedSubtitleStyle: SubtitleStyle?
@@ -28,6 +29,12 @@ public struct LunePlayerView: View {
     @State private var playbackEnded = false
     /// Pulled onto Up Next's Play next when it appears, out of the transport bar.
     @FocusState private var upNextFocus: UpNextOverlayView.Focus?
+    @FocusState private var cardFocus: CardFocus?
+
+    private enum CardFocus: Hashable {
+        case retry
+        case close
+    }
 
     public init(request: PlaybackLaunchRequest) {
         self.request = request
@@ -54,7 +61,8 @@ public struct LunePlayerView: View {
     /// The Up Next screen's phase (closing credits, or the end of the file), nil while the
     /// episode plays full screen. Only with a next episode and Autoplay Next Episode on.
     private func upNextPhase(for controller: PlaybackController) -> UpNextPhase? {
-        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed else { return nil }
+        guard controller.nextEpisode != nil, autoplayNextEnabled, !upNextDismissed,
+              !controller.status.isStoppedForGood else { return nil }
         if playbackEnded { return .ended }
         return controller.isInClosingCredits ? .credits : nil
     }
@@ -77,8 +85,7 @@ public struct LunePlayerView: View {
         upNextCountdown = nil
         controller.cancelAutoSkip()
         if phase == .ended {
-            controller.stop()
-            router.dismissPlayback()
+            router.dismissPlayback(afterSaving: controller.stop())
         }
     }
 
@@ -215,6 +222,8 @@ public struct LunePlayerView: View {
             await startInitialPlayback()
         }
         .onDisappear {
+            detailTask?.cancel()
+            detailTask = nil
             controller?.stop()
         }
         .onChange(of: controller?.status) { _, newStatus in
@@ -224,7 +233,7 @@ public struct LunePlayerView: View {
                     // Up Next counts down over the last frame, then plays the next episode.
                     playbackEnded = true
                 } else {
-                    router.dismissPlayback()
+                    router.dismissPlayback(afterSaving: controller.stop())
                 }
             }
         }
@@ -243,7 +252,7 @@ public struct LunePlayerView: View {
             EmptyView()
         case .failed(let message):
             errorRecoveryCard(
-                title: "Playback error",
+                title: "Couldn’t play this",
                 message: message,
                 canRetry: true,
                 controller: controller
@@ -251,7 +260,7 @@ public struct LunePlayerView: View {
         case .stoppedByAdmin:
             errorRecoveryCard(
                 title: "Playback stopped",
-                message: "This stream was stopped by a server administrator.",
+                message: "The person who runs this server stopped it.",
                 canRetry: false,
                 controller: controller
             )
@@ -299,28 +308,27 @@ public struct LunePlayerView: View {
                 GlassEffectContainer(spacing: 16) {
                     HStack(spacing: 16) {
                         if canRetry {
-                            LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
+                            LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
                                 Task {
-                                    await controller.load(
-                                        itemID: activeItemID,
-                                        startPositionMS: Int64(controller.currentTimeSec * 1000.0),
-                                        audioStreamIndex: controller.selectedAudioIndex,
-                                        subtitleIndex: controller.selectedSubtitleIndex,
-                                        burnSubtitleStreamIndex: controller.burnSubtitleStreamIndex,
-                                        maxBitrate: selectedMaxBitrate
-                                    )
+                                    await controller.retry()
                                 }
                             }
+                            .focused($cardFocus, equals: .retry)
                         }
 
                         LuneSecondaryGlassButton("Close", minHeight: 60) {
-                            controller.stop()
-                            router.dismissPlayback()
+                            router.dismissPlayback(afterSaving: controller.stop())
                         }
+                        .focused($cardFocus, equals: .close)
                     }
                 }
                 .padding(.top, 8)
             }
+        }
+        .focusSection()
+        .onAppear {
+            let target: CardFocus = canRetry ? .retry : .close
+            Task { @MainActor in cardFocus = target }
         }
     }
 
@@ -336,6 +344,11 @@ public struct LunePlayerView: View {
             activeController = created
         }
 
+        activeController.isAdmin = session.currentUser?.isAdmin == true
+        activeController.resolveAlreadyWatched = { id in
+            guard activeItemID == id, let loaded = await detailTask?.value else { return nil }
+            return loaded.progress?.completed == true
+        }
         activeItemID = request.itemID
         activeTitle = request.title
         selectedMaxBitrate = session.currentUser?.preferences.maxBitrate
@@ -345,7 +358,11 @@ public struct LunePlayerView: View {
 
         let parsedSubIndex = request.subtitleID.flatMap(Int.init)
 
-        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: request.itemID)
+        detailTask?.cancel()
+        let fetchTask = Task { [client = session.client, id = request.itemID] in
+            try? await client.itemDetail(id: id)
+        }
+        detailTask = fetchTask
         await activeController.load(
             itemID: request.itemID,
             startPositionMS: request.startPositionMs,
@@ -358,8 +375,9 @@ public struct LunePlayerView: View {
         if request.subtitleID == PlaybackLaunchRequest.subtitlesOffID {
             await activeController.selectSubtitle(index: nil)
         }
-        if let loaded = await detailFetch {
+        if let loaded = await fetchTask.value, activeItemID == request.itemID {
             itemDetail = loaded
+            activeController.noteOpened(alreadyWatched: loaded.progress?.completed == true)
             if activeTitle == nil {
                 activeTitle = loaded.title
             }
@@ -374,14 +392,19 @@ public struct LunePlayerView: View {
         activeTitle = next.title
         itemDetail = nil
 
-        async let detailFetch: MediaItemDetailDTO? = try? await session.client.itemDetail(id: next.id)
+        detailTask?.cancel()
+        let fetchTask = Task { [client = session.client, id = next.id] in
+            try? await client.itemDetail(id: id)
+        }
+        detailTask = fetchTask
         await controller.load(
             itemID: next.id,
             startPositionMS: 0,
             maxBitrate: selectedMaxBitrate
         )
-        if let loaded = await detailFetch {
+        if let loaded = await fetchTask.value, activeItemID == next.id {
             itemDetail = loaded
+            controller.noteOpened(alreadyWatched: loaded.progress?.completed == true)
         }
     }
 }

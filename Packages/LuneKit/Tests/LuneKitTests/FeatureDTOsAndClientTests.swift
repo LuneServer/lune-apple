@@ -531,7 +531,7 @@ struct FeatureDTOTests {
         let err = LuneAPIError.from(response: resp, data: body)
         #expect(err.isPINRequired == true)
         #expect(err.httpStatus == 401)
-        #expect(err.errorDescription == "profile PIN required")
+        #expect(err.errorDescription == "Type this profile’s PIN.")
     }
 }
 

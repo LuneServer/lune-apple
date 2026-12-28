@@ -174,7 +174,7 @@ struct LuneAPIErrorTests {
         let totpErr = LuneAPIError.from(response: totpResp, data: totpBody)
         #expect(totpErr.isTOTPRequired == true)
         #expect(totpErr.httpStatus == 401)
-        #expect(totpErr.errorDescription == "two-factor authentication code required")
+        #expect(totpErr.errorDescription == "Type the code from your authenticator app.")
 
         // 2. Rate limited with Retry-After
         let rateResp = HTTPURLResponse(
@@ -331,6 +331,47 @@ struct CombineNextUpTests {
 
 @Suite("LuneClient Refresh Coalescing", .serialized)
 struct LuneClientRefreshTests {
+    @Test("A wrong current password is sent once and leaves the sign-in alone")
+    func wrongPasswordDoesNotRefresh() async throws {
+        let baseURL = URL(string: "https://lune.test")!
+        let store = InMemoryTokenStore(
+            credentials: StoredCredentials(
+                serverURL: baseURL,
+                sessionID: "sess-1",
+                accessToken: "access-v1",
+                refreshToken: "refresh-v1",
+                expiresAt: Date().addingTimeInterval(600)
+            )
+        )
+        let client = LuneClient(
+            baseURL: baseURL,
+            tokenStore: store,
+            sessionConfiguration: makeMockSessionConfiguration()
+        )
+        _ = await client.loadStoredCredentials()
+
+        final class Paths: @unchecked Sendable {
+            private let lock = NSLock()
+            private var paths: [String] = []
+            func add(_ path: String) { lock.withLock { paths.append(path) } }
+            var all: [String] { lock.withLock { paths } }
+        }
+        let paths = Paths()
+        MockURLProtocol.handler = { request in
+            let url = request.url!
+            paths.add(url.path)
+            let body = #"{"title":"Unauthorized","status":401,"detail":"invalid username or password"}"#
+            let response = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil)!
+            return (response, Data(body.utf8))
+        }
+
+        await #expect(throws: LuneClient.ChangePasswordError.wrongPassword) {
+            try await client.changePassword(current: "wrong", new: "a-new-password")
+        }
+        #expect(paths.all == ["/api/v1/users/me/password"])
+        #expect(try await store.load()?.accessToken == "access-v1")
+    }
+
     @Test("Coalesces concurrent 401 responses into a single POST /api/v1/auth/refresh call")
     func coalescedRefresh() async throws {
         let baseURL = URL(string: "https://lune.test")!

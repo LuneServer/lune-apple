@@ -8,14 +8,11 @@ struct HomeLibraryShelf: Identifiable, Sendable, Hashable {
     var id: String { library.id }
 }
 
+/// What launch fetches before showing Home (`HomeFeed.preload`). nil means that request failed.
 struct HomeInitialData: Sendable {
-    let libraries: [LibraryDTO]
-    let continueItems: [ContinueWatchingItemDTO]
-    let nextUpItems: [NextUpItemDTO]
-    let watchlistItems: [MediaItemSummaryDTO]
-    let libraryShelves: [HomeLibraryShelf]
-    /// Highly rated unwatched films, in today's order: the hero's title when nothing is in progress.
-    let unwatchedPicks: [MediaItemSummaryDTO]
+    let libraries: [LibraryDTO]?
+    let continueItems: [ContinueWatchingItemDTO]?
+    let nextUpItems: [NextUpItemDTO]?
 }
 
 /// What Home's hero features when Continue Watching / Next Up is empty (lune-web `HomeStage`):

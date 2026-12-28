@@ -21,10 +21,10 @@ enum ProfileRules {
         return profiles.filter(\.isManaged).count < maxManagedProfiles
     }
 
-    /// "PG (Kids default)" / "No Limit" when no explicit limit is chosen.
+    /// "PG (Kids default)" / "No limit" when no explicit limit is chosen.
     static func ratingLabel(maxRating: String?, isKids: Bool) -> String {
         if let maxRating { return maxRating }
-        return isKids ? "\(kidsDefaultRating) (Kids default)" : "No Limit"
+        return isKids ? "\(kidsDefaultRating) (Kids default)" : "No limit"
     }
 
     /// Subtitle under "Who's Watching?".

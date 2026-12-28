@@ -102,6 +102,8 @@ public struct TogetherMember: Codable, Sendable, Hashable, Identifiable {
     public let canWatch: Bool
     /// The member's lobby vote ("ready to start"). Cleared once playback begins.
     public let startReady: Bool
+    /// Their player stopped with an error and isn't trying any more (servers after v0.10.2).
+    public let playbackFailed: Bool
     public let positionMS: Int64
     public let joinedAt: Date?
 
@@ -115,6 +117,7 @@ public struct TogetherMember: Codable, Sendable, Hashable, Identifiable {
         status: TogetherMemberStatus = .loading,
         canWatch: Bool = true,
         startReady: Bool = false,
+        playbackFailed: Bool = false,
         positionMS: Int64 = 0,
         joinedAt: Date? = nil
     ) {
@@ -127,6 +130,7 @@ public struct TogetherMember: Codable, Sendable, Hashable, Identifiable {
         self.status = status
         self.canWatch = canWatch
         self.startReady = startReady
+        self.playbackFailed = playbackFailed
         self.positionMS = positionMS
         self.joinedAt = joinedAt
     }
@@ -142,6 +146,7 @@ public struct TogetherMember: Codable, Sendable, Hashable, Identifiable {
         status = try c.decodeIfPresent(TogetherMemberStatus.self, forKey: .status) ?? .loading
         canWatch = try c.decodeIfPresent(Bool.self, forKey: .canWatch) ?? true
         startReady = try c.decodeIfPresent(Bool.self, forKey: .startReady) ?? false
+        playbackFailed = try c.decodeIfPresent(Bool.self, forKey: .playbackFailed) ?? false
         positionMS = try c.decodeIfPresent(Int64.self, forKey: .positionMS) ?? 0
         joinedAt = try c.decodeIfPresent(Date.self, forKey: .joinedAt)
     }
@@ -156,6 +161,7 @@ public struct TogetherMember: Codable, Sendable, Hashable, Identifiable {
         case status
         case canWatch = "can_watch"
         case startReady = "start_ready"
+        case playbackFailed = "playback_failed"
         case positionMS = "position_ms"
         case joinedAt = "joined_at"
     }
@@ -419,9 +425,9 @@ public struct TogetherRoom: Codable, Sendable, Hashable, Identifiable {
         members.first { $0.id == id }
     }
 
-    /// Members holding the room up while it waits (can watch, not ready, not away).
+    /// Members holding the room up while it waits (can watch, not ready, not away, still trying).
     public var waitingOn: [TogetherMember] {
-        members.filter { $0.canWatch && $0.status != .ready && $0.status != .away }
+        members.filter { $0.canWatch && !$0.playbackFailed && $0.status != .ready && $0.status != .away }
     }
 
     /// Lobby Start votes: how many eligible (can watch, not away) members have voted ready.
@@ -622,6 +628,27 @@ public struct TogetherPeople: Codable, Sendable, Hashable {
         case groups
         case invitePolicy = "invite_policy"
     }
+
+    /// The same people with one favourite changed, everyone keeping their place.
+    public func settingFavourite(_ favourite: Bool, userID: String) -> TogetherPeople {
+        TogetherPeople(
+            people: people.map { person in
+                guard person.userID == userID else { return person }
+                return TogetherPerson(
+                    userID: person.userID,
+                    username: person.username,
+                    displayName: person.displayName,
+                    avatarURL: person.avatarURL,
+                    avatarIcon: person.avatarIcon,
+                    favourite: favourite,
+                    household: person.household,
+                    lastWatchedAt: person.lastWatchedAt
+                )
+            },
+            groups: groups,
+            invitePolicy: invitePolicy
+        )
+    }
 }
 
 public enum TogetherInviteResultStatus: String, Codable, Sendable, Hashable {
@@ -736,11 +763,14 @@ struct TogetherHeartbeatRequest: Encodable, Sendable {
     let status: TogetherLocalStatus
     let positionMS: Int64
     let epoch: UInt64
+    /// Sent only when true: servers up to v0.10.2 refuse a body with a field they don't know.
+    let playbackFailed: Bool?
 
     enum CodingKeys: String, CodingKey {
         case status
         case positionMS = "position_ms"
         case epoch
+        case playbackFailed = "playback_failed"
     }
 }
 

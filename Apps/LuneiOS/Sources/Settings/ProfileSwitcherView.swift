@@ -14,11 +14,18 @@ struct ProfileSwitcherView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var isSwitching = false
-    @State private var promptTarget: ProfileSummaryDTO?
-    @State private var promptMode: ProfileSwitchRequirement = .pin
+    @State private var prompt: Prompt?
     @State private var promptError: String?
     @State private var showIconPicker = false
     @State private var showCreateProfile = false
+
+    /// Whose credential is asked for, and which. One value, so that the sheet can't open with the
+    /// kind asked for the last time.
+    private struct Prompt: Identifiable {
+        let profile: ProfileSummaryDTO
+        let mode: ProfileSwitchRequirement
+        var id: String { "\(profile.id)|\(mode)" }
+    }
 
     private var canAddProfile: Bool {
         !isLoading && ProfileRules.canAddProfile(currentUser: session.currentUser, profiles: profiles)
@@ -92,7 +99,7 @@ struct ProfileSwitcherView: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    if isSwitching && promptTarget == nil {
+                    if isSwitching && prompt == nil {
                         HStack(spacing: 10) {
                             ProgressView()
                             Text("Switching profile…")
@@ -125,23 +132,23 @@ struct ProfileSwitcherView: View {
                     Task { await loadProfiles() }
                 }
             }
-            .sheet(item: $promptTarget) { target in
+            .sheet(item: $prompt) { prompt in
                 ProfileCredentialPrompt(
-                    profile: target,
-                    mode: promptMode,
+                    profile: prompt.profile,
+                    mode: prompt.mode,
                     isSubmitting: isSwitching,
                     errorMessage: promptError,
                     onSubmit: { secret in
                         Task {
-                            if promptMode == .ownerPassword {
-                                await performSwitch(to: target, password: secret)
+                            if prompt.mode == .ownerPassword {
+                                await performSwitch(to: prompt.profile, password: secret)
                             } else {
-                                await performSwitch(to: target, pin: secret)
+                                await performSwitch(to: prompt.profile, pin: secret)
                             }
                         }
                     },
                     onCancel: {
-                        promptTarget = nil
+                        self.prompt = nil
                         promptError = nil
                     }
                 )
@@ -223,7 +230,7 @@ struct ProfileSwitcherView: View {
         do {
             profiles = try await session.client.listProfiles()
         } catch {
-            if !error.isCancellation { errorMessage = error.localizedDescription }
+            errorMessage = error.plainMessage
         }
         isLoading = false
     }
@@ -243,9 +250,8 @@ struct ProfileSwitcherView: View {
     }
 
     private func openPrompt(for profile: ProfileSummaryDTO, mode: ProfileSwitchRequirement) {
-        promptMode = mode
         promptError = nil
-        promptTarget = profile
+        prompt = Prompt(profile: profile, mode: mode)
     }
 
     private func performSwitch(to profile: ProfileSummaryDTO, pin: String? = nil, password: String? = nil) async {
@@ -259,27 +265,27 @@ struct ProfileSwitcherView: View {
             _ = try await session.switchProfile(profileID: profile.id, pin: pin, password: password, clientName: LuneDevice.clientName)
             router.activePlayback = nil
             router.notifyLibraryMutation()
-            promptTarget = nil
+            prompt = nil
             close()
         } catch let apiError as LuneAPIError {
             if let requirement = apiError.profileAuthChallenge?.switchRequirement ?? (apiError.isPINRequired ? .pin : nil) {
                 // The list was stale or the server wants a different credential: ask for it.
                 // A repeat of the open prompt means the entry was wrong.
-                if promptTarget == nil || promptMode != requirement {
+                if prompt?.mode != requirement {
                     openPrompt(for: profile, mode: requirement)
                 } else {
-                    promptError = apiError.localizedDescription
+                    promptError = apiError.plainMessage
                 }
-            } else if promptTarget != nil {
-                promptError = apiError.localizedDescription
+            } else if prompt != nil {
+                promptError = apiError.plainMessage
             } else {
-                errorMessage = apiError.localizedDescription
+                errorMessage = apiError.plainMessage
             }
         } catch {
-            if promptTarget != nil {
-                promptError = error.localizedDescription
+            if prompt != nil {
+                promptError = error.plainMessage
             } else {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
     }
@@ -328,6 +334,7 @@ private struct ProfileCredentialPrompt: View {
                         .font(.subheadline)
                         .foregroundStyle(LuneColor.inkSecondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 SecureField(isPIN ? "PIN" : "Password", text: $secret)
@@ -478,7 +485,7 @@ struct ProfileIconPickerSheet: View {
                 _ = try await session.updateAvatarIcon(icon.rawValue)
                 dismiss()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSaving = false
         }

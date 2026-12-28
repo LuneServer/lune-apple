@@ -40,7 +40,7 @@ struct PasswordLoginView: View {
                 LuneSurfaceCard(padding: 48) {
                     VStack(alignment: .leading, spacing: 26) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(requiresTOTP ? "Two-factor verification" : "Sign in to Lune")
+                            Text(requiresTOTP ? "Two-step sign-in" : "Sign in to Lune")
                                 .font(LuneFont.onboardingTitle)
                                 .tracking(LuneFont.Tracking.onboardingTitle)
                                 .foregroundStyle(LuneColor.ink)
@@ -154,14 +154,14 @@ struct PasswordLoginView: View {
                             HStack(spacing: 18) {
                                 LunePrimaryButton(
                                     isSubmitting
-                                        ? "Signing In…"
+                                        ? "Signing in…"
                                         : (requiresTOTP ? "Verify & sign in" : "Sign in"),
                                     systemImage: isSubmitting ? nil : "arrow.right"
                                 ) {
                                     submit()
                                 }
                                 .focused($focusedField, equals: .submitButton)
-                                .disabled(isSubmitting)
+                                .luneBusy(isSubmitting)
 
                                 if requiresTOTP {
                                     LuneSecondaryGlassButton("Back", systemImage: "chevron.left", minHeight: 60) {
@@ -275,10 +275,10 @@ struct PasswordLoginView: View {
                     requiresTOTP = true
                     errorMessage = nil
                 } else {
-                    errorMessage = apiError.localizedDescription
+                    errorMessage = apiError.plainMessage
                 }
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
             isSubmitting = false
         }

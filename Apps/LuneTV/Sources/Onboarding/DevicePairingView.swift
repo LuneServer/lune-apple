@@ -179,7 +179,7 @@ struct DevicePairingView: View {
             ) {
                 Task { await startPairing() }
             }
-            .disabled(isStarting)
+            .luneBusy(isStarting)
             .fixedSize()
         }
 

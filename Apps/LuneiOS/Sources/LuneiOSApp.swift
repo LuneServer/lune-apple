@@ -21,6 +21,9 @@ struct LuneiOSApp: App {
         authSession.willEndServerSession = { [notificationsStore] in
             notificationsStore.resetForAccountChange()
         }
+        authSession.didSwitchProfile = { [notificationsStore] in
+            notificationsStore.resetForAccountChange()
+        }
         self.artworkLoader = ArtworkLoader(client: authSession.client)
     }
 

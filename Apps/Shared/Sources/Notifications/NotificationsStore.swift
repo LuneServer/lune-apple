@@ -15,6 +15,7 @@ final class NotificationsStore {
 
     @ObservationIgnored private let client: LuneClient
     @ObservationIgnored private var mutationGeneration: Int = 0
+    @ObservationIgnored private var refreshesRunning = 0
 
     init(client: LuneClient) {
         self.client = client
@@ -33,10 +34,11 @@ final class NotificationsStore {
 
         let startedGeneration = mutationGeneration
         isLoading = true
+        refreshesRunning += 1
+        // Even when something was marked read meanwhile and this answer is out of date.
         defer {
-            if mutationGeneration == startedGeneration {
-                isLoading = false
-            }
+            refreshesRunning -= 1
+            if refreshesRunning == 0 { isLoading = false }
         }
 
         do {

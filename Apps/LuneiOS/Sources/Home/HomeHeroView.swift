@@ -13,6 +13,8 @@ struct HomeHeroContent: Hashable {
     let isDualAudio: Bool
     let overview: String?
     let backdropPath: String?
+    /// Shown upright when there is no backdrop.
+    let posterPath: String?
     let primaryLabel: String
     let primarySystemImage: String
     let playbackRequest: PlaybackLaunchRequest?
@@ -66,7 +68,8 @@ struct HomeHeroContent: Hashable {
         ].compactMap { $0 }
         self.isDualAudio = item.dualAudio ?? false
         self.overview = item.overview
-        self.backdropPath = item.backdropURL ?? item.posterURL
+        self.backdropPath = item.backdropURL
+        self.posterPath = item.posterURL
         self.primaryLabel = isResuming ? "Resume" : "Play"
         self.primarySystemImage = "play.fill"
         self.playbackRequest = PlaybackLaunchRequest(
@@ -111,7 +114,8 @@ struct HomeHeroContent: Hashable {
             ].compactMap { $0 }
             self.isDualAudio = series.dualAudio ?? false
             self.overview = series.overview
-            self.backdropPath = series.backdropURL ?? series.posterURL
+            self.backdropPath = series.backdropURL
+            self.posterPath = series.posterURL
             self.primaryLabel = "Open series"
             self.primarySystemImage = "play.tv"
             self.playbackRequest = nil
@@ -140,7 +144,8 @@ struct HomeHeroContent: Hashable {
             ].compactMap { $0 }
             self.isDualAudio = item.dualAudio ?? false
             self.overview = item.overview
-            self.backdropPath = item.backdropURL ?? item.posterURL
+            self.backdropPath = item.backdropURL
+            self.posterPath = item.posterURL
             self.primaryLabel = "Play"
             self.primarySystemImage = "play.fill"
             self.playbackRequest = PlaybackLaunchRequest(itemID: item.id, title: item.title)
@@ -165,7 +170,14 @@ struct HomeHeroView: View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
                 .overlay {
-                    LuneArtworkImage(path: content.backdropPath, alignment: .top, fallbackMarkSize: 64)
+                    LuneHeroPicture(
+                        backdropPath: content.backdropPath,
+                        posterPath: content.posterPath,
+                        placement: isRegular
+                            ? .init(insets: EdgeInsets(top: 56, leading: 0, bottom: 72, trailing: 28))
+                            : .init(alignment: .center, insets: EdgeInsets(top: 16, leading: 0, bottom: 262, trailing: 0)),
+                        fallbackMarkSize: 64
+                    )
                 }
                 .clipped()
 

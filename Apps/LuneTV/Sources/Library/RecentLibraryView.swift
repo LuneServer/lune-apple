@@ -111,7 +111,7 @@ struct RecentLibraryView: View {
             entries = try await client.recentlyAdded(libraryID: libraryID, limit: 30)
         } catch {
             if !Task.isCancelled {
-                errorMessage = error.localizedDescription
+                errorMessage = error.plainMessage
             }
         }
 

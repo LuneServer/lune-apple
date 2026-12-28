@@ -10,7 +10,8 @@ import LuneUI
 /// The page below it follows the app appearance. On iPad the artwork extends under the floating
 /// sidebar (`backgroundExtensionEffect`).
 struct DetailHeroBand<Content: View>: View {
-    let artworkPath: String?
+    let backdropPath: String?
+    let posterPath: String?
     let fallbackTitle: String
     @ViewBuilder let content: () -> Content
 
@@ -21,7 +22,22 @@ struct DetailHeroBand<Content: View>: View {
     /// band so the title and actions stay on screen.
     private var artworkAspect: CGFloat {
         if verticalSizeClass == .compact { return 16.0 / 5.0 }
-        return LuneLayout(sizeClass).isRegular ? 16.0 / 7.0 : 4.0 / 3.0
+        if LuneLayout(sizeClass).isRegular { return 16.0 / 7.0 }
+        // Taller for a title with only a poster, which stands upright above the copy.
+        return usesPoster ? 1 : 4.0 / 3.0
+    }
+
+    private var usesPoster: Bool {
+        LuneHeroPicture.usesPoster(backdropPath: backdropPath, posterPath: posterPath)
+    }
+
+    /// Clear of the toolbar above and of the copy that rises over the picture's foot.
+    private var posterPlacement: LuneHeroPicture.PosterPlacement {
+        let layout = LuneLayout(sizeClass)
+        if layout.isRegular || verticalSizeClass == .compact {
+            return .init(insets: EdgeInsets(top: 64, leading: 0, bottom: 24, trailing: layout.horizontalInset))
+        }
+        return .init(alignment: .center, insets: EdgeInsets(top: 72, leading: 0, bottom: 72, trailing: 0))
     }
 
     var body: some View {
@@ -31,24 +47,32 @@ struct DetailHeroBand<Content: View>: View {
                 .aspectRatio(artworkAspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    LuneArtworkImage(path: artworkPath, alignment: .top, fallbackMonogram: fallbackTitle, fallbackMarkSize: 64)
+                    LuneHeroPicture(
+                        backdropPath: backdropPath,
+                        posterPath: posterPath,
+                        placement: posterPlacement,
+                        fallbackMonogram: fallbackTitle,
+                        fallbackMarkSize: 64
+                    )
                 }
                 .clipped()
                 .overlay {
-                    LinearGradient(
-                        stops: [
-                            .init(color: LuneColor.scrimInk.opacity(0.35), location: 0),
-                            .init(color: .clear, location: 0.22),
-                            .init(color: .clear, location: 0.5),
-                            .init(color: LuneColor.canvas, location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .allowsHitTesting(false)
+                    if !usesPoster {
+                        LinearGradient(
+                            stops: [
+                                .init(color: LuneColor.scrimInk.opacity(0.35), location: 0),
+                                .init(color: .clear, location: 0.22),
+                                .init(color: .clear, location: 0.5),
+                                .init(color: LuneColor.canvas, location: 1),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .allowsHitTesting(false)
+                    }
                 }
                 // Mirrors the artwork into the leading safe area, under the iPad sidebar.
-                .backgroundExtensionEffect()
+                .backgroundExtensionEffect(isEnabled: !usesPoster)
                 .luneFadesIntoRoom()
 
             VStack(alignment: .leading, spacing: 14) {

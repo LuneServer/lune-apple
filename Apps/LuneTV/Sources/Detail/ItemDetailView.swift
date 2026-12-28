@@ -26,7 +26,8 @@ public struct ItemDetailView: View {
     @State private var seasonNumberLabel: String?
     @State private var similar: SimilarItemsResponse?
     @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var loadFailure: DetailLoadFailure?
+    @Environment(\.dismiss) private var leave
 
     @State private var inWatchlist = false
     @State private var isFavorite = false
@@ -265,16 +266,13 @@ public struct ItemDetailView: View {
         .padding(.top, 180)
         .frame(maxWidth: .infinity, minHeight: DetailPageMetrics.heroMinHeight, alignment: .bottomLeading)
         .background(alignment: .top) {
-            LuneArtworkImage(
-                path: item.backdropURL ?? item.posterURL,
-                contentMode: .fill,
-                alignment: .top,
-                fallbackMarkSize: 80,
+            LuneHeroPicture(
+                backdropPath: item.backdropURL,
+                posterPath: item.posterURL,
+                placement: DetailPageMetrics.heroPoster,
+                scrim: LuneHeroScrim(leftScrim: .soft, includeTopVignette: true),
                 onShown: { shownBackdrop = $0 }
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            .overlay(LuneHeroScrim(leftScrim: .soft, includeTopVignette: true))
             .luneFadesIntoRoom()
         }
         .clipped()
@@ -365,13 +363,12 @@ public struct ItemDetailView: View {
 
                 if session.systemInfo?.watchTogetherEnabled == true {
                     LuneSecondaryGlassButton(
-                        "Watch Together",
-                        systemImage: isStartingTogether ? "ellipsis" : "person.2",
+                        isStartingTogether ? "Opening the room…" : "Watch Together",
+                        systemImage: "person.2",
                         minHeight: 60
                     ) {
                         startWatchTogether(item: item)
                     }
-                    .disabled(isStartingTogether)
                     .focused($defaultFocusTarget, equals: .together)
                     .glassEffectID("item-together", in: actionNamespace)
                 }
@@ -850,12 +847,22 @@ public struct ItemDetailView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(LuneColor.warning)
-                Text(errorMessage ?? "Unable to load item.")
-                    .font(LuneFont.body)
+                Text(loadFailure?.heading ?? "Couldn’t load this title")
+                    .font(LuneFont.sectionTitle)
                     .foregroundStyle(LuneColor.ink)
                     .multilineTextAlignment(.center)
-                LunePrimaryButton("Retry", systemImage: "arrow.clockwise") {
-                    Task { await loadData() }
+                Text(loadFailure?.message ?? PlainMessages.somethingWrong)
+                    .font(LuneFont.body)
+                    .foregroundStyle(LuneColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                if loadFailure?.isFinal == true {
+                    LunePrimaryButton("Go back", systemImage: "chevron.left") {
+                        leave()
+                    }
+                } else {
+                    LunePrimaryButton("Try again", systemImage: "arrow.clockwise") {
+                        Task { await loadData() }
+                    }
                 }
             }
         }
@@ -900,7 +907,7 @@ public struct ItemDetailView: View {
         if item == nil {
             isLoading = true
         }
-        errorMessage = nil
+        loadFailure = nil
         do {
             let loaded = try await session.client.itemDetail(id: targetID)
             guard !Task.isCancelled, targetID == currentItemID else { return }
@@ -955,7 +962,7 @@ public struct ItemDetailView: View {
             return
         } catch {
             guard !Task.isCancelled, targetID == currentItemID else { return }
-            errorMessage = error.localizedDescription
+            loadFailure = DetailLoadFailure(error, title: nil)
             isLoading = false
         }
     }
@@ -975,7 +982,9 @@ public struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             inWatchlist = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your watchlist." : "Couldn’t remove this from your watchlist.", error)
+        }
     }
 
     private func toggleFavorite() async {
@@ -993,7 +1002,9 @@ public struct ItemDetailView: View {
             guard targetID == currentItemID else { return }
             isFavorite = target
             router.notifyLibraryMutation()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t add this to your favorites." : "Couldn’t remove this from your favorites.", error)
+        }
     }
 
     private func toggleWatched(_ item: MediaItemDetailDTO) async {
@@ -1012,9 +1023,11 @@ public struct ItemDetailView: View {
                 try await session.client.clearProgress(itemID: item.id)
             }
             isWatched = target
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(target ? "Couldn’t mark this as watched." : "Couldn’t mark this as unwatched.", error)
+        }
     }
 
     private func toggleSeasonEpisodeWatched(_ ep: SeriesEpisodeDTO) async {
@@ -1032,9 +1045,11 @@ public struct ItemDetailView: View {
                     completed: true
                 )
             }
+            // The epoch bump reloads this page (and Home) through `.task(id:)`.
             router.notifyLibraryMutation()
-            await loadData()
-        } catch {}
+        } catch {
+            router.showFailure(watched ? "Couldn’t mark this as unwatched." : "Couldn’t mark this as watched.", error)
+        }
     }
 }
 
@@ -1095,7 +1110,7 @@ private struct InlineTracksPanel: View {
         VStack(alignment: .leading, spacing: LuneSpacing.fieldGroupGap) {
             if !audioTracks.isEmpty {
                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
-                    Text("AUDIO")
+                    Text("Audio")
                         .font(.system(size: 14, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(LuneColor.inkMuted)
@@ -1125,7 +1140,7 @@ private struct InlineTracksPanel: View {
 
             if !subtitles.isEmpty {
                 VStack(alignment: .leading, spacing: LuneSpacing.fieldHeaderToControl) {
-                    Text("SUBTITLES")
+                    Text("Subtitles")
                         .font(.system(size: 14, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(LuneColor.inkMuted)
@@ -1202,17 +1217,17 @@ private struct InlineMediaInfoPanel: View {
             ],
             spacing: 18
         ) {
-            specCell(label: "VIDEO", value: videoSummary)
-            specCell(label: "AUDIO", value: audioSummary)
-            specCell(label: "FILE", value: fileSummary)
-            specCell(label: "SUBTITLES", value: subtitleSummary)
+            specCell(label: "Video", value: videoSummary)
+            specCell(label: "Audio", value: audioSummary)
+            specCell(label: "File", value: fileSummary)
+            specCell(label: "Subtitles", value: subtitleSummary)
 
             if let edition = item.edition?.trimmingCharacters(in: .whitespacesAndNewlines), !edition.isEmpty {
-                specCell(label: "EDITION", value: edition)
+                specCell(label: "Edition", value: edition)
             }
 
             if let releaseGroup = item.releaseGroup, !releaseGroup.isEmpty {
-                specCell(label: "RELEASE", value: releaseGroup)
+                specCell(label: "Release", value: releaseGroup)
             }
         }
     }

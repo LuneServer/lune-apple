@@ -31,9 +31,19 @@ final class AetherTogetherSync {
     @ObservationIgnored var localItemID: String?
     /// A playback plan is attached (negotiation finished).
     @ObservationIgnored var hasPlan = false
+    /// Non-zero when the current stream is a pre-seeked EVENT/unknown-duration HLS fallback.
+    @ObservationIgnored var streamOffsetSeconds: Double = 0
     @ObservationIgnored var isUserScrubbing: @MainActor () -> Bool = { false }
     /// Switches the player to the room's item, starting at the given position (ms).
     @ObservationIgnored var onFollowItem: @MainActor (_ itemID: String, _ startPositionMS: Int64) -> Void = { _, _ in }
+
+    /// How far the film was really watched, in seconds. The clock can't say once it has ended: a file
+    /// that is shorter than it states jumps to the stated length.
+    @ObservationIgnored var playedTo: @MainActor () -> Double = { 0 }
+    /// Opens the film that has ended again, at the given position (ms), because the room went back.
+    @ObservationIgnored var onReplay: @MainActor (_ positionMS: Int64) -> Void = { _ in }
+    /// `onReplay` or a stream reload is in flight and the engine hasn't attached the new stream yet.
+    @ObservationIgnored private var isReloading = false
 
     @ObservationIgnored private var engineState: PlaybackState = .idle
     @ObservationIgnored private var isBuffering = false
@@ -50,6 +60,10 @@ final class AetherTogetherSync {
     @ObservationIgnored private var seenSeq: UInt64?
     @ObservationIgnored private var seenActionAt: Date?
     @ObservationIgnored private var followRequestedItemID: String?
+    @ObservationIgnored private var playbackFailed = false
+    /// Members whose video stopped working, already announced for `toldFailedItemID`.
+    @ObservationIgnored private var toldFailedIDs: Set<String> = []
+    @ObservationIgnored private var toldFailedItemID: String?
 
     var isActive: Bool { session != nil }
 
@@ -66,15 +80,17 @@ final class AetherTogetherSync {
         seekSendTask = nil
         scheduledAnchor = -1
         followRequestedItemID = nil
+        isReloading = false
         syncState = TogetherSyncState()
         countdownSeconds = nil
         session = next
         seenSeq = next?.room.seq
         seenActionAt = next?.room.lastAction?.at
-        guard next != nil else {
+        guard let next else {
             resetRate()
             return
         }
+        next.report(playbackFailed: playbackFailed)
         tick()
         loopTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -88,13 +104,8 @@ final class AetherTogetherSync {
     /// The membership ended from the server's side (room ended, removed).
     func handleClosed(_ reason: TogetherCloseReason) {
         bind(nil)
-        switch reason {
-        case .removed:
-            showNotice("You were removed from the Watch Together room", seconds: 5)
-        case .roomEnded:
-            showNotice("Watch Together ended", seconds: 5)
-        case .left, .replaced, .error:
-            break
+        if let notice = TogetherText.closedNotice(for: reason) {
+            showNotice(notice, seconds: 5)
         }
     }
 
@@ -114,6 +125,13 @@ final class AetherTogetherSync {
         isSeeking = seeking
     }
 
+    /// This player has given up on the title (or is trying again): the room stops waiting for it.
+    func notePlaybackFailed(_ failed: Bool) {
+        playbackFailed = failed
+        if failed { isReloading = false }
+        session?.report(playbackFailed: failed)
+    }
+
     func noteClock(_ seconds: Double) {
         estimator.sample(seconds, at: Self.now())
     }
@@ -128,6 +146,16 @@ final class AetherTogetherSync {
         localItemID = itemID
         syncState.resetEpoch()
         if followRequestedItemID == itemID { followRequestedItemID = nil }
+    }
+
+    /// A replacement stream (replay, quality switch, or out-of-window EVENT seek) is negotiating.
+    func noteStreamReloading() {
+        isReloading = true
+    }
+
+    /// The newly loaded stream is now attached to the engine.
+    func noteStreamLoaded() {
+        isReloading = false
     }
 
     private func updateAdvancing() {
@@ -145,6 +173,7 @@ final class AetherTogetherSync {
             seenSeq = room.seq
             tick()
         }
+        announceFailedMembers(in: room, memberID: session.memberID)
         if let action = room.lastAction, action.at != seenActionAt {
             seenActionAt = action.at
             guard action.memberID != session.memberID else { return }
@@ -160,6 +189,22 @@ final class AetherTogetherSync {
         }
     }
 
+    /// Says once per title when the video stops working for someone else. The lobby and the panel
+    /// show it beside their name.
+    private func announceFailedMembers(in room: TogetherRoom, memberID: String) {
+        if toldFailedItemID != room.itemID {
+            toldFailedItemID = room.itemID
+            toldFailedIDs = []
+        }
+        let news = room.members.filter {
+            $0.playbackFailed && $0.status != .away && $0.id != memberID && !toldFailedIDs.contains($0.id)
+        }
+        guard !news.isEmpty else { return }
+        toldFailedIDs.formUnion(news.map(\.id))
+        guard room.state != .lobby else { return }
+        showNotice("The video won’t play for \(TogetherText.names(news.map(\.displayName)))", seconds: 6)
+    }
+
     // MARK: - Sync loop
 
     func tick() {
@@ -170,6 +215,7 @@ final class AetherTogetherSync {
         scheduleAnchorTick(room: room, serverNow: serverNow)
 
         let loaded: Bool = {
+            guard !isReloading else { return false }
             switch engineState {
             case .playing, .paused, .seeking, .ended: return hasPlan
             default: return false
@@ -178,7 +224,7 @@ final class AetherTogetherSync {
         let snapshot = TogetherPlayerSnapshot(
             itemID: localItemID,
             isLoaded: loaded,
-            positionSeconds: estimator.position(at: now),
+            positionSeconds: engineState == .ended ? playedTo() : estimator.position(at: now),
             isPlaying: engineState == .playing,
             isSeeking: isSeeking || engineState == .seeking,
             isBuffering: isBuffering,
@@ -200,6 +246,12 @@ final class AetherTogetherSync {
         case .play: engine.play()
         case .pause: engine.pause()
         case .seek(let seconds): performSeek(to: seconds, engine: engine)
+        case .replay(let seconds):
+            // One that broke off stays on its card, where Try again picks up at the room's position.
+            if !playbackFailed {
+                isReloading = true
+                onReplay(Int64(seconds * 1000))
+            }
         }
         if let rate = decision.rate { applyRate(rate, engine: engine) }
 
@@ -234,11 +286,22 @@ final class AetherTogetherSync {
     }
 
     private func performSeek(to seconds: Double, engine: AetherEngine) {
+        if streamOffsetSeconds > 0 {
+            let localTarget = seconds - streamOffsetSeconds
+            let localLimit = max(engine.duration, engine.clock.bufferedPosition)
+            let outsideWindow = localTarget < 0 || (localLimit > 0 && localTarget > localLimit)
+            if outsideWindow {
+                isReloading = true
+                onReplay(Int64(max(0, seconds) * 1000))
+                return
+            }
+        }
+        let localTarget = max(0, seconds - streamOffsetSeconds)
         seekInFlight = true
         estimator.noteSeek(to: seconds, at: Self.now())
         Task { [weak self] in
             // Exact: a keyframe landing seconds away would just trigger another correction.
-            await engine.seek(to: seconds, exact: true)
+            await engine.seek(to: localTarget, exact: true)
             self?.seekInFlight = false
         }
     }

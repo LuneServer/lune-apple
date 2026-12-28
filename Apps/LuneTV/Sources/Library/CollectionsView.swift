@@ -130,7 +130,7 @@ struct CollectionsView: View {
             nextOffset = response.collections.count
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            errorMessage = error.localizedDescription
+            errorMessage = error.plainMessage
         }
 
         if generation == loadGeneration {
