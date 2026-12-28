@@ -105,6 +105,8 @@ struct AetherPlayerView: View {
     // Watch Together: while in a room, the room (not this player) decides when to play and where.
     @State private var togetherSync = AetherTogetherSync()
     @State private var showTogetherPanel = false
+    /// Room-closed reason held across an end-of-stream check so `closePlayer()` still explains why.
+    @State private var pendingExitTogetherNotice: String?
 
     private var isInTogetherLobby: Bool {
         together.activeSession?.room.state == .lobby
@@ -1748,7 +1750,10 @@ struct AetherPlayerView: View {
             guard loads.isCurrent(token), activeItemID == itemID else { return }
             failureProbe = .none
             // Seeking back, or Retry, set it going again.
-            guard playerState == .ended else { return }
+            guard playerState == .ended else {
+                pendingExitTogetherNotice = nil
+                return
+            }
             if let failure {
                 await stopUnfinished(failure, plan: plan, token: token)
                 return
@@ -1759,8 +1764,13 @@ struct AetherPlayerView: View {
         guard loads.isCurrent(token), activeItemID == itemID else { return }
         if nextEpisode != nil, autoplayNextEnabled, !upNextDismissed {
             // Up Next counts down over the last frame, then plays the next episode.
+            pendingExitTogetherNotice = nil
             playbackEnded = true
         } else if together.activeSession == nil {
+            if let notice = pendingExitTogetherNotice {
+                pendingExitTogetherNotice = nil
+                router.showNotice(notice)
+            }
             closePlayer()
         }
     }
@@ -1837,6 +1847,7 @@ struct AetherPlayerView: View {
         startupCheckTask = nil
         progressSyncTask?.cancel()
         isEngineStarting = false
+        pendingExitTogetherNotice = nil
         endFailure = failure
         engine?.stop(resetDisplayCriteria: false)
         let itemID = activeItemID
@@ -1925,6 +1936,7 @@ struct AetherPlayerView: View {
         upNextCountdown = nil
         playbackEnded = false
         stoppedByAdmin = false
+        pendingExitTogetherNotice = nil
         loads.reopen()
 
         await loadItem(
@@ -1951,6 +1963,7 @@ struct AetherPlayerView: View {
         )) else { return }
         endFailure = nil
         failureProbe = .none
+        pendingExitTogetherNotice = nil
         didFinish = false
         startupCheckTask?.cancel()
         startupCheckTask = nil
@@ -2282,6 +2295,8 @@ struct AetherPlayerView: View {
         if isAtEnd {
             if let notice { router.showNotice(notice) }
             if !loads.isClosed { closePlayer() }
+        } else if playerState == .ended && isCheckingEnd {
+            pendingExitTogetherNotice = notice
         }
     }
 
