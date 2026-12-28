@@ -1935,7 +1935,8 @@ struct AetherPlayerView: View {
 
         var negotiatedPlan: PlaybackPlan?
         do {
-            let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: caps)
+            let clockPlan = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: caps)
+            let negotiated = clockPlan.plan
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
                 playerState = .error(PlainMessages.somethingWrong)
                 return
@@ -1947,17 +1948,8 @@ struct AetherPlayerView: View {
 
             negotiatedPlan = negotiated
             plan = negotiated
-            let resumeSec: Double? = {
-                // An explicit start (Start Over = 0, a chapter, a Home resume) wins over
-                // the server's saved progress; under a second just plays from the top.
-                if let explicit = startPositionMS {
-                    return explicit > 1000 ? Double(explicit) / 1000.0 : nil
-                }
-                if resumeMS > 1000 {
-                    return Double(resumeMS) / 1000.0
-                }
-                return nil
-            }()
+            let resumeSec = clockPlan.startSeconds(requestedStartMS: startPositionMS)
+            let engineStartSec = clockPlan.engineStartPosition(requestedStartMS: startPositionMS)
 
             // Register sidecar subtitles from Lune so they appear alongside embedded MKV tracks.
             var externalSubs: [ExternalSubtitleTrack] = []
@@ -2011,7 +2003,7 @@ struct AetherPlayerView: View {
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
-                startPosition: negotiated.mode == "remux" ? nil : resumeSec,
+                startPosition: engineStartSec,
                 options: options,
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )

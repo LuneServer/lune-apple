@@ -1151,7 +1151,8 @@ struct LunePlayerView: View {
 
         var negotiatedPlan: PlaybackPlan?
         do {
-            let (negotiated, resumeMS) = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: capabilities)
+            let clockPlan = try await session.client.negotiateOnTitleClock(itemID: itemID, capabilities: capabilities)
+            let negotiated = clockPlan.plan
             guard let streamURL = await session.client.resolveURL(negotiated.streamURL) else {
                 playerState = .error(PlainMessages.somethingWrong)
                 return
@@ -1163,17 +1164,8 @@ struct LunePlayerView: View {
             negotiatedPlan = negotiated
             plan = negotiated
 
-            let resumeSeconds: Double? = {
-                // An explicit start (Start Over = 0, a chapter, a Home resume) wins over the
-                // server's saved progress; under a second plays from the top.
-                if let explicit = startPositionMS {
-                    return explicit > 1000 ? Double(explicit) / 1000.0 : nil
-                }
-                if resumeMS > 1000 {
-                    return Double(resumeMS) / 1000.0
-                }
-                return nil
-            }()
+            let resumeSeconds = clockPlan.startSeconds(requestedStartMS: startPositionMS)
+            let engineStartSeconds = clockPlan.engineStartPosition(requestedStartMS: startPositionMS)
 
             // Lune's sidecar subtitles appear alongside the embedded tracks.
             var externalSubtitles: [ExternalSubtitleTrack] = []
@@ -1223,7 +1215,7 @@ struct LunePlayerView: View {
             loads.willLoad()
             try await engine.load(
                 url: streamURL,
-                startPosition: negotiated.mode == "remux" ? nil : resumeSeconds,
+                startPosition: engineStartSeconds,
                 options: options,
                 audioSourceStreamIndex: audioStream.map(Int32.init)
             )

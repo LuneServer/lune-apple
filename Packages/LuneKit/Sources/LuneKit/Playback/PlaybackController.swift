@@ -485,7 +485,7 @@ public final class PlaybackController {
         }
 
         let effectiveResumeMS = overrideSeekMS ?? plan.resumePositionMS
-        let seeksWithinFullTimeline = plan.mode == "direct" || (plan.mode == "transcode" && plan.resumePositionMS == 0)
+        let seeksWithinFullTimeline = plan.mode == "direct" || plan.resumePositionMS == 0
 
         self.plan = plan
         skipTracker.reset(segments: plan.segments)
